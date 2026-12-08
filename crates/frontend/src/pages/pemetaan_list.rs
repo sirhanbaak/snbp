@@ -1,0 +1,468 @@
+use crate::api;
+use crate::components::{BadgeContoh, BannerDataContoh, ModalKonfirmasi};
+use crate::state::{AppContext, JenisToast};
+use leptos::prelude::*;
+use leptos::task::spawn_local;
+use leptos_router::components::A;
+use shared::{
+    format_bobot_id, MataPelajaranDto, PemetaanDto, ProgramStudiDto, StatusPemetaan,
+    ToggleStatusRequest,
+};
+use uuid::Uuid;
+
+fn format_waktu(dt: chrono::DateTime<chrono::Utc>) -> String {
+    let wib = dt + chrono::Duration::hours(7);
+    wib.format("%d-%m-%Y %H:%M WIB").to_string()
+}
+
+#[component]
+pub fn PemetaanListPage() -> impl IntoView {
+    let ctx = expect_context::<AppContext>();
+
+    let daftar = RwSignal::new(Vec::<PemetaanDto>::new());
+    let daftar_prodi = RwSignal::new(Vec::<ProgramStudiDto>::new());
+    let daftar_mapel = RwSignal::new(Vec::<MataPelajaranDto>::new());
+    let sedang_memuat = RwSignal::new(true);
+    let galat_muat = RwSignal::new(Option::<String>::None);
+
+    let kata_kunci = RwSignal::new(String::new());
+    let filter_prodi = RwSignal::new(String::new());
+    let filter_mapel = RwSignal::new(String::new());
+    let filter_status = RwSignal::new("semua".to_string());
+
+    let target_hapus = RwSignal::new(Option::<PemetaanDto>::None);
+
+    let muat_pemetaan = Callback::new(move |_: ()| {
+        let q = kata_kunci.get_untracked();
+        let prodi = filter_prodi.get_untracked();
+        let mapel = filter_mapel.get_untracked();
+        let status = filter_status.get_untracked();
+        sedang_memuat.set(true);
+        galat_muat.set(None);
+        spawn_local(async move {
+            match api::list_pemetaan(&q, &prodi, &mapel, &status).await {
+                Ok(items) => daftar.set(items),
+                Err(e) => galat_muat.set(Some(e.ringkasan())),
+            }
+            sedang_memuat.set(false);
+        });
+    });
+
+    Effect::new(move |_| {
+        if ctx.user.get().is_some() {
+            spawn_local(async move {
+                if let Ok(p) = api::list_prodi(false).await {
+                    daftar_prodi.set(p);
+                }
+                if let Ok(m) = api::list_mapel(false).await {
+                    daftar_mapel.set(m);
+                }
+            });
+            muat_pemetaan.run(());
+        }
+    });
+
+    let ada_contoh = Signal::derive(move || daftar.get().iter().any(|x| x.is_contoh));
+
+    let on_toggle_status = Callback::new(move |(id, status_baru): (Uuid, StatusPemetaan)| {
+        spawn_local(async move {
+            match api::toggle_status_pemetaan(id, &ToggleStatusRequest { status: status_baru })
+                .await
+            {
+                Ok(updated) => {
+                    daftar.update(|list| {
+                        if let Some(slot) = list.iter_mut().find(|item| item.id == id) {
+                            *slot = updated;
+                        }
+                    });
+                    ctx.push_toast(
+                        JenisToast::Sukses,
+                        format!("Status pemetaan diperbarui menjadi {}.", status_baru.label_id()),
+                    );
+                }
+                Err(e) => ctx.push_toast(JenisToast::Galat, e.ringkasan()),
+            }
+        });
+    });
+
+    let modal_terbuka = Signal::derive(move || target_hapus.get().is_some());
+    let pesan_hapus = Signal::derive(move || match target_hapus.get() {
+        Some(item) => format!(
+            "Apakah Anda yakin ingin menghapus pemetaan untuk program studi {} ({})? Riwayat perubahan tetap tersimpan di log audit.",
+            item.nama_prodi, item.kode_prodi
+        ),
+        None => String::new(),
+    });
+
+    let on_konfirmasi_hapus = Callback::new(move |_: ()| {
+        if let Some(item) = target_hapus.get_untracked() {
+            target_hapus.set(None);
+            spawn_local(async move {
+                match api::delete_pemetaan(item.id).await {
+                    Ok(()) => {
+                        daftar.update(|list| list.retain(|x| x.id != item.id));
+                        ctx.push_toast(JenisToast::Sukses, "Pemetaan berhasil dihapus.");
+                    }
+                    Err(e) => ctx.push_toast(JenisToast::Galat, e.ringkasan()),
+                }
+            });
+        }
+    });
+
+    view! {
+        <div>
+            <div class="page-header">
+                <div>
+                    <h1 class="page-title">"Daftar Pemetaan Mata Pelajaran"</h1>
+                    <p class="page-subtitle">
+                        "Kelola pemetaan program studi dengan 1 atau maksimal 2 mata pelajaran rapor SMA/SMK dan bobot penilaian (total wajib 100,00%)."
+                    </p>
+                </div>
+                <A href="/pemetaan/baru" attr:class="btn btn-primary">
+                    "+ Tambah Pemetaan"
+                </A>
+            </div>
+
+            <BannerDataContoh tampil=ada_contoh />
+
+            {move || galat_muat.get().map(|msg| view! {
+                <div class="banner banner-danger" role="alert">
+                    <span>{msg}</span>
+                </div>
+            })}
+
+            <div class="panel" style="margin-bottom: 16px;">
+                <div class="filter-bar">
+                    <div class="form-field">
+                        <label class="field-label" for="cari-pemetaan">"Pencarian"</label>
+                        <input
+                            id="cari-pemetaan"
+                            type="search"
+                            class="input"
+                            placeholder="Cari nama/kode prodi atau mata pelajaran..."
+                            prop:value=move || kata_kunci.get()
+                            on:input=move |ev| {
+                                kata_kunci.set(event_target_value(&ev));
+                                muat_pemetaan.run(());
+                            }
+                        />
+                    </div>
+                    <div class="form-field">
+                        <label class="field-label" for="filter-prodi">"Program Studi"</label>
+                        <select
+                            id="filter-prodi"
+                            class="select"
+                            prop:value=move || filter_prodi.get()
+                            on:change=move |ev| {
+                                filter_prodi.set(event_target_value(&ev));
+                                muat_pemetaan.run(());
+                            }
+                        >
+                            <option value="">"Semua Program Studi"</option>
+                            <For
+                                each=move || daftar_prodi.get()
+                                key=|p| p.id
+                                children=move |p| {
+                                    let val = p.id.to_string();
+                                    let label = format!("{} — {} ({})", p.kode_prodi, p.nama_prodi, p.jenjang);
+                                    view! { <option value=val>{label}</option> }
+                                }
+                            />
+                        </select>
+                    </div>
+                    <div class="form-field">
+                        <label class="field-label" for="filter-mapel">"Mata Pelajaran"</label>
+                        <select
+                            id="filter-mapel"
+                            class="select"
+                            prop:value=move || filter_mapel.get()
+                            on:change=move |ev| {
+                                filter_mapel.set(event_target_value(&ev));
+                                muat_pemetaan.run(());
+                            }
+                        >
+                            <option value="">"Semua Mata Pelajaran"</option>
+                            <For
+                                each=move || daftar_mapel.get()
+                                key=|m| m.kode_mapel.clone()
+                                children=move |m| {
+                                    let val = m.kode_mapel.clone();
+                                    let label = format!("{} — {}", m.kode_mapel, m.nama_mapel);
+                                    view! { <option value=val>{label}</option> }
+                                }
+                            />
+                        </select>
+                    </div>
+                    <div class="form-field">
+                        <label class="field-label" for="filter-status">"Status"</label>
+                        <select
+                            id="filter-status"
+                            class="select"
+                            prop:value=move || filter_status.get()
+                            on:change=move |ev| {
+                                filter_status.set(event_target_value(&ev));
+                                muat_pemetaan.run(());
+                            }
+                        >
+                            <option value="semua">"Semua Status"</option>
+                            <option value="aktif">"Aktif"</option>
+                            <option value="nonaktif">"Nonaktif"</option>
+                        </select>
+                    </div>
+                </div>
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                    <span class="field-hint">
+                        {move || format!("Menampilkan {} pemetaan", daftar.get().len())}
+                    </span>
+                    <button
+                        type="button"
+                        class="btn btn-secondary btn-sm"
+                        on:click=move |_| {
+                            kata_kunci.set(String::new());
+                            filter_prodi.set(String::new());
+                            filter_mapel.set(String::new());
+                            filter_status.set("semua".to_string());
+                            muat_pemetaan.run(());
+                        }
+                    >
+                        "Reset Filter"
+                    </button>
+                </div>
+            </div>
+
+            <Show
+                when=move || !sedang_memuat.get()
+                fallback=|| view! {
+                    <div class="panel">
+                        <div class="skeleton"></div>
+                        <div class="skeleton"></div>
+                        <div class="skeleton"></div>
+                    </div>
+                }
+            >
+                <Show
+                    when=move || !daftar.get().is_empty()
+                    fallback=move || view! {
+                        <div class="panel empty-state">
+                            <h2 class="section-title">"Belum ada pemetaan yang cocok"</h2>
+                            <p style="margin: 0 0 16px;">
+                                "Ubah kata kunci/filter pencarian atau tambahkan pemetaan program studi baru."
+                            </p>
+                            <A href="/pemetaan/baru" attr:class="btn btn-primary">"+ Tambah Pemetaan Baru"</A>
+                        </div>
+                    }
+                >
+                    <div class="table-wrap">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>"Program Studi"</th>
+                                    <th>"Mata Pelajaran 1"</th>
+                                    <th>"Mata Pelajaran 2"</th>
+                                    <th class="num-right">"Prestasi"</th>
+                                    <th>"Status"</th>
+                                    <th>"Pembuat & Perubahan"</th>
+                                    <th>"Aksi"</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <For
+                                    each=move || daftar.get()
+                                    key=|item| (item.id, item.diubah_pada, item.status.as_str())
+                                    children=move |item| {
+                                        let item_for_del = item.clone();
+                                        let id = item.id;
+                                        let next_status = if item.status == StatusPemetaan::Aktif {
+                                            StatusPemetaan::Nonaktif
+                                        } else {
+                                            StatusPemetaan::Aktif
+                                        };
+                                        let status_btn_label = if item.status == StatusPemetaan::Aktif {
+                                            "Nonaktifkan"
+                                        } else {
+                                            "Aktifkan"
+                                        };
+                                        let edit_href = format!("/pemetaan/{}/ubah", item.id);
+                                        let riwayat_href = format!("/riwayat?q={}", item.id);
+                                        view! {
+                                            <tr>
+                                                <td>
+                                                    <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                                                        <span class="code-tag">{item.kode_prodi.clone()}</span>
+                                                        <span class="code-tag">{item.jenjang.clone()}</span>
+                                                        <BadgeContoh show=item.is_contoh />
+                                                    </div>
+                                                    <div style="font-weight:600; margin-top:4px;">{item.nama_prodi.clone()}</div>
+                                                    <div class="field-hint">{item.fakultas.clone()}</div>
+                                                </td>
+                                                <td>
+                                                    <span class="code-tag">{item.kode_mapel_1.clone()}</span>
+                                                    <div style="margin-top:4px;">{item.nama_mapel_1.clone()}</div>
+                                                    <div class="mono" style="font-weight:600; color:var(--color-primary);">
+                                                        {format!("{}%", format_bobot_id(item.bobot_mapel_1))}
+                                                    </div>
+                                                </td>
+                                                <td>
+                                                    {match (&item.kode_mapel_2, &item.nama_mapel_2) {
+                                                        (Some(k2), Some(n2)) => view! {
+                                                            <div>
+                                                                <span class="code-tag">{k2.clone()}</span>
+                                                                <div style="margin-top:4px;">{n2.clone()}</div>
+                                                                <div class="mono" style="font-weight:600; color:var(--color-primary);">
+                                                                    {format!("{}%", format_bobot_id(item.bobot_mapel_2))}
+                                                                </div>
+                                                            </div>
+                                                        }.into_any(),
+                                                        _ => view! {
+                                                            <span class="field-hint mono">"— (0,00%)"</span>
+                                                        }.into_any(),
+                                                    }}
+                                                </td>
+                                                <td class="num-right" style="font-weight:600;">
+                                                    {format!("{}%", format_bobot_id(item.bobot_prestasi))}
+                                                </td>
+                                                <td>
+                                                    <div style="display:flex; flex-direction:column; gap:6px; align-items:flex-start;">
+                                                        <span class=if item.status == StatusPemetaan::Aktif { "badge badge-aktif" } else { "badge badge-nonaktif" }>
+                                                            {item.status.label_id()}
+                                                        </span>
+                                                        <button
+                                                            type="button"
+                                                            class="btn btn-secondary btn-sm"
+                                                            on:click=move |_| on_toggle_status.run((id, next_status))
+                                                        >
+                                                            {status_btn_label}
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                                <td>
+                                                    <div style="font-size:0.8125rem;">
+                                                        <div>
+                                                            <strong>"Dibuat: "</strong>
+                                                            {item.dibuat_oleh_nama.clone()}
+                                                        </div>
+                                                        <div>
+                                                            <strong>"Diubah: "</strong>
+                                                            {item.diubah_oleh_nama.clone()}
+                                                        </div>
+                                                        <div class="mono field-hint" style="margin-top:2px;">
+                                                            {format_waktu(item.diubah_pada)}
+                                                        </div>
+                                                    </div>
+                                                </td>
+                                                <td>
+                                                    <div class="table-actions">
+                                                        <A href=edit_href attr:class="btn btn-secondary btn-sm">"Ubah"</A>
+                                                        <A href=riwayat_href attr:class="btn btn-secondary btn-sm">"Riwayat"</A>
+                                                        <button
+                                                            type="button"
+                                                            class="btn btn-ghost-danger btn-sm"
+                                                            on:click=move |_| target_hapus.set(Some(item_for_del.clone()))
+                                                        >
+                                                            "Hapus"
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        }
+                                    }
+                                />
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="mobile-card-list">
+                        <For
+                            each=move || daftar.get()
+                            key=|item| (item.id, item.diubah_pada, item.status.as_str())
+                            children=move |item| {
+                                let item_for_del = item.clone();
+                                let id = item.id;
+                                let next_status = if item.status == StatusPemetaan::Aktif {
+                                    StatusPemetaan::Nonaktif
+                                } else {
+                                    StatusPemetaan::Aktif
+                                };
+                                let status_btn_label = if item.status == StatusPemetaan::Aktif {
+                                    "Nonaktifkan"
+                                } else {
+                                    "Aktifkan"
+                                };
+                                let edit_href = format!("/pemetaan/{}/ubah", item.id);
+                                view! {
+                                    <article class="mobile-card">
+                                        <div style="display:flex; justify-content:space-between; gap:8px; align-items:flex-start;">
+                                            <div>
+                                                <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:4px;">
+                                                    <span class="code-tag">{item.kode_prodi.clone()}</span>
+                                                    <BadgeContoh show=item.is_contoh />
+                                                </div>
+                                                <strong>{item.nama_prodi.clone()}</strong>
+                                                <div class="field-hint">{item.fakultas.clone()}</div>
+                                            </div>
+                                            <span class=if item.status == StatusPemetaan::Aktif { "badge badge-aktif" } else { "badge badge-nonaktif" }>
+                                                {item.status.label_id()}
+                                            </span>
+                                        </div>
+
+                                        <div style="font-size:0.875rem; border-top:1px solid var(--color-border-hairline); padding-top:8px;">
+                                            <div>
+                                                "Mapel 1: "
+                                                <span class="code-tag">{item.kode_mapel_1.clone()}</span>
+                                                " " {item.nama_mapel_1.clone()} " — "
+                                                <strong class="mono">{format!("{}%", format_bobot_id(item.bobot_mapel_1))}</strong>
+                                            </div>
+                                            <div style="margin-top:4px;">
+                                                "Mapel 2: "
+                                                {match (&item.kode_mapel_2, &item.nama_mapel_2) {
+                                                    (Some(k2), Some(n2)) => format!("{k2} {n2} — {}%", format_bobot_id(item.bobot_mapel_2)),
+                                                    _ => "— (0,00%)".to_string(),
+                                                }}
+                                            </div>
+                                            <div style="margin-top:4px;">
+                                                "Prestasi: "
+                                                <strong class="mono">{format!("{}%", format_bobot_id(item.bobot_prestasi))}</strong>
+                                            </div>
+                                        </div>
+
+                                        <div class="field-hint" style="font-size:0.75rem;">
+                                            {format!("Diubah oleh {} pada {}", item.diubah_oleh_nama, format_waktu(item.diubah_pada))}
+                                        </div>
+
+                                        <div class="table-actions">
+                                            <A href=edit_href attr:class="btn btn-secondary btn-sm">"Ubah"</A>
+                                            <button
+                                                type="button"
+                                                class="btn btn-secondary btn-sm"
+                                                on:click=move |_| on_toggle_status.run((id, next_status))
+                                            >
+                                                {status_btn_label}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                class="btn btn-ghost-danger btn-sm"
+                                                on:click=move |_| target_hapus.set(Some(item_for_del.clone()))
+                                            >
+                                                "Hapus"
+                                            </button>
+                                        </div>
+                                    </article>
+                                }
+                            }
+                        />
+                    </div>
+                </Show>
+            </Show>
+
+            <ModalKonfirmasi
+                terbuka=modal_terbuka
+                judul="Konfirmasi Hapus Pemetaan".to_string()
+                pesan=pesan_hapus
+                label_konfirmasi="Ya, Hapus Pemetaan".to_string()
+                bahaya=true
+                on_batal=Callback::new(move |_| target_hapus.set(None))
+                on_konfirmasi=on_konfirmasi_hapus
+            />
+        </div>
+    }
+}

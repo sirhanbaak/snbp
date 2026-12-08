@@ -7,18 +7,8 @@ use components::AppShell;
 use leptos::prelude::*;
 use leptos_router::components::{Route, Router, Routes};
 use leptos_router::path;
-use pages::LoginPage;
+use pages::{LoginPage, PemetaanFormPage, PemetaanListPage};
 use state::AppContext;
-
-#[component]
-fn PlaceholderHome() -> impl IntoView {
-    view! {
-        <div class="panel">
-            <h1 class="page-title">"Daftar Pemetaan Mata Pelajaran"</h1>
-            <p class="page-subtitle">"Memuat halaman pemetaan..."</p>
-        </div>
-    }
-}
 
 #[component]
 fn App() -> impl IntoView {
@@ -40,7 +30,9 @@ fn App() -> impl IntoView {
                     </div>
                 }>
                     <Route path=path!("/masuk") view=LoginPage />
-                    <Route path=path!("/") view=PlaceholderHome />
+                    <Route path=path!("/") view=PemetaanListPage />
+                    <Route path=path!("/pemetaan/baru") view=PemetaanFormPage />
+                    <Route path=path!("/pemetaan/:id/ubah") view=PemetaanFormPage />
                 </Routes>
             </AppShell>
         </Router>
