@@ -1371,28 +1371,28 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                 </div>
 
                                 <div class="weight-meter" aria-live="polite">
-                                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-                                        <strong>"Meteran Bobot Langsung"</strong>
+                                    <div class="meter-header">
+                                        <strong class="meter-title">"Meteran Bobot Langsung"</strong>
                                         {move || {
                                             let seratus = Decimal::new(10_000, 2);
                                             match live_total.get() {
                                                 Some(tot) if tot == seratus => view! {
-                                                    <span class="badge badge-aktif mono" data-testid="live-total-status">
+                                                    <span class="badge meter-status-ok mono" data-testid="live-total-status">
                                                         "Total Bobot: 100,00% (Tepat & Valid)"
                                                     </span>
                                                 }.into_any(),
                                                 Some(tot) if tot < seratus => view! {
-                                                    <span class="badge badge-contoh mono" data-testid="live-total-status">
+                                                    <span class="badge meter-status-warn mono" data-testid="live-total-status">
                                                         {format!("Total Bobot: {}% (Kurang {}%)", format_bobot_id(tot), format_bobot_id(seratus - tot))}
                                                     </span>
                                                 }.into_any(),
                                                 Some(tot) => view! {
-                                                    <span class="badge mono" style="background:var(--color-danger-tint); color:var(--color-danger); border-radius:9999px; padding:3px 10px;" data-testid="live-total-status">
+                                                    <span class="badge meter-status-err mono" data-testid="live-total-status">
                                                         {format!("Total Bobot: {}% (Kelebihan {}%)", format_bobot_id(tot), format_bobot_id(tot - seratus))}
                                                     </span>
                                                 }.into_any(),
                                                 None => view! {
-                                                    <span class="badge" style="background:var(--color-danger-tint); color:var(--color-danger); border-radius:9999px; padding:3px 10px;" data-testid="live-total-status">
+                                                    <span class="badge meter-status-err" data-testid="live-total-status">
                                                         "Format bobot belum valid"
                                                     </span>
                                                 }.into_any(),
@@ -1400,14 +1400,32 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                         }}
                                     </div>
                                     <div class="meter-bar" aria-hidden="true">
-                                        <div class="meter-seg-1" style:width=move || dec_to_pct_width(parsed_1.get().ok())></div>
-                                        <div class="meter-seg-2" style:width=move || dec_to_pct_width(parsed_2.get().ok())></div>
-                                        <div class="meter-seg-p" style:width=move || dec_to_pct_width(parsed_p.get().ok())></div>
+                                        <div class="meter-seg-1 mono" style:width=move || dec_to_pct_width(parsed_1.get().ok())>
+                                            {move || parsed_1.get().ok().filter(|&v| v >= Decimal::new(1200, 2)).map(|v| format!("{}%", format_bobot_id(v))).unwrap_or_default()}
+                                        </div>
+                                        <div class="meter-seg-2 mono" style:width=move || dec_to_pct_width(parsed_2.get().ok())>
+                                            {move || parsed_2.get().ok().filter(|&v| v >= Decimal::new(1200, 2)).map(|v| format!("{}%", format_bobot_id(v))).unwrap_or_default()}
+                                        </div>
+                                        <div class="meter-seg-p mono" style:width=move || dec_to_pct_width(parsed_p.get().ok())>
+                                            {move || parsed_p.get().ok().filter(|&v| v >= Decimal::new(1200, 2)).map(|v| format!("{}%", format_bobot_id(v))).unwrap_or_default()}
+                                        </div>
                                     </div>
                                     <div class="meter-legend">
-                                        <span>"■ Mapel 1"</span>
-                                        <span>"■ Mapel 2"</span>
-                                        <span>"■ Prestasi"</span>
+                                        <span class="meter-pill">
+                                            <span class="meter-dot meter-dot-1" aria-hidden="true"></span>
+                                            <span>"Mapel 1"</span>
+                                            <strong class="mono">{move || parsed_1.get().ok().map(|v| format!("{}%", format_bobot_id(v))).unwrap_or_else(|| "-".into())}</strong>
+                                        </span>
+                                        <span class="meter-pill">
+                                            <span class="meter-dot meter-dot-2" aria-hidden="true"></span>
+                                            <span>"Mapel 2"</span>
+                                            <strong class="mono">{move || parsed_2.get().ok().map(|v| format!("{}%", format_bobot_id(v))).unwrap_or_else(|| "-".into())}</strong>
+                                        </span>
+                                        <span class="meter-pill">
+                                            <span class="meter-dot meter-dot-p" aria-hidden="true"></span>
+                                            <span>"Prestasi"</span>
+                                            <strong class="mono">{move || parsed_p.get().ok().map(|v| format!("{}%", format_bobot_id(v))).unwrap_or_else(|| "-".into())}</strong>
+                                        </span>
                                     </div>
                                 </div>
                             </section>
