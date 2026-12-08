@@ -233,7 +233,7 @@ pub fn AdminPenggunaPage() -> impl IntoView {
                                             let val = f.fakultas_id.to_string();
                                             let val_attr = val.clone();
                                             let val_prop = val.clone();
-                                            let label = format!("{} — [{}] {}", f.fakultas_id, f.kode_fakultas, f.nama_fakultas);
+                                            let label = f.nama_fakultas.clone();
                                             view! {
                                                 <option
                                                     value=val
@@ -319,17 +319,8 @@ pub fn AdminPenggunaPage() -> impl IntoView {
                                                 {if u.peran == Peran::Administrator {
                                                     view! { <span class="field-hint">"Semua Fakultas"</span> }.into_any()
                                                 } else if let Some(ref nama_fak) = u.nama_fakultas {
-                                                    let kode = u.kode_fakultas.clone().unwrap_or_default();
                                                     view! {
-                                                        <span>
-                                                            {(!kode.is_empty()).then(|| view! {
-                                                                <span>
-                                                                    <span class="code-tag">{kode.clone()}</span>
-                                                                    " "
-                                                                </span>
-                                                            })}
-                                                            {nama_fak.clone()}
-                                                        </span>
+                                                        <span>{nama_fak.clone()}</span>
                                                     }.into_any()
                                                 } else {
                                                     view! { <span class="field-hint">"Semua Fakultas"</span> }.into_any()

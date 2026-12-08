@@ -256,7 +256,7 @@ pub fn AdminProdiPage() -> impl IntoView {
                                             let val = f.fakultas_id.to_string();
                                             let val_attr = val.clone();
                                             let val_prop = val.clone();
-                                            let label = format!("{} — [{}] {}", f.fakultas_id, f.kode_fakultas, f.nama_fakultas);
+                                            let label = f.nama_fakultas.clone();
                                             view! {
                                                 <option
                                                     value=val
@@ -380,12 +380,6 @@ pub fn AdminProdiPage() -> impl IntoView {
                                                 <BadgeContoh show=p.is_contoh />
                                             </td>
                                             <td>
-                                                {p.kode_fakultas.as_ref().map(|kf| view! {
-                                                    <span>
-                                                        <span class="code-tag">{kf.clone()}</span>
-                                                        " "
-                                                    </span>
-                                                })}
                                                 {p.fakultas.clone()}
                                             </td>
                                             <td>

@@ -172,7 +172,7 @@ pub fn PemetaanListPage() -> impl IntoView {
                                 key=|p| p.kode_prodi.clone()
                                 children=move |p| {
                                     let val = p.kode_prodi.clone();
-                                    let label = format!("{} — {} ({})", p.kode_prodi, p.nama_prodi, p.jenjang);
+                                    let label = p.nama_prodi.clone();
                                     view! { <option value=val>{label}</option> }
                                 }
                             />
@@ -314,12 +314,9 @@ pub fn PemetaanListPage() -> impl IntoView {
                                             <tr>
                                                 <td>
                                                     <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-                                                        <span class="code-tag">{item.kode_prodi.clone()}</span>
-                                                        <span class="code-tag">{item.jenjang.clone()}</span>
+                                                        <span style="font-weight:600;">{item.nama_prodi.clone()}</span>
                                                         <BadgeContoh show=item.is_contoh />
                                                     </div>
-                                                    <div style="font-weight:600; margin-top:4px;">{item.nama_prodi.clone()}</div>
-                                                    <div class="field-hint">{item.fakultas.clone()}</div>
                                                 </td>
                                                 <td>
                                                     <span class="code-tag">
@@ -424,12 +421,10 @@ pub fn PemetaanListPage() -> impl IntoView {
                                     <article class="mobile-card">
                                         <div style="display:flex; justify-content:space-between; gap:8px; align-items:flex-start;">
                                             <div>
-                                                <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:4px;">
-                                                    <span class="code-tag">{item.kode_prodi.clone()}</span>
+                                                <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                                                    <strong>{item.nama_prodi.clone()}</strong>
                                                     <BadgeContoh show=item.is_contoh />
                                                 </div>
-                                                <strong>{item.nama_prodi.clone()}</strong>
-                                                <div class="field-hint">{item.fakultas.clone()}</div>
                                             </div>
                                             <span class=if item.status == StatusPemetaan::Aktif { "badge badge-aktif" } else { "badge badge-nonaktif" }>
                                                 {item.status.label_id()}

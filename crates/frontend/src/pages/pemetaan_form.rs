@@ -580,7 +580,7 @@ pub fn PemetaanFormPage() -> impl IntoView {
             .get()
             .into_iter()
             .find(|p| p.kode_prodi == kp)
-            .map(|p| format!("{} — {} ({})", p.kode_prodi, p.nama_prodi, p.jenjang))
+            .map(|p| p.nama_prodi)
             .unwrap_or_else(|| "Belum dipilih".to_string())
     });
 
@@ -747,8 +747,7 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                 let val = p.kode_prodi.clone();
                                                 let val_attr = val.clone();
                                                 let val_prop = val.clone();
-                                                let suffix = if p.aktif { "" } else { " (Nonaktif)" };
-                                                let label = format!("{} — {} ({}) · {}{}", p.kode_prodi, p.nama_prodi, p.jenjang, p.fakultas, suffix);
+                                                let label = p.nama_prodi.clone();
                                                 view! {
                                                     <option
                                                         value=val

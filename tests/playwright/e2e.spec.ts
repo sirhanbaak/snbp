@@ -126,7 +126,7 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     // Impor Program Studi (dan verifikasi dropdown referensi fakultas)
     await page.goto('/admin/prodi');
     await expect(page.locator('#prodi-fakultas option')).toHaveCount(10);
-    await expect(page.locator('#prodi-fakultas')).toContainText('4 — [D] TEKNIK');
+    await expect(page.locator('#prodi-fakultas option[value="4"]')).toHaveText('TEKNIK');
     await page.fill(
       '#csv-prodi-input',
       `kode_prodi,nama_prodi,jenjang,fakultas,aktif\n${KODE_PRODI_E2E},${NAMA_PRODI_E2E},S1,Fakultas Teknik,true`,
@@ -136,6 +136,9 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await expect(page.locator('.toast-item')).toContainText('berhasil diimpor');
     await expect(page.locator('.data-table')).toContainText(KODE_PRODI_E2E);
     await expect(page.locator('.data-table')).toContainText('TEKNIK');
+    await expect(
+      page.locator('.data-table tbody tr', { hasText: KODE_PRODI_E2E }).locator('td').nth(2),
+    ).toHaveText('TEKNIK');
   });
 
   test('4. Formulir Pemetaan 4 Langkah, validasi desimal 33,333, kunci 1 mapel 0,00, ringkasan, filter, toggle status, riwayat, & hapus', async ({
@@ -152,8 +155,8 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
 
     // Buka formulir pemetaan baru
     await page.goto('/pemetaan/baru');
-    await expect(page.locator('#select-prodi')).toContainText('711071 — INFORMATIKA');
-    const prodiOption = page.locator('#select-prodi option', { hasText: KODE_PRODI_E2E });
+    await expect(page.locator('#select-prodi option[value="711071"]')).toHaveText('INFORMATIKA');
+    const prodiOption = page.locator('#select-prodi option', { hasText: NAMA_PRODI_E2E });
     const prodiVal = await prodiOption.getAttribute('value');
     expect(prodiVal).toBe(KODE_PRODI_E2E);
     await page.selectOption('#select-prodi', prodiVal!);
@@ -272,11 +275,13 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await expect(page.locator('.toast-item')).toContainText('Pemetaan berhasil disimpan');
 
     // Pencarian & filter berdasarkan prodi / mapel
+    await expect(page.locator('#filter-prodi option[value="711071"]')).toHaveText('INFORMATIKA');
     await page.fill('#cari-pemetaan', NAMA_PRODI_E2E);
     await expect(page.locator('.data-table tbody tr', { hasText: NAMA_PRODI_E2E })).toHaveCount(3);
     await page.selectOption('#filter-mapel', KODE_MAPEL_E2E);
     const row = page.locator('.data-table tbody tr', { hasText: NAMA_PRODI_E2E });
     await expect(row).toHaveCount(1);
+    await expect(row.locator('td').first()).toHaveText(NAMA_PRODI_E2E);
     await expect(row).toContainText('SMA/MA · Jurusan (Kurtilas) · IPA');
 
     // Klik tombol Ubah dan pastikan Prodi (poin 1) serta Mapel 1 & 2 terpilih sesuai baris yang diubah
@@ -288,7 +293,9 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await expect(page.locator('#select-mapel-2')).toHaveValue('MAT-L');
     await page.goto('/');
     await page.fill('#cari-pemetaan', NAMA_PRODI_E2E);
+    await expect(row).toHaveCount(3);
     await page.selectOption('#filter-mapel', KODE_MAPEL_E2E);
+    await expect(row).toHaveCount(1);
 
     // Toggle status aktif -> nonaktif
     await row.getByRole('button', { name: 'Nonaktifkan' }).click();
@@ -358,6 +365,7 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     // Admin menambahkan Pengelola yang terikat pada Fakultas TEKNIK (id = 4)
     await page.goto('/admin/pengguna');
     await expect(page.locator('#user-fakultas option')).toHaveCount(10);
+    await expect(page.locator('#user-fakultas option[value="4"]')).toHaveText('TEKNIK');
     await page.fill('#user-nip', nipFak);
     await page.fill('#user-nama', `Pengelola Teknik ${RUN_ID}`);
     await page.selectOption('#user-peran', 'pengelola');
@@ -366,7 +374,9 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await page.getByRole('button', { name: 'Tambah Pengguna' }).click();
     await expect(page.locator('.toast-item').last()).toContainText('Pengguna baru berhasil ditambahkan');
     await expect(page.locator('.data-table')).toContainText(nipFak);
-    await expect(page.locator('.data-table')).toContainText('TEKNIK');
+    await expect(
+      page.locator('.data-table tbody tr', { hasText: nipFak }).locator('td').nth(3),
+    ).toHaveText('TEKNIK');
 
     // Keluar lalu masuk sebagai Pengelola Teknik tersebut
     await page.getByRole('button', { name: 'Keluar' }).click();
@@ -380,7 +390,7 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
 
     // Di formulir pemetaan, prodi Fakultas Teknik (711071) tersedia sedangkan Kedokteran (711203) tidak tersedia
     await page.goto('/pemetaan/baru');
-    await expect(page.locator('#select-prodi')).toContainText('711071 — INFORMATIKA');
+    await expect(page.locator('#select-prodi option[value="711071"]')).toHaveText('INFORMATIKA');
     await expect(page.locator('#select-prodi option[value="711203"]')).toHaveCount(0);
 
     // Simpan 1 pemetaan prodi Teknik lalu verifikasi Log Historis hanya menampilkan perubahan satu fakultas
