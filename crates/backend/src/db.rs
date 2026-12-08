@@ -159,9 +159,9 @@ pub async fn seed_data_contoh(pool: &PgPool) -> Result<(), anyhow::Error> {
     if let Some(pid) = ti_id {
         sqlx::query(
             "INSERT INTO pemetaan_mapel
-                (program_studi_id, jenis_sekolah, kurikulum_sma, jurusan_sma, jurusan_smk, kode_mapel_1, kode_mapel_2, bobot_mapel_1, bobot_mapel_2, bobot_prestasi, status, catatan, is_contoh, dibuat_oleh, diubah_oleh)
-             VALUES ($1, 'SMA', 'kurtilas', 'IPA', NULL, 'MAT-L', 'FIS', $2, $3, $4, 'aktif', 'Pemetaan contoh pratinjau SNBP', TRUE, $5, $5)
-             ON CONFLICT (program_studi_id, jenis_sekolah, COALESCE(kurikulum_sma, ''), COALESCE(jurusan_sma, ''), COALESCE(jurusan_smk, '')) DO NOTHING",
+                (program_studi_id, kode_prodi, jenis_sekolah, kurikulum_sma, jurusan_sma, jurusan_smk, kode_mapel_1, kode_mapel_2, bobot_mapel_1, bobot_mapel_2, bobot_prestasi, status, catatan, is_contoh, dibuat_oleh, diubah_oleh)
+             VALUES ($1, 'TI-S1', 'SMA', 'kurtilas', 'IPA', NULL, 'MAT-L', 'FIS', $2, $3, $4, 'aktif', 'Pemetaan contoh pratinjau SNBP', TRUE, $5, $5)
+             ON CONFLICT (kode_prodi, jenis_sekolah, COALESCE(kurikulum_sma, ''), COALESCE(jurusan_sma, ''), COALESCE(jurusan_smk, '')) DO NOTHING",
         )
         .bind(pid)
         .bind(Decimal::from_str("45.00")?)
@@ -179,9 +179,9 @@ pub async fn seed_data_contoh(pool: &PgPool) -> Result<(), anyhow::Error> {
     if let Some(pid) = man_id {
         sqlx::query(
             "INSERT INTO pemetaan_mapel
-                (program_studi_id, jenis_sekolah, kurikulum_sma, jurusan_sma, jurusan_smk, kode_mapel_1, kode_mapel_2, bobot_mapel_1, bobot_mapel_2, bobot_prestasi, status, catatan, is_contoh, dibuat_oleh, diubah_oleh)
-             VALUES ($1, 'SMA', 'kurtilas', 'IPS', NULL, 'EKO', NULL, $2, $3, $4, 'aktif', 'Contoh pemetaan 1 mata pelajaran', TRUE, $5, $5)
-             ON CONFLICT (program_studi_id, jenis_sekolah, COALESCE(kurikulum_sma, ''), COALESCE(jurusan_sma, ''), COALESCE(jurusan_smk, '')) DO NOTHING",
+                (program_studi_id, kode_prodi, jenis_sekolah, kurikulum_sma, jurusan_sma, jurusan_smk, kode_mapel_1, kode_mapel_2, bobot_mapel_1, bobot_mapel_2, bobot_prestasi, status, catatan, is_contoh, dibuat_oleh, diubah_oleh)
+             VALUES ($1, 'MAN-S1', 'SMA', 'kurtilas', 'IPS', NULL, 'EKO', NULL, $2, $3, $4, 'aktif', 'Contoh pemetaan 1 mata pelajaran', TRUE, $5, $5)
+             ON CONFLICT (kode_prodi, jenis_sekolah, COALESCE(kurikulum_sma, ''), COALESCE(jurusan_sma, ''), COALESCE(jurusan_smk, '')) DO NOTHING",
         )
         .bind(pid)
         .bind(Decimal::from_str("80.00")?)

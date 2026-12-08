@@ -477,7 +477,7 @@ pub async fn list_prodi(
     let sql = format!(
         "{SELECT_PRODI_BASE}
          WHERE ($1 = FALSE OR ps.aktif = TRUE)
-         ORDER BY ps.nama_prodi ASC, ps.kode_prodi ASC"
+         ORDER BY ps.kode_prodi ASC, ps.nama_prodi ASC"
     );
     let rows = sqlx::query(&sql)
         .bind(aktif_only)

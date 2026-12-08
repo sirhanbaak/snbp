@@ -169,9 +169,9 @@ pub fn PemetaanListPage() -> impl IntoView {
                             <option value="">"Semua Program Studi"</option>
                             <For
                                 each=move || daftar_prodi.get()
-                                key=|p| p.id
+                                key=|p| p.kode_prodi.clone()
                                 children=move |p| {
-                                    let val = p.id.to_string();
+                                    let val = p.kode_prodi.clone();
                                     let label = format!("{} — {} ({})", p.kode_prodi, p.nama_prodi, p.jenjang);
                                     view! { <option value=val>{label}</option> }
                                 }

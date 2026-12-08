@@ -21,7 +21,8 @@ use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 const PEMETAAN_LABEL_MAP: &[(&str, &str)] = &[
-    ("program_studi_id", "Program Studi"),
+    ("program_studi_id", "ID Program Studi"),
+    ("kode_prodi", "Kode Program Studi"),
     ("jenis_sekolah", "Jenis Sekolah"),
     ("kurikulum_sma", "Kurikulum SMA/MA"),
     ("jurusan_sma", "Jurusan SMA/MA"),
@@ -39,6 +40,7 @@ const PEMETAAN_LABEL_MAP: &[(&str, &str)] = &[
 pub struct PemetaanFilterQuery {
     pub q: Option<String>,
     pub program_studi_id: Option<Uuid>,
+    pub kode_prodi: Option<String>,
     pub kode_mapel: Option<String>,
     pub jenis_sekolah: Option<String>,
     pub status: Option<String>,
@@ -131,7 +133,7 @@ const SELECT_PEMETAAN_BASE: &str = "
         pm.kurikulum_sma,
         pm.jurusan_sma,
         pm.jurusan_smk,
-        ps.kode_prodi,
+        pm.kode_prodi,
         ps.nama_prodi,
         ps.jenjang,
         COALESCE(f.nama_fakultas, ps.fakultas) AS fakultas,
@@ -152,7 +154,7 @@ const SELECT_PEMETAAN_BASE: &str = "
         u2.nip AS diubah_oleh_nip,
         pm.diubah_pada
     FROM pemetaan_mapel pm
-    JOIN program_studi ps ON ps.id = pm.program_studi_id
+    JOIN program_studi ps ON ps.kode_prodi = pm.kode_prodi
     LEFT JOIN fakultas f ON f.fakultas_id = ps.fakultas_id
     JOIN mata_pelajaran m1 ON m1.kode_mapel = pm.kode_mapel_1
     LEFT JOIN mata_pelajaran m2 ON m2.kode_mapel = pm.kode_mapel_2
@@ -169,32 +171,57 @@ async fn fetch_pemetaan_by_id_tx(
     row.as_ref().map(row_to_pemetaan_dto).transpose()
 }
 
+async fn resolve_prodi_aktif_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    kode_prodi: &str,
+    program_studi_id: Option<Uuid>,
+) -> Result<(Uuid, String), AppError> {
+    let trimmed_kode = kode_prodi.trim();
+    let row = if !trimmed_kode.is_empty() {
+        sqlx::query(
+            "SELECT id, kode_prodi, aktif FROM program_studi WHERE LOWER(kode_prodi) = LOWER($1)",
+        )
+        .bind(trimmed_kode)
+        .fetch_optional(&mut **tx)
+        .await?
+    } else if let Some(pid) = program_studi_id {
+        sqlx::query("SELECT id, kode_prodi, aktif FROM program_studi WHERE id = $1")
+            .bind(pid)
+            .fetch_optional(&mut **tx)
+            .await?
+    } else {
+        None
+    };
+
+    let Some(row) = row else {
+        return Err(AppError::validation(
+            "Program studi tidak ditemukan.",
+            vec!["Pilih program studi yang tersedia pada tabel referensi.".to_string()],
+        ));
+    };
+
+    let aktif: bool = row.try_get("aktif")?;
+    if !aktif {
+        return Err(AppError::validation(
+            "Program studi berstatus nonaktif.",
+            vec!["Aktifkan program studi terlebih dahulu atau pilih program studi aktif.".to_string()],
+        ));
+    }
+
+    let id: Uuid = row.try_get("id")?;
+    let kode: String = row.try_get("kode_prodi")?;
+    Ok((id, kode))
+}
+
 async fn pastikan_referensi_aktif(
     tx: &mut Transaction<'_, Postgres>,
-    prodi_id: Uuid,
+    kode_prodi: &str,
+    prodi_id: Option<Uuid>,
     kode_1: &str,
     kode_2: Option<&str>,
-) -> Result<(String, String), AppError> {
-    let prodi_aktif: Option<bool> =
-        sqlx::query_scalar("SELECT aktif FROM program_studi WHERE id = $1")
-            .bind(prodi_id)
-            .fetch_optional(&mut **tx)
-            .await?;
-    match prodi_aktif {
-        None => {
-            return Err(AppError::validation(
-                "Program studi tidak ditemukan.",
-                vec!["Pilih program studi yang tersedia pada tabel referensi.".to_string()],
-            ));
-        }
-        Some(false) => {
-            return Err(AppError::validation(
-                "Program studi berstatus nonaktif.",
-                vec!["Aktifkan program studi terlebih dahulu atau pilih program studi aktif.".to_string()],
-            ));
-        }
-        Some(true) => {}
-    }
+) -> Result<(Uuid, String, String, String), AppError> {
+    let (resolved_prodi_id, resolved_kode_prodi) =
+        resolve_prodi_aktif_tx(tx, kode_prodi, prodi_id).await?;
 
     let mapel_1_row = sqlx::query(
         "SELECT kode_mapel, aktif FROM mata_pelajaran WHERE LOWER(kode_mapel) = LOWER($1)",
@@ -245,7 +272,7 @@ async fn pastikan_referensi_aktif(
         }
     }
 
-    Ok((resolved_kode_1, resolved_kode_2))
+    Ok((resolved_prodi_id, resolved_kode_prodi, resolved_kode_1, resolved_kode_2))
 }
 
 pub async fn list_pemetaan(
@@ -259,6 +286,13 @@ pub async fn list_pemetaan(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(|s| format!("%{s}%"));
+
+    let kode_prodi = filter
+        .kode_prodi
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
 
     let kode_mapel = filter
         .kode_mapel
@@ -295,7 +329,7 @@ pub async fn list_pemetaan(
         "{SELECT_PEMETAAN_BASE}
          WHERE ($1::text IS NULL OR (
                 ps.nama_prodi ILIKE $1
-             OR ps.kode_prodi ILIKE $1
+             OR pm.kode_prodi ILIKE $1
              OR ps.fakultas ILIKE $1
              OR pm.jenis_sekolah ILIKE $1
              OR COALESCE(pm.kurikulum_sma, '') ILIKE $1
@@ -310,6 +344,7 @@ pub async fn list_pemetaan(
            AND ($3::text IS NULL OR LOWER(pm.kode_mapel_1) = LOWER($3) OR LOWER(COALESCE(pm.kode_mapel_2, '')) = LOWER($3))
            AND ($4::text IS NULL OR pm.status = $4)
            AND ($5::text IS NULL OR pm.jenis_sekolah = $5)
+           AND ($6::text IS NULL OR LOWER(pm.kode_prodi) = LOWER($6))
          ORDER BY pm.diubah_pada DESC, ps.nama_prodi ASC"
     );
 
@@ -319,6 +354,7 @@ pub async fn list_pemetaan(
         .bind(kode_mapel)
         .bind(status)
         .bind(jenis_sekolah)
+        .bind(kode_prodi)
         .fetch_all(&state.pool)
         .await?;
 
@@ -352,8 +388,9 @@ pub async fn create_pemetaan(
         .map_err(|rincian| AppError::validation("Validasi pemetaan gagal.", rincian))?;
 
     let mut tx = state.pool.begin().await?;
-    let (kode_1, kode_2_resolved) = pastikan_referensi_aktif(
+    let (prodi_id, resolved_kode_prodi, kode_1, kode_2_resolved) = pastikan_referensi_aktif(
         &mut tx,
+        &valid.kode_prodi,
         valid.program_studi_id,
         &valid.kode_mapel_1,
         valid.kode_mapel_2.as_deref(),
@@ -372,14 +409,14 @@ pub async fn create_pemetaan(
     let sudah_ada: bool = sqlx::query_scalar(
         "SELECT EXISTS(
             SELECT 1 FROM pemetaan_mapel
-            WHERE program_studi_id = $1
+            WHERE kode_prodi = $1
               AND jenis_sekolah = $2
               AND COALESCE(kurikulum_sma, '') = COALESCE($3, '')
               AND COALESCE(jurusan_sma, '') = COALESCE($4, '')
               AND COALESCE(jurusan_smk, '') = COALESCE($5, '')
         )",
     )
-    .bind(valid.program_studi_id)
+    .bind(&resolved_kode_prodi)
     .bind(valid.jenis_sekolah.as_str())
     .bind(kurikulum_str)
     .bind(jurusan_str)
@@ -394,11 +431,12 @@ pub async fn create_pemetaan(
 
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO pemetaan_mapel
-            (program_studi_id, jenis_sekolah, kurikulum_sma, jurusan_sma, jurusan_smk, kode_mapel_1, kode_mapel_2, bobot_mapel_1, bobot_mapel_2, bobot_prestasi, status, catatan, is_contoh, dibuat_oleh, diubah_oleh)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, FALSE, $13, $13)
+            (program_studi_id, kode_prodi, jenis_sekolah, kurikulum_sma, jurusan_sma, jurusan_smk, kode_mapel_1, kode_mapel_2, bobot_mapel_1, bobot_mapel_2, bobot_prestasi, status, catatan, is_contoh, dibuat_oleh, diubah_oleh)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, FALSE, $14, $14)
          RETURNING id",
     )
-    .bind(valid.program_studi_id)
+    .bind(prodi_id)
+    .bind(&resolved_kode_prodi)
     .bind(valid.jenis_sekolah.as_str())
     .bind(kurikulum_str)
     .bind(jurusan_str)
@@ -452,8 +490,9 @@ pub async fn update_pemetaan(
         return Err(AppError::not_found("Data pemetaan tidak ditemukan."));
     };
 
-    let (kode_1, kode_2_resolved) = pastikan_referensi_aktif(
+    let (prodi_id, resolved_kode_prodi, kode_1, kode_2_resolved) = pastikan_referensi_aktif(
         &mut tx,
+        &valid.kode_prodi,
         valid.program_studi_id,
         &valid.kode_mapel_1,
         valid.kode_mapel_2.as_deref(),
@@ -472,7 +511,7 @@ pub async fn update_pemetaan(
     let bentrok: bool = sqlx::query_scalar(
         "SELECT EXISTS(
             SELECT 1 FROM pemetaan_mapel
-            WHERE program_studi_id = $1
+            WHERE kode_prodi = $1
               AND jenis_sekolah = $2
               AND COALESCE(kurikulum_sma, '') = COALESCE($3, '')
               AND COALESCE(jurusan_sma, '') = COALESCE($4, '')
@@ -480,7 +519,7 @@ pub async fn update_pemetaan(
               AND id <> $6
         )",
     )
-    .bind(valid.program_studi_id)
+    .bind(&resolved_kode_prodi)
     .bind(valid.jenis_sekolah.as_str())
     .bind(kurikulum_str)
     .bind(jurusan_str)
@@ -497,22 +536,24 @@ pub async fn update_pemetaan(
     sqlx::query(
         "UPDATE pemetaan_mapel
          SET program_studi_id = $1,
-             jenis_sekolah = $2,
-             kurikulum_sma = $3,
-             jurusan_sma = $4,
-             jurusan_smk = $5,
-             kode_mapel_1 = $6,
-             kode_mapel_2 = $7,
-             bobot_mapel_1 = $8,
-             bobot_mapel_2 = $9,
-             bobot_prestasi = $10,
-             status = $11,
-             catatan = $12,
-             diubah_oleh = $13,
+             kode_prodi = $2,
+             jenis_sekolah = $3,
+             kurikulum_sma = $4,
+             jurusan_sma = $5,
+             jurusan_smk = $6,
+             kode_mapel_1 = $7,
+             kode_mapel_2 = $8,
+             bobot_mapel_1 = $9,
+             bobot_mapel_2 = $10,
+             bobot_prestasi = $11,
+             status = $12,
+             catatan = $13,
+             diubah_oleh = $14,
              diubah_pada = now()
-         WHERE id = $14",
+         WHERE id = $15",
     )
-    .bind(valid.program_studi_id)
+    .bind(prodi_id)
+    .bind(&resolved_kode_prodi)
     .bind(valid.jenis_sekolah.as_str())
     .bind(kurikulum_str)
     .bind(jurusan_str)
@@ -653,6 +694,7 @@ pub async fn upsert_pemetaan_batch(
     let mut validated_items = Vec::with_capacity(req.daftar.len());
     let mut seen_keys = HashSet::new();
 
+    let req_kode_prodi = req.kode_prodi.trim().to_string();
     for item in &req.daftar {
         let label_jalur = format_jalur_sekolah(
             item.jenis_sekolah,
@@ -660,7 +702,14 @@ pub async fn upsert_pemetaan_batch(
             item.jurusan_sma,
             item.jurusan_smk.as_deref(),
         );
-        if item.program_studi_id != req.program_studi_id {
+        let item_kode = item.kode_prodi.trim();
+        let prodi_cocok = if !req_kode_prodi.is_empty() {
+            item_kode.eq_ignore_ascii_case(&req_kode_prodi)
+                || (item_kode.is_empty() && item.program_studi_id == req.program_studi_id)
+        } else {
+            item.program_studi_id == req.program_studi_id
+        };
+        if !prodi_cocok {
             errors.push(format!(
                 "[{label_jalur}] Program studi pada baris jalur tidak sesuai dengan program studi induk."
             ));
@@ -701,27 +750,9 @@ pub async fn upsert_pemetaan_batch(
 
     let mut tx = state.pool.begin().await?;
 
-    // 1. Validasi Program Studi satu kali di awal transaksi
-    let prodi_aktif: Option<bool> =
-        sqlx::query_scalar("SELECT aktif FROM program_studi WHERE id = $1")
-            .bind(req.program_studi_id)
-            .fetch_optional(&mut *tx)
-            .await?;
-    match prodi_aktif {
-        None => {
-            return Err(AppError::validation(
-                "Program studi tidak ditemukan.",
-                vec!["Pilih program studi yang tersedia pada tabel referensi.".to_string()],
-            ));
-        }
-        Some(false) => {
-            return Err(AppError::validation(
-                "Program studi berstatus nonaktif.",
-                vec!["Aktifkan program studi terlebih dahulu atau pilih program studi aktif.".to_string()],
-            ));
-        }
-        Some(true) => {}
-    }
+    // 1. Validasi & resolusi Program Studi berdasarkan kode_prodi (atau fallback program_studi_id)
+    let (resolved_prodi_id, resolved_kode_prodi) =
+        resolve_prodi_aktif_tx(&mut tx, &req_kode_prodi, req.program_studi_id).await?;
 
     // 2. Ambil seluruh kode mata pelajaran unik dalam 1 kueri
     let mut kode_unik_lower: Vec<String> = Vec::new();
@@ -753,10 +784,10 @@ pub async fn upsert_pemetaan_batch(
         mapel_map.insert(kode.to_ascii_lowercase(), (kode, aktif));
     }
 
-    // 3. Ambil seluruh pemetaan yang sudah ada untuk program studi ini dalam 1 kueri
-    let existing_sql = format!("{SELECT_PEMETAAN_BASE} WHERE pm.program_studi_id = $1");
+    // 3. Ambil seluruh pemetaan yang sudah ada berdasarkan kode_prodi dalam 1 kueri
+    let existing_sql = format!("{SELECT_PEMETAAN_BASE} WHERE pm.kode_prodi = $1");
     let existing_rows = sqlx::query(&existing_sql)
-        .bind(req.program_studi_id)
+        .bind(&resolved_kode_prodi)
         .fetch_all(&mut *tx)
         .await?;
 
@@ -900,10 +931,11 @@ pub async fn upsert_pemetaan_batch(
     let mut inserted_id_by_pos: Vec<(usize, Uuid)> = Vec::with_capacity(to_insert.len());
     if !to_insert.is_empty() {
         let mut qb = QueryBuilder::<Postgres>::new(
-            "INSERT INTO pemetaan_mapel (program_studi_id, jenis_sekolah, kurikulum_sma, jurusan_sma, jurusan_smk, kode_mapel_1, kode_mapel_2, bobot_mapel_1, bobot_mapel_2, bobot_prestasi, status, catatan, is_contoh, dibuat_oleh, diubah_oleh) ",
+            "INSERT INTO pemetaan_mapel (program_studi_id, kode_prodi, jenis_sekolah, kurikulum_sma, jurusan_sma, jurusan_smk, kode_mapel_1, kode_mapel_2, bobot_mapel_1, bobot_mapel_2, bobot_prestasi, status, catatan, is_contoh, dibuat_oleh, diubah_oleh) ",
         );
         qb.push_values(&to_insert, |mut b, item| {
-            b.push_bind(item.valid.program_studi_id)
+            b.push_bind(resolved_prodi_id)
+                .push_bind(resolved_kode_prodi.clone())
                 .push_bind(item.valid.jenis_sekolah.as_str().to_string())
                 .push_bind(item.valid.kurikulum_sma.map(|k| k.as_str().to_string()))
                 .push_bind(item.valid.jurusan_sma.map(|j| j.as_str().to_string()))

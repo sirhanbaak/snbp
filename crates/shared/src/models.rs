@@ -311,7 +311,10 @@ pub enum MetodeVerifikasiNip {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PemetaanInput {
-    pub program_studi_id: Uuid,
+    #[serde(default)]
+    pub program_studi_id: Option<Uuid>,
+    #[serde(default)]
+    pub kode_prodi: String,
     pub jenis_sekolah: JenisSekolah,
     pub kurikulum_sma: Option<KurikulumSma>,
     pub jurusan_sma: Option<JurusanSma>,
@@ -328,7 +331,8 @@ pub struct PemetaanInput {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PemetaanTervalidasi {
-    pub program_studi_id: Uuid,
+    pub program_studi_id: Option<Uuid>,
+    pub kode_prodi: String,
     pub jenis_sekolah: JenisSekolah,
     pub kurikulum_sma: Option<KurikulumSma>,
     pub jurusan_sma: Option<JurusanSma>,
@@ -523,7 +527,10 @@ pub struct HapusDataContohResponse {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PemetaanBatchRequest {
-    pub program_studi_id: Uuid,
+    #[serde(default)]
+    pub program_studi_id: Option<Uuid>,
+    #[serde(default)]
+    pub kode_prodi: String,
     pub daftar: Vec<PemetaanInput>,
 }
 

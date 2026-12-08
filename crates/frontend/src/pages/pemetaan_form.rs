@@ -101,7 +101,7 @@ impl DrafJalur {
         }
     }
 
-    fn to_pemetaan_input(&self, prodi_id: Uuid) -> PemetaanInput {
+    fn to_pemetaan_input(&self, kode_prodi: &str) -> PemetaanInput {
         let k2 = if self.kode_mapel_2.trim().is_empty() {
             None
         } else {
@@ -113,7 +113,8 @@ impl DrafJalur {
             self.bobot_2_str.clone()
         };
         PemetaanInput {
-            program_studi_id: prodi_id,
+            program_studi_id: None,
+            kode_prodi: kode_prodi.to_string(),
             jenis_sekolah: self.jalur.jenis_sekolah,
             kurikulum_sma: self.jalur.kurikulum_sma,
             jurusan_sma: self.jalur.jurusan_sma,
@@ -133,7 +134,7 @@ impl DrafJalur {
     }
 
     fn validasi(&self) -> Vec<String> {
-        match validasi_pemetaan(&self.to_pemetaan_input(Uuid::nil())) {
+        match validasi_pemetaan(&self.to_pemetaan_input("VALID")) {
             Ok(_) => Vec::new(),
             Err(errs) => errs,
         }
@@ -164,7 +165,7 @@ pub fn PemetaanFormPage() -> impl IntoView {
     let daftar_mapel = RwSignal::new(Vec::<MataPelajaranDto>::new());
     let sedang_memuat = RwSignal::new(true);
 
-    let prodi_id_str = RwSignal::new(String::new());
+    let kode_prodi_str = RwSignal::new(String::new());
     let jenis_sekolah = RwSignal::new(Option::<JenisSekolah>::None);
     let kurikulum_sma = RwSignal::new(Option::<KurikulumSma>::None);
     let jurusan_sma = RwSignal::new(Option::<JurusanSma>::None);
@@ -307,16 +308,17 @@ pub fn PemetaanFormPage() -> impl IntoView {
 
     let sinkron_ke_draf = move || sinkron_ke_draf_impl(true);
 
-    let muat_pemetaan_prodi = move |pid_str: String, focus_id: Option<Uuid>| {
+    let muat_pemetaan_prodi = move |kode_prodi: String, focus_id: Option<Uuid>| {
         draf_jalur.set(Vec::new());
         reset_editor_kosong();
-        if Uuid::parse_str(pid_str.trim()).is_err() {
+        let kode_trimmed = kode_prodi.trim().to_string();
+        if kode_trimmed.is_empty() {
             return;
         }
         spawn_local(async move {
-            match api::list_pemetaan("", &pid_str, "", "semua", "semua").await {
+            match api::list_pemetaan("", &kode_trimmed, "", "semua", "semua").await {
                 Ok(items) => {
-                    if prodi_id_str.get_untracked() != pid_str {
+                    if !kode_prodi_str.get_untracked().trim().eq_ignore_ascii_case(&kode_trimmed) {
                         return;
                     }
                     let loaded: Vec<DrafJalur> = items.iter().map(DrafJalur::from_dto).collect();
@@ -380,9 +382,9 @@ pub fn PemetaanFormPage() -> impl IntoView {
             if let Some(id) = id_opt {
                 match api::get_pemetaan(id).await {
                     Ok(existing) => {
-                        let pid_s = existing.program_studi_id.to_string();
-                        prodi_id_str.set(pid_s.clone());
-                        if let Ok(items) = api::list_pemetaan("", &pid_s, "", "semua", "semua").await
+                        let kode_p = existing.kode_prodi.clone();
+                        kode_prodi_str.set(kode_p.clone());
+                        if let Ok(items) = api::list_pemetaan("", &kode_p, "", "semua", "semua").await
                         {
                             let drafts: Vec<DrafJalur> =
                                 items.iter().map(DrafJalur::from_dto).collect();
@@ -495,9 +497,9 @@ pub fn PemetaanFormPage() -> impl IntoView {
     });
 
     let validasi_klien = Memo::new(move |_| {
-        let pid_ok = Uuid::parse_str(prodi_id_str.get().trim()).is_ok();
+        let kp_ok = !kode_prodi_str.get().trim().is_empty();
         let mut errs = Vec::new();
-        if !pid_ok {
+        if !kp_ok {
             errs.push("Program studi wajib dipilih pada Langkah 1.".to_string());
         }
 
@@ -543,7 +545,8 @@ pub fn PemetaanFormPage() -> impl IntoView {
                 bobot_2_str.get()
             };
             let dummy = PemetaanInput {
-                program_studi_id: Uuid::nil(),
+                program_studi_id: None,
+                kode_prodi: "711071".to_string(),
                 jenis_sekolah: JenisSekolah::Smk,
                 kurikulum_sma: None,
                 jurusan_sma: None,
@@ -572,11 +575,11 @@ pub fn PemetaanFormPage() -> impl IntoView {
     });
 
     let prodi_terpilih_label = Memo::new(move |_| {
-        let pid = prodi_id_str.get();
+        let kp = kode_prodi_str.get();
         daftar_prodi
             .get()
             .into_iter()
-            .find(|p| p.id.to_string() == pid)
+            .find(|p| p.kode_prodi == kp)
             .map(|p| format!("{} — {} ({})", p.kode_prodi, p.nama_prodi, p.jenjang))
             .unwrap_or_else(|| "Belum dipilih".to_string())
     });
@@ -614,11 +617,12 @@ pub fn PemetaanFormPage() -> impl IntoView {
         if sedang_simpan.get_untracked() {
             return;
         }
-        let Ok(pid) = Uuid::parse_str(prodi_id_str.get_untracked().trim()) else {
+        let kode_p = kode_prodi_str.get_untracked().trim().to_string();
+        if kode_p.is_empty() {
             galat_server.set(vec!["Program studi wajib dipilih.".to_string()]);
             modal_ringkasan_terbuka.set(false);
             return;
-        };
+        }
         let drafts = draf_jalur.get_untracked();
         if drafts.is_empty() {
             galat_server.set(vec![
@@ -628,8 +632,9 @@ pub fn PemetaanFormPage() -> impl IntoView {
             return;
         }
         let req = PemetaanBatchRequest {
-            program_studi_id: pid,
-            daftar: drafts.iter().map(|d| d.to_pemetaan_input(pid)).collect(),
+            program_studi_id: None,
+            kode_prodi: kode_p.clone(),
+            daftar: drafts.iter().map(|d| d.to_pemetaan_input(&kode_p)).collect(),
         };
         sedang_simpan.set(true);
         let nav = nav_simpan.clone();
@@ -719,27 +724,27 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                         id="select-prodi"
                                         class="select"
                                         disabled=move || edit_id.get().is_some()
-                                        prop:value=move || prodi_id_str.get()
+                                        prop:value=move || kode_prodi_str.get()
                                         on:change=move |ev| {
                                             let val = event_target_value(&ev);
-                                            prodi_id_str.set(val.clone());
+                                            kode_prodi_str.set(val.clone());
                                             jalur_terkonfigurasi_terbuka.set(false);
                                             muat_pemetaan_prodi(val, None);
                                         }
                                         required
                                     >
-                                        <option value="" prop:selected=move || prodi_id_str.get().is_empty()>"-- Pilih Program Studi --"</option>
+                                        <option value="" prop:selected=move || kode_prodi_str.get().is_empty()>"-- Pilih Program Studi --"</option>
                                         <For
                                             each=move || {
-                                                let selected = prodi_id_str.get();
+                                                let selected = kode_prodi_str.get();
                                                 daftar_prodi
                                                     .get()
                                                     .into_iter()
-                                                    .filter(move |p| p.aktif || p.id.to_string() == selected)
+                                                    .filter(move |p| p.aktif || p.kode_prodi == selected)
                                             }
-                                            key=|p| p.id
+                                            key=|p| p.kode_prodi.clone()
                                             children=move |p| {
-                                                let val = p.id.to_string();
+                                                let val = p.kode_prodi.clone();
                                                 let val_attr = val.clone();
                                                 let val_prop = val.clone();
                                                 let suffix = if p.aktif { "" } else { " (Nonaktif)" };
@@ -747,8 +752,8 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                 view! {
                                                     <option
                                                         value=val
-                                                        selected=move || prodi_id_str.get() == val_attr
-                                                        prop:selected=move || prodi_id_str.get() == val_prop
+                                                        selected=move || kode_prodi_str.get() == val_attr
+                                                        prop:selected=move || kode_prodi_str.get() == val_prop
                                                     >
                                                         {label}
                                                     </option>

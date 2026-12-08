@@ -64,6 +64,10 @@ pub fn hitung_total_bobot(b1: Decimal, b2: Decimal, bp: Decimal) -> Decimal {
 
 pub fn validasi_pemetaan(input: &PemetaanInput) -> Result<PemetaanTervalidasi, Vec<String>> {
     let mut errors = Vec::new();
+    let kode_prodi = input.kode_prodi.trim().to_string();
+    if kode_prodi.is_empty() && input.program_studi_id.is_none() {
+        errors.push("Kode program studi wajib dipilih.".to_string());
+    }
     let jurusan_smk_raw = input
         .jurusan_smk
         .as_deref()
@@ -199,6 +203,7 @@ pub fn validasi_pemetaan(input: &PemetaanInput) -> Result<PemetaanTervalidasi, V
         if errors.is_empty() {
             return Ok(PemetaanTervalidasi {
                 program_studi_id: input.program_studi_id,
+                kode_prodi,
                 jenis_sekolah: input.jenis_sekolah,
                 kurikulum_sma: input.kurikulum_sma,
                 jurusan_sma: input.jurusan_sma,
@@ -281,7 +286,8 @@ mod tests {
         jurusan_smk: Option<&str>,
     ) -> PemetaanInput {
         PemetaanInput {
-            program_studi_id: Uuid::nil(),
+            program_studi_id: None,
+            kode_prodi: "711071".to_string(),
             jenis_sekolah: jenis,
             kurikulum_sma: kurikulum,
             jurusan_sma,
@@ -404,7 +410,8 @@ mod tests {
     fn test_satu_mapel_wajib_bobot_mapel_2_nol() {
         let prodi_id = Uuid::nil();
         let invalid = PemetaanInput {
-            program_studi_id: prodi_id,
+            program_studi_id: Some(prodi_id),
+            kode_prodi: "711071".to_string(),
             jenis_sekolah: JenisSekolah::Sma,
             kurikulum_sma: Some(KurikulumSma::Kurtilas),
             jurusan_sma: Some(JurusanSma::Ipa),
@@ -421,7 +428,8 @@ mod tests {
         assert!(err.iter().any(|m| m.contains("0,00%")));
 
         let valid = PemetaanInput {
-            program_studi_id: prodi_id,
+            program_studi_id: Some(prodi_id),
+            kode_prodi: "711071".to_string(),
             jenis_sekolah: JenisSekolah::Sma,
             kurikulum_sma: Some(KurikulumSma::Km),
             jurusan_sma: None,
@@ -444,7 +452,8 @@ mod tests {
     fn test_tolak_mapel_sama_dan_jumlah_tidak_tepat_100() {
         let prodi_id = Uuid::nil();
         let duplikat = PemetaanInput {
-            program_studi_id: prodi_id,
+            program_studi_id: Some(prodi_id),
+            kode_prodi: "711071".to_string(),
             jenis_sekolah: JenisSekolah::Smk,
             kurikulum_sma: None,
             jurusan_sma: None,
@@ -461,7 +470,8 @@ mod tests {
         assert!(err_dup.iter().any(|m| m.contains("tidak boleh sama")));
 
         let kurang = PemetaanInput {
-            program_studi_id: prodi_id,
+            program_studi_id: Some(prodi_id),
+            kode_prodi: "711071".to_string(),
             jenis_sekolah: JenisSekolah::Sma,
             kurikulum_sma: Some(KurikulumSma::Kurtilas),
             jurusan_sma: Some(JurusanSma::Ipa),
@@ -485,7 +495,8 @@ mod tests {
         assert!(err_lebih.iter().any(|m| m.contains("kelebihan 0,01%")));
 
         let valid_dua = PemetaanInput {
-            program_studi_id: prodi_id,
+            program_studi_id: Some(prodi_id),
+            kode_prodi: "711071".to_string(),
             jenis_sekolah: JenisSekolah::Sma,
             kurikulum_sma: Some(KurikulumSma::Kurtilas),
             jurusan_sma: Some(JurusanSma::Bahasa),

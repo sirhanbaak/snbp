@@ -1780,3 +1780,97 @@ async fn test_referensi_fakultas_dan_relasi_prodi() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn test_impor_69_prodi_dan_pemetaan_berbasis_kode_prodi() {
+    run_isolated(|app, pool| async move {
+        let login_req = Request::builder()
+            .method("POST")
+            .uri("/api/auth/login-nip")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "nip": "199005152018032002",
+                    "metode": "kata_sandi",
+                    "kredensial": "Pengelola#2026"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let login_resp = app.clone().oneshot(login_req).await.unwrap();
+        let cookie = extract_cookies(login_resp.headers());
+
+        // 1. Verifikasi seluruh 69 program studi dari prodi.csv sudah terimpor (bukan is_contoh)
+        let resmi_cnt: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM program_studi WHERE is_contoh = FALSE",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(resmi_cnt, 69);
+
+        let d3_cnt: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM program_studi WHERE is_contoh = FALSE AND jenjang = 'D3'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(d3_cnt, 5);
+
+        let ganda_cnt: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM program_studi WHERE kode_prodi IN ('712035', '712176', '712043', '712205')",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(ganda_cnt, 4);
+
+        // 2. Buat pemetaan hanya berbekal kode_prodi (tanpa mengirim program_studi_id)
+        let batch_req = Request::builder()
+            .method("POST")
+            .uri("/api/pemetaan/batch")
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "kode_prodi": "711071",
+                    "daftar": [{
+                        "kode_prodi": "711071",
+                        "jenis_sekolah": "SMA",
+                        "kurikulum_sma": "kurtilas",
+                        "jurusan_sma": "IPA",
+                        "kode_mapel_1": "MAT-L",
+                        "kode_mapel_2": "FIS",
+                        "bobot_mapel_1": "60,00",
+                        "bobot_mapel_2": "20,00",
+                        "bobot_prestasi": "20,00",
+                        "status": "aktif",
+                        "catatan": "Referensi kode_prodi"
+                    }]
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let batch_resp = app.clone().oneshot(batch_req).await.unwrap();
+        assert_eq!(batch_resp.status(), StatusCode::OK);
+        let batch_json = body_json(batch_resp).await;
+        assert_eq!(batch_json["jumlah_ditambah"], 1);
+        assert_eq!(batch_json["hasil"][0]["kode_prodi"], "711071");
+        assert_eq!(batch_json["hasil"][0]["nama_prodi"], "INFORMATIKA");
+        assert_eq!(batch_json["hasil"][0]["fakultas"], "TEKNIK");
+
+        // 3. Filter GET /api/pemetaan?kode_prodi=711071
+        let filter_req = Request::builder()
+            .method("GET")
+            .uri("/api/pemetaan?kode_prodi=711071")
+            .header(header::COOKIE, &cookie)
+            .body(Body::empty())
+            .unwrap();
+        let filter_resp = app.clone().oneshot(filter_req).await.unwrap();
+        assert_eq!(filter_resp.status(), StatusCode::OK);
+        let filter_json = body_json(filter_resp).await;
+        assert_eq!(filter_json.as_array().unwrap().len(), 1);
+        assert_eq!(filter_json[0]["kode_prodi"], "711071");
+    })
+    .await;
+}

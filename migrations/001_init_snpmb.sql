@@ -140,10 +140,92 @@ END $$;
 CREATE INDEX IF NOT EXISTS program_studi_fakultas_id_idx
     ON program_studi (fakultas_id);
 
+INSERT INTO program_studi (kode_prodi, nama_prodi, jenjang, fakultas, fakultas_id, aktif, is_contoh)
+SELECT v.kode_prodi, v.nama_prodi, v.jenjang, f.nama_fakultas, v.fakultas_id, TRUE, FALSE
+FROM (VALUES
+    ('711025', 'AGRIBISNIS', 'S1', 3),
+    ('711041', 'TEKNIK SIPIL', 'S1', 4),
+    ('711055', 'TEKNIK ELEKTRO', 'S1', 4),
+    ('711063', 'ARSITEKTUR', 'S1', 4),
+    ('711071', 'INFORMATIKA', 'S1', 4),
+    ('711085', 'TEKNIK INDUSTRI', 'S1', 4),
+    ('711093', 'TEKNIK LINGKUNGAN', 'S1', 4),
+    ('711106', 'PENDIDIKAN MATEMATIKA', 'S1', 6),
+    ('711114', 'PENDIDIKAN BIOLOGI', 'S1', 6),
+    ('711122', 'PENDIDIKAN FISIKA', 'S1', 6),
+    ('711136', 'PENDIDIKAN KIMIA', 'S1', 6),
+    ('711166', 'MATEMATIKA', 'S1', 8),
+    ('711174', 'FISIKA', 'S1', 8),
+    ('711182', 'KIMIA', 'S1', 8),
+    ('711196', 'BIOLOGI', 'S1', 8),
+    ('711203', 'KEDOKTERAN', 'S1', 9),
+    ('711211', 'FARMASI', 'S1', 9),
+    ('711225', 'REKAYASA SISTEM KOMPUTER', 'S1', 8),
+    ('711233', 'AGROTEKNOLOGI', 'S1', 3),
+    ('711241', 'KEHUTANAN', 'S1', 7),
+    ('711255', 'KEPERAWATAN', 'S1', 9),
+    ('711263', 'GEOFISIKA', 'S1', 8),
+    ('711267', 'BUDIDAYA TANAMAN PERKEBUNAN (D3)', 'D3', 3),
+    ('711271', 'ILMU KELAUTAN', 'S1', 8),
+    ('711285', 'PERENCANAAN WILAYAH DAN KOTA', 'S1', 4),
+    ('711293', 'TEKNOLOGI PANGAN', 'S1', 3),
+    ('711306', 'TEKNIK PERTAMBANGAN', 'S1', 4),
+    ('711314', 'PETERNAKAN', 'S1', 3),
+    ('711322', 'STATISTIKA', 'S1', 8),
+    ('711336', 'TEKNIK KELAUTAN', 'S1', 4),
+    ('711344', 'TEKNIK KIMIA', 'S1', 4),
+    ('711352', 'TEKNIK MESIN', 'S1', 4),
+    ('711366', 'ILMU TANAH', 'S1', 3),
+    ('711374', 'SISTEM INFORMASI', 'S1', 8),
+    ('712013', 'HUKUM', 'S1', 1),
+    ('712021', 'EKONOMI PEMBANGUNAN', 'S1', 2),
+    ('712035', 'MANAJEMEN', 'S1', 2),
+    ('712043', 'AKUNTANSI', 'S1', 2),
+    ('712051', 'ILMU ADMINISTRASI PUBLIK', 'S1', 5),
+    ('712065', 'PEMBANGUNAN SOSIAL', 'S1', 5),
+    ('712073', 'PENDIDIKAN BAHASA INGGRIS', 'S1', 6),
+    ('712081', 'PENDIDIKAN BAHASA INDONESIA', 'S1', 6),
+    ('712095', 'PENDIDIKAN EKONOMI', 'S1', 6),
+    ('712102', 'PENDIDIKAN SOSIOLOGI', 'S1', 6),
+    ('712116', 'PENDIDIKAN GURU PENDIDIKAN ANAK USIA DINI', 'S1', 6),
+    ('712124', 'PENDIDIKAN JASMANI', 'S1', 6),
+    ('712132', 'PENDIDIKAN SENI PERTUNJUKAN', 'S1', 6),
+    ('712146', 'ILMU POLITIK', 'S1', 5),
+    ('712154', 'SOSIOLOGI', 'S1', 5),
+    ('712162', 'PENDIDIKAN BAHASA MANDARIN', 'S1', 6),
+    ('712176', 'MANAJEMEN', 'S1', 2),
+    ('712184', 'PENDIDIKAN GURU SEKOLAH DASAR', 'S1', 6),
+    ('712192', 'BIMBINGAN DAN KONSELING', 'S1', 6),
+    ('712201', 'ADMINISTRASI PERKANTORAN (D3)', 'D3', 5),
+    ('712203', 'KESEKRETARIATAN (D3)', 'D3', 5),
+    ('712204', 'KEARSIPAN (D3)', 'D3', 5),
+    ('712205', 'AKUNTANSI', 'S1', 2),
+    ('712213', 'ILMU KOMUNIKASI', 'S1', 5),
+    ('712221', 'ILMU PEMERINTAHAN', 'S1', 5),
+    ('712235', 'MANAJEMEN SUMBER DAYA PERAIRAN', 'S1', 3),
+    ('712243', 'EKONOMI SYARIAH', 'S1', 2),
+    ('712251', 'PENDIDIKAN PANCASILA DAN KEWARGANEGARAAN', 'S1', 6),
+    ('712265', 'PENDIDIKAN SEJARAH', 'S1', 6),
+    ('712273', 'PENDIDIKAN GEOGRAFI', 'S1', 6),
+    ('712281', 'PENDIDIKAN KEPELATIHAN OLAHRAGA', 'S1', 6),
+    ('712295', 'PENDIDIKAN ILMU PENGETAHUAN SOSIAL', 'S1', 6),
+    ('712302', 'HUBUNGAN INTERNASIONAL', 'S1', 5),
+    ('712316', 'ANTROPOLOGI SOSIAL', 'S1', 5),
+    ('714012', 'PERPUSTAKAAN (D3)', 'D3', 6)
+) AS v(kode_prodi, nama_prodi, jenjang, fakultas_id)
+JOIN fakultas f ON f.fakultas_id = v.fakultas_id
+ON CONFLICT (kode_prodi) DO UPDATE SET
+    nama_prodi = EXCLUDED.nama_prodi,
+    jenjang = EXCLUDED.jenjang,
+    fakultas = EXCLUDED.fakultas,
+    fakultas_id = EXCLUDED.fakultas_id,
+    is_contoh = FALSE;
+
 -- 4. Tabel Pemetaan Program Studi & Bobot Penilaian
 CREATE TABLE IF NOT EXISTS pemetaan_mapel (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     program_studi_id UUID NOT NULL REFERENCES program_studi(id) ON DELETE RESTRICT,
+    kode_prodi VARCHAR(32) NOT NULL REFERENCES program_studi(kode_prodi) ON UPDATE CASCADE ON DELETE RESTRICT,
     jenis_sekolah VARCHAR(10) NOT NULL DEFAULT 'SMA',
     kurikulum_sma VARCHAR(20) NULL,
     jurusan_sma VARCHAR(20) NULL,
@@ -255,7 +337,27 @@ BEGIN
       AND idx.relname = 'pemetaan_mapel_prodi_jalur_unik_idx'
       AND idx.relkind = 'i';
 
-    IF idx_def IS NOT NULL AND POSITION('jurusan_smk' IN idx_def) = 0 THEN
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema()
+          AND table_name = 'pemetaan_mapel'
+          AND column_name = 'kode_prodi'
+    ) THEN
+        ALTER TABLE pemetaan_mapel
+            ADD COLUMN kode_prodi VARCHAR(32);
+        UPDATE pemetaan_mapel pm
+        SET kode_prodi = ps.kode_prodi
+        FROM program_studi ps
+        WHERE pm.program_studi_id = ps.id
+          AND pm.kode_prodi IS NULL;
+        ALTER TABLE pemetaan_mapel
+            ALTER COLUMN kode_prodi SET NOT NULL;
+        ALTER TABLE pemetaan_mapel
+            ADD CONSTRAINT pemetaan_mapel_kode_prodi_fkey
+            FOREIGN KEY (kode_prodi) REFERENCES program_studi(kode_prodi) ON UPDATE CASCADE ON DELETE RESTRICT;
+    END IF;
+
+    IF idx_def IS NOT NULL AND (POSITION('jurusan_smk' IN idx_def) = 0 OR POSITION('kode_prodi' IN idx_def) = 0) THEN
         EXECUTE 'DROP INDEX IF EXISTS pemetaan_mapel_prodi_jalur_unik_idx';
         EXECUTE 'DROP INDEX IF EXISTS pemetaan_mapel_jalur_idx';
     END IF;
@@ -266,12 +368,14 @@ END $$;
 
 CREATE UNIQUE INDEX IF NOT EXISTS pemetaan_mapel_prodi_jalur_unik_idx
     ON pemetaan_mapel (
-        program_studi_id,
+        kode_prodi,
         jenis_sekolah,
         COALESCE(kurikulum_sma, ''),
         COALESCE(jurusan_sma, ''),
         COALESCE(jurusan_smk, '')
     );
+CREATE INDEX IF NOT EXISTS pemetaan_mapel_kode_prodi_idx
+    ON pemetaan_mapel (kode_prodi);
 CREATE INDEX IF NOT EXISTS pemetaan_mapel_jalur_idx
     ON pemetaan_mapel (jenis_sekolah, kurikulum_sma, jurusan_sma, jurusan_smk);
 

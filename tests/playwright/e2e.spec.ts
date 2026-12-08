@@ -152,8 +152,10 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
 
     // Buka formulir pemetaan baru
     await page.goto('/pemetaan/baru');
+    await expect(page.locator('#select-prodi')).toContainText('711071 — INFORMATIKA');
     const prodiOption = page.locator('#select-prodi option', { hasText: KODE_PRODI_E2E });
     const prodiVal = await prodiOption.getAttribute('value');
+    expect(prodiVal).toBe(KODE_PRODI_E2E);
     await page.selectOption('#select-prodi', prodiVal!);
     await expect(page.getByTestId('prodi-donut-chart')).toBeVisible();
     await expect(page.getByTestId('prodi-donut-pct')).toHaveText('0,00%');

@@ -155,7 +155,7 @@ pub fn encode_query_param(raw: &str) -> String {
 
 pub async fn list_pemetaan(
     q: &str,
-    prodi_id: &str,
+    kode_prodi: &str,
     kode_mapel: &str,
     jenis_sekolah: &str,
     status: &str,
@@ -164,8 +164,8 @@ pub async fn list_pemetaan(
     if !q.trim().is_empty() {
         params.push(format!("q={}", encode_query_param(q.trim())));
     }
-    if !prodi_id.trim().is_empty() {
-        params.push(format!("program_studi_id={}", encode_query_param(prodi_id.trim())));
+    if !kode_prodi.trim().is_empty() {
+        params.push(format!("kode_prodi={}", encode_query_param(kode_prodi.trim())));
     }
     if !kode_mapel.trim().is_empty() {
         params.push(format!("kode_mapel={}", encode_query_param(kode_mapel.trim())));
