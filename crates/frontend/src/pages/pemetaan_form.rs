@@ -728,7 +728,7 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                         }
                                         required
                                     >
-                                        <option value="">"-- Pilih Program Studi --"</option>
+                                        <option value="" prop:selected=move || prodi_id_str.get().is_empty()>"-- Pilih Program Studi --"</option>
                                         <For
                                             each=move || {
                                                 let selected = prodi_id_str.get();
@@ -740,9 +740,19 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                             key=|p| p.id
                                             children=move |p| {
                                                 let val = p.id.to_string();
+                                                let val_attr = val.clone();
+                                                let val_prop = val.clone();
                                                 let suffix = if p.aktif { "" } else { " (Nonaktif)" };
                                                 let label = format!("{} — {} ({}) · {}{}", p.kode_prodi, p.nama_prodi, p.jenjang, p.fakultas, suffix);
-                                                view! { <option value=val>{label}</option> }
+                                                view! {
+                                                    <option
+                                                        value=val
+                                                        selected=move || prodi_id_str.get() == val_attr
+                                                        prop:selected=move || prodi_id_str.get() == val_prop
+                                                    >
+                                                        {label}
+                                                    </option>
+                                                }
                                             }
                                         />
                                     </select>
@@ -1225,7 +1235,7 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                 sinkron_ke_draf();
                                             }
                                         >
-                                            <option value="">"-- Pilih Mata Pelajaran 1 --"</option>
+                                            <option value="" prop:selected=move || kode_mapel_1.get().is_empty()>"-- Pilih Mata Pelajaran 1 --"</option>
                                             <For
                                                 each=move || {
                                                     let sel = kode_mapel_1.get();
@@ -1238,6 +1248,8 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                 children=move |m| {
                                                     let kode = m.kode_mapel.clone();
                                                     let kode_cmp = m.kode_mapel.clone();
+                                                    let kode_attr = m.kode_mapel.clone();
+                                                    let kode_prop = m.kode_mapel.clone();
                                                     let disabled = move || {
                                                         let k2 = kode_mapel_2.get();
                                                         !k2.is_empty() && k2.eq_ignore_ascii_case(&kode_cmp)
@@ -1245,7 +1257,12 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                     let suffix = if m.aktif { "" } else { " (Nonaktif)" };
                                                     let label = format!("{} — {}{}", m.kode_mapel, m.nama_mapel, suffix);
                                                     view! {
-                                                        <option value=kode disabled=disabled>
+                                                        <option
+                                                            value=kode
+                                                            disabled=disabled
+                                                            selected=move || kode_mapel_1.get().eq_ignore_ascii_case(&kode_attr)
+                                                            prop:selected=move || kode_mapel_1.get().eq_ignore_ascii_case(&kode_prop)
+                                                        >
                                                             {label}
                                                         </option>
                                                     }
@@ -1270,7 +1287,7 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                 sinkron_ke_draf();
                                             }
                                         >
-                                            <option value="">"-- Tidak ada (hanya 1 mata pelajaran) --"</option>
+                                            <option value="" prop:selected=move || kode_mapel_2.get().is_empty()>"-- Tidak ada (hanya 1 mata pelajaran) --"</option>
                                             <For
                                                 each=move || {
                                                     let sel = kode_mapel_2.get();
@@ -1283,6 +1300,8 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                 children=move |m| {
                                                     let kode = m.kode_mapel.clone();
                                                     let kode_cmp = m.kode_mapel.clone();
+                                                    let kode_attr = m.kode_mapel.clone();
+                                                    let kode_prop = m.kode_mapel.clone();
                                                     let nama = m.nama_mapel.clone();
                                                     let aktif_m = m.aktif;
                                                     let disabled = Memo::new(move |_| {
@@ -1298,7 +1317,12 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                         }
                                                     };
                                                     view! {
-                                                        <option value=m.kode_mapel.clone() disabled=move || disabled.get()>
+                                                        <option
+                                                            value=m.kode_mapel.clone()
+                                                            disabled=move || disabled.get()
+                                                            selected=move || kode_mapel_2.get().eq_ignore_ascii_case(&kode_attr)
+                                                            prop:selected=move || kode_mapel_2.get().eq_ignore_ascii_case(&kode_prop)
+                                                        >
                                                             {label}
                                                         </option>
                                                     }
@@ -1397,8 +1421,8 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                 }
                                             }
                                         >
-                                            <option value="aktif">"Aktif"</option>
-                                            <option value="nonaktif">"Nonaktif (hentikan sementara)"</option>
+                                            <option value="aktif" prop:selected=move || status.get() == StatusPemetaan::Aktif>"Aktif"</option>
+                                            <option value="nonaktif" prop:selected=move || status.get() == StatusPemetaan::Nonaktif>"Nonaktif (hentikan sementara)"</option>
                                         </select>
                                     </div>
 

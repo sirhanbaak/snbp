@@ -268,6 +268,17 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await expect(row).toHaveCount(1);
     await expect(row).toContainText('SMA/MA · Jurusan (Kurtilas) · IPA');
 
+    // Klik tombol Ubah dan pastikan Prodi (poin 1) serta Mapel 1 & 2 terpilih sesuai baris yang diubah
+    await row.getByRole('link', { name: 'Ubah' }).click();
+    await expect(page).toHaveURL(/\/pemetaan\/[0-9a-f-]+\/ubah$/);
+    await expect(page.locator('#select-prodi')).toBeDisabled();
+    await expect(page.locator('#select-prodi')).toHaveValue(prodiVal!);
+    await expect(page.locator('#select-mapel-1')).toHaveValue(KODE_MAPEL_E2E);
+    await expect(page.locator('#select-mapel-2')).toHaveValue('MAT-L');
+    await page.goto('/');
+    await page.fill('#cari-pemetaan', NAMA_PRODI_E2E);
+    await page.selectOption('#filter-mapel', KODE_MAPEL_E2E);
+
     // Toggle status aktif -> nonaktif
     await row.getByRole('button', { name: 'Nonaktifkan' }).click();
     await expect(row.locator('.badge-nonaktif')).toHaveText('Nonaktif');
