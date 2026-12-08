@@ -1,0 +1,101 @@
+use crate::auth::PenggunaTerautentikasi;
+use crate::error::AppError;
+use crate::AppState;
+use axum::extract::{Query, State};
+use axum::Json;
+use serde::Deserialize;
+use serde_json::Value;
+use shared::{LogPerubahanDto, Peran, PerubahanKolom};
+use sqlx::Row;
+
+#[derive(Debug, Deserialize)]
+pub struct RiwayatFilterQuery {
+    pub tabel_target: Option<String>,
+    pub aksi: Option<String>,
+    pub q: Option<String>,
+}
+
+pub async fn list_riwayat(
+    PenggunaTerautentikasi(user): PenggunaTerautentikasi,
+    State(state): State<AppState>,
+    Query(filter): Query<RiwayatFilterQuery>,
+) -> Result<Json<Vec<LogPerubahanDto>>, AppError> {
+    let tabel_target = match user.peran {
+        Peran::Pengelola => {
+            if let Some(ref t) = filter.tabel_target {
+                let trimmed = t.trim();
+                if !trimmed.is_empty() && trimmed != "pemetaan_mapel" && !trimmed.eq_ignore_ascii_case("semua") {
+                    return Err(AppError::forbidden(
+                        "Pengelola hanya dapat melihat riwayat perubahan pemetaan.",
+                    ));
+                }
+            }
+            Some("pemetaan_mapel".to_string())
+        }
+        Peran::Administrator => filter
+            .tabel_target
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("semua"))
+            .map(str::to_string),
+    };
+
+    let aksi = filter
+        .aksi
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("semua"))
+        .map(|s| s.to_ascii_uppercase());
+
+    let q_like = filter
+        .q
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| format!("%{s}%"));
+
+    let rows = sqlx::query(
+        "SELECT id, tabel_target, record_id, aksi, pengguna_id, nip_pelaku, nama_pelaku,
+                data_sebelum, data_sesudah, daftar_perubahan, waktu_perubahan
+         FROM log_perubahan
+         WHERE ($1::text IS NULL OR tabel_target = $1)
+           AND ($2::text IS NULL OR aksi = $2)
+           AND ($3::text IS NULL OR (
+                nama_pelaku ILIKE $3
+             OR nip_pelaku ILIKE $3
+             OR record_id ILIKE $3
+             OR COALESCE(data_sebelum::text, '') ILIKE $3
+             OR COALESCE(data_sesudah::text, '') ILIKE $3
+           ))
+         ORDER BY waktu_perubahan DESC
+         LIMIT 200",
+    )
+    .bind(tabel_target)
+    .bind(aksi)
+    .bind(q_like)
+    .fetch_all(&state.pool)
+    .await?;
+
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        let daftar_val: Value = row.try_get("daftar_perubahan")?;
+        let daftar_perubahan: Vec<PerubahanKolom> =
+            serde_json::from_value(daftar_val).unwrap_or_default();
+
+        out.push(LogPerubahanDto {
+            id: row.try_get("id")?,
+            tabel_target: row.try_get("tabel_target")?,
+            record_id: row.try_get("record_id")?,
+            aksi: row.try_get("aksi")?,
+            pengguna_id: row.try_get("pengguna_id")?,
+            nip_pelaku: row.try_get("nip_pelaku")?,
+            nama_pelaku: row.try_get("nama_pelaku")?,
+            data_sebelum: row.try_get("data_sebelum")?,
+            data_sesudah: row.try_get("data_sesudah")?,
+            daftar_perubahan,
+            waktu_perubahan: row.try_get("waktu_perubahan")?,
+        });
+    }
+
+    Ok(Json(out))
+}

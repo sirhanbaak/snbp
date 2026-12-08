@@ -285,3 +285,266 @@ async fn test_rbac_tolak_pengelola_pada_endpoint_admin() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn test_crud_pemetaan_pencarian_filter_dan_riwayat() {
+    run_isolated(|app, pool| async move {
+        // Login sebagai pengelola
+        let login_req = Request::builder()
+            .method("POST")
+            .uri("/api/auth/login-nip")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "nip": "199005152018032002",
+                    "metode": "kata_sandi",
+                    "kredensial": "Pengelola#2026"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let login_resp = app.clone().oneshot(login_req).await.unwrap();
+        let cookie = extract_cookies(login_resp.headers());
+
+        // Ambil id prodi SI-S1 dan KED-S1
+        let si_id: Uuid =
+            sqlx::query_scalar("SELECT id FROM program_studi WHERE kode_prodi = 'SI-S1'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+
+        // 1. Buat pemetaan baru untuk SI-S1
+        let create_req = Request::builder()
+            .method("POST")
+            .uri("/api/pemetaan")
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "program_studi_id": si_id,
+                    "kode_mapel_1": "MAT-L",
+                    "kode_mapel_2": "EKO",
+                    "bobot_mapel_1": "50,00",
+                    "bobot_mapel_2": "30,00",
+                    "bobot_prestasi": "20,00",
+                    "status": "aktif",
+                    "catatan": "Pemetaan awal SI"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let create_resp = app.clone().oneshot(create_req).await.unwrap();
+        assert_eq!(create_resp.status(), StatusCode::CREATED);
+        let created = body_json(create_resp).await;
+        let pemetaan_id = created["id"].as_str().unwrap().to_string();
+        assert_eq!(created["kode_prodi"], "SI-S1");
+        assert_eq!(created["bobot_mapel_1"], "50.00");
+
+        // 2. Cari & filter berdasarkan prodi / mapel / status
+        let list_req = Request::builder()
+            .method("GET")
+            .uri("/api/pemetaan?q=Sistem&kode_mapel=EKO&status=aktif")
+            .header(header::COOKIE, &cookie)
+            .body(Body::empty())
+            .unwrap();
+        let list_resp = app.clone().oneshot(list_req).await.unwrap();
+        assert_eq!(list_resp.status(), StatusCode::OK);
+        let list_json = body_json(list_resp).await;
+        assert_eq!(list_json.as_array().unwrap().len(), 1);
+
+        // 3. Ubah pemetaan (bobot & jadi 1 mapel)
+        let update_req = Request::builder()
+            .method("PUT")
+            .uri(format!("/api/pemetaan/{pemetaan_id}"))
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "program_studi_id": si_id,
+                    "kode_mapel_1": "MAT-L",
+                    "kode_mapel_2": null,
+                    "bobot_mapel_1": "75,50",
+                    "bobot_mapel_2": "0,00",
+                    "bobot_prestasi": "24,50",
+                    "status": "aktif",
+                    "catatan": "Diubah ke 1 mapel"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let update_resp = app.clone().oneshot(update_req).await.unwrap();
+        assert_eq!(update_resp.status(), StatusCode::OK);
+        let updated = body_json(update_resp).await;
+        assert_eq!(updated["bobot_mapel_1"], "75.50");
+        assert!(updated["kode_mapel_2"].is_null());
+
+        // 4. Toggle status ke nonaktif -> aktif
+        let status_req = Request::builder()
+            .method("PATCH")
+            .uri(format!("/api/pemetaan/{pemetaan_id}/status"))
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({ "status": "nonaktif" }).to_string()))
+            .unwrap();
+        let status_resp = app.clone().oneshot(status_req).await.unwrap();
+        assert_eq!(status_resp.status(), StatusCode::OK);
+        let status_json = body_json(status_resp).await;
+        assert_eq!(status_json["status"], "nonaktif");
+
+        // 5. Hapus pemetaan
+        let del_req = Request::builder()
+            .method("DELETE")
+            .uri(format!("/api/pemetaan/{pemetaan_id}"))
+            .header(header::COOKIE, &cookie)
+            .body(Body::empty())
+            .unwrap();
+        let del_resp = app.clone().oneshot(del_req).await.unwrap();
+        assert_eq!(del_resp.status(), StatusCode::NO_CONTENT);
+
+        // 6. Cek /api/riwayat mencatat TAMBAH, UBAH, UBAH_STATUS, HAPUS
+        let log_req = Request::builder()
+            .method("GET")
+            .uri("/api/riwayat")
+            .header(header::COOKIE, &cookie)
+            .body(Body::empty())
+            .unwrap();
+        let log_resp = app.clone().oneshot(log_req).await.unwrap();
+        assert_eq!(log_resp.status(), StatusCode::OK);
+        let logs = body_json(log_resp).await;
+        let aksi_list: Vec<&str> = logs
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|l| l["record_id"] == pemetaan_id)
+            .map(|l| l["aksi"].as_str().unwrap())
+            .collect();
+        assert!(aksi_list.contains(&"TAMBAH"));
+        assert!(aksi_list.contains(&"UBAH"));
+        assert!(aksi_list.contains(&"UBAH_STATUS"));
+        assert!(aksi_list.contains(&"HAPUS"));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn test_api_tolak_bobot_mapel_2_non_nol_jika_satu_mapel() {
+    run_isolated(|app, pool| async move {
+        let login_req = Request::builder()
+            .method("POST")
+            .uri("/api/auth/login-nip")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "nip": "199005152018032002",
+                    "metode": "kata_sandi",
+                    "kredensial": "Pengelola#2026"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let cookie = extract_cookies(app.clone().oneshot(login_req).await.unwrap().headers());
+        let ked_id: Uuid =
+            sqlx::query_scalar("SELECT id FROM program_studi WHERE kode_prodi = 'KED-S1'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/pemetaan")
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "program_studi_id": ked_id,
+                    "kode_mapel_1": "BIO",
+                    "kode_mapel_2": null,
+                    "bobot_mapel_1": "60.00",
+                    "bobot_mapel_2": "10.00",
+                    "bobot_prestasi": "30.00",
+                    "status": "aktif",
+                    "catatan": null
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let resp = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn test_api_tolak_mapel_duplikat_dan_mapel_non_referensi() {
+    run_isolated(|app, pool| async move {
+        let login_req = Request::builder()
+            .method("POST")
+            .uri("/api/auth/login-nip")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "nip": "199005152018032002",
+                    "metode": "kata_sandi",
+                    "kredensial": "Pengelola#2026"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let cookie = extract_cookies(app.clone().oneshot(login_req).await.unwrap().headers());
+        let ked_id: Uuid =
+            sqlx::query_scalar("SELECT id FROM program_studi WHERE kode_prodi = 'KED-S1'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+
+        let dup_req = Request::builder()
+            .method("POST")
+            .uri("/api/pemetaan")
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "program_studi_id": ked_id,
+                    "kode_mapel_1": "BIO",
+                    "kode_mapel_2": "BIO",
+                    "bobot_mapel_1": "50.00",
+                    "bobot_mapel_2": "30.00",
+                    "bobot_prestasi": "20.00",
+                    "status": "aktif",
+                    "catatan": null
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(dup_req).await.unwrap().status(),
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+
+        let nonref_req = Request::builder()
+            .method("POST")
+            .uri("/api/pemetaan")
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "program_studi_id": ked_id,
+                    "kode_mapel_1": "TIDAK-ADA",
+                    "kode_mapel_2": null,
+                    "bobot_mapel_1": "80.00",
+                    "bobot_mapel_2": "0.00",
+                    "bobot_prestasi": "20.00",
+                    "status": "aktif",
+                    "catatan": null
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let nonref_resp = app.clone().oneshot(nonref_req).await.unwrap();
+        assert!(
+            nonref_resp.status() == StatusCode::UNPROCESSABLE_ENTITY
+                || nonref_resp.status() == StatusCode::BAD_REQUEST
+        );
+    })
+    .await;
+}
