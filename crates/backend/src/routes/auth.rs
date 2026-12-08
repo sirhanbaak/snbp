@@ -1,0 +1,519 @@
+use crate::auth::{
+    buat_cookie_sesi, buat_sesi, generate_random_token, hapus_cookie, hash_sha256_hex,
+    pkce_code_challenge_s256, sign_pkce_cookie, verifikasi_kredensial_hash, verify_pkce_cookie,
+    PenggunaTerautentikasi, PkcePayload, PKCE_COOKIE_NAME, SESSION_COOKIE_NAME,
+};
+use crate::error::AppError;
+use crate::AppState;
+use axum::extract::{Query, State};
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Redirect, Response};
+use axum::Json;
+use axum_extra::extract::cookie::{Cookie, SameSite};
+use axum_extra::extract::CookieJar;
+use chrono::{DateTime, Duration, Utc};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use shared::{
+    validasi_email, validasi_nip, LoginNipRequest, MetodeLogin, MetodeVerifikasiNip,
+    PenggunaRingkas, Peran,
+};
+use sqlx::Row;
+use uuid::Uuid;
+
+pub async fn login_nip(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Json(req): Json<LoginNipRequest>,
+) -> Result<(CookieJar, Json<PenggunaRingkas>), AppError> {
+    let nip = validasi_nip(&req.nip).map_err(AppError::bad_request)?;
+    let kredensial = req.kredensial.trim();
+    if kredensial.is_empty() {
+        return Err(AppError::bad_request(
+            "Kata sandi atau PIN wajib diisi.",
+        ));
+    }
+
+    let row = sqlx::query(
+        "SELECT id, nip, email, nama, peran, kata_sandi_hash, pin_hash, aktif,
+                gagal_login_berturut, dikunci_sampai, is_contoh
+         FROM pengguna
+         WHERE nip = $1",
+    )
+    .bind(&nip)
+    .fetch_optional(&state.pool)
+    .await?;
+
+    let Some(row) = row else {
+        return Err(AppError::unauthorized(
+            "NIP atau kredensial yang Anda masukkan tidak valid.",
+        ));
+    };
+
+    let id: Uuid = row.try_get("id")?;
+    let aktif: bool = row.try_get("aktif")?;
+    if !aktif {
+        return Err(AppError::unauthorized(
+            "NIP atau kredensial yang Anda masukkan tidak valid.",
+        ));
+    }
+
+    let dikunci_sampai: Option<DateTime<Utc>> = row.try_get("dikunci_sampai")?;
+    if let Some(until) = dikunci_sampai {
+        if until > Utc::now() {
+            return Err(AppError::locked(
+                "Akun dikunci sementara selama 15 menit karena terlalu banyak percobaan gagal.",
+            ));
+        }
+    }
+
+    let (hash_opt, metode_login) = match req.metode {
+        MetodeVerifikasiNip::KataSandi => {
+            let h: Option<String> = row.try_get("kata_sandi_hash")?;
+            (h, MetodeLogin::NipSandi)
+        }
+        MetodeVerifikasiNip::Pin => {
+            let h: Option<String> = row.try_get("pin_hash")?;
+            (h, MetodeLogin::NipPin)
+        }
+    };
+
+    let cocok = hash_opt
+        .as_deref()
+        .map(|h| verifikasi_kredensial_hash(kredensial, h))
+        .unwrap_or(false);
+
+    if !cocok {
+        let gagal_sebelum: i32 = row.try_get("gagal_login_berturut")?;
+        let gagal_baru = gagal_sebelum + 1;
+        if gagal_baru >= 5 {
+            let lock_until = Utc::now() + Duration::minutes(15);
+            sqlx::query(
+                "UPDATE pengguna
+                 SET gagal_login_berturut = $1, dikunci_sampai = $2, diubah_pada = now()
+                 WHERE id = $3",
+            )
+            .bind(gagal_baru)
+            .bind(lock_until)
+            .bind(id)
+            .execute(&state.pool)
+            .await?;
+            return Err(AppError::locked(
+                "Akun dikunci sementara selama 15 menit karena 5 kali percobaan gagal berturut-turut.",
+            ));
+        } else {
+            sqlx::query(
+                "UPDATE pengguna
+                 SET gagal_login_berturut = $1, diubah_pada = now()
+                 WHERE id = $2",
+            )
+            .bind(gagal_baru)
+            .bind(id)
+            .execute(&state.pool)
+            .await?;
+            return Err(AppError::unauthorized(
+                "NIP atau kredensial yang Anda masukkan tidak valid.",
+            ));
+        }
+    }
+
+    sqlx::query(
+        "UPDATE pengguna
+         SET gagal_login_berturut = 0, dikunci_sampai = NULL, terakhir_login = now(), diubah_pada = now()
+         WHERE id = $1",
+    )
+    .bind(id)
+    .execute(&state.pool)
+    .await?;
+
+    let token = buat_sesi(&state.pool, id, metode_login).await?;
+    let is_https = state.config.app_base_url.starts_with("https://");
+    let cookie = buat_cookie_sesi(token, 12 * 3600, is_https);
+
+    let peran_str: String = row.try_get("peran")?;
+    let peran = Peran::dari_str(&peran_str)
+        .ok_or_else(|| AppError::internal("Peran pengguna tidak valid."))?;
+
+    let ringkas = PenggunaRingkas {
+        id,
+        nip: row.try_get("nip")?,
+        email: row.try_get("email")?,
+        nama: row.try_get("nama")?,
+        peran,
+        aktif,
+        is_contoh: row.try_get("is_contoh")?,
+    };
+
+    Ok((jar.add(cookie), Json(ringkas)))
+}
+
+fn encode_uri_component(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char);
+            }
+            _ => {
+                out.push_str(&format!("%{:02X}", b));
+            }
+        }
+    }
+    out
+}
+
+pub async fn google_oauth_start(
+    State(state): State<AppState>,
+    jar: CookieJar,
+) -> Result<(CookieJar, Redirect), AppError> {
+    let state_token = generate_random_token(24);
+    let verifier = generate_random_token(32);
+    let challenge = pkce_code_challenge_s256(&verifier);
+
+    let payload = PkcePayload {
+        state: state_token.clone(),
+        verifier,
+        exp: (Utc::now() + Duration::minutes(10)).timestamp(),
+    };
+    let signed = sign_pkce_cookie(&payload, &state.config.session_secret)?;
+    let is_https = state.config.app_base_url.starts_with("https://");
+    let pkce_cookie = Cookie::build((PKCE_COOKIE_NAME, signed))
+        .http_only(true)
+        .same_site(SameSite::Lax)
+        .path("/")
+        .secure(is_https)
+        .max_age(::time::Duration::seconds(600))
+        .build();
+
+    let redirect_to = format!("{}/api/auth/google/callback", state.config.app_base_url);
+    let authorize_url = format!(
+        "{}/auth/v1/authorize?provider=google&redirect_to={}&code_challenge={}&code_challenge_method=s256&state={}",
+        state.config.supabase_url,
+        encode_uri_component(&redirect_to),
+        encode_uri_component(&challenge),
+        encode_uri_component(&state_token),
+    );
+
+    Ok((jar.add(pkce_cookie), Redirect::temporary(&authorize_url)))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GoogleCallbackQuery {
+    pub code: Option<String>,
+    pub state: Option<String>,
+    pub error: Option<String>,
+    pub error_description: Option<String>,
+    pub mock_email: Option<String>,
+    pub mock_verified: Option<bool>,
+    pub mock_sub: Option<String>,
+}
+
+fn wants_json(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::ACCEPT)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.contains("application/json"))
+        .unwrap_or(false)
+}
+
+fn callback_error_response(headers: &HeaderMap, status: StatusCode, pesan: &str) -> Response {
+    if wants_json(headers) {
+        let err = AppError {
+            status,
+            pesan: pesan.to_string(),
+            rincian: Vec::new(),
+        };
+        err.into_response()
+    } else {
+        let target = format!("/masuk?error={}", encode_uri_component(pesan));
+        Redirect::to(&target).into_response()
+    }
+}
+
+pub async fn google_oauth_callback(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    jar: CookieJar,
+    Query(query): Query<GoogleCallbackQuery>,
+) -> Result<(CookieJar, Response), AppError> {
+    if let Some(err_msg) = query.error_description.or(query.error) {
+        let cleaned_jar = jar.remove(hapus_cookie(PKCE_COOKIE_NAME));
+        return Ok((
+            cleaned_jar,
+            callback_error_response(
+                &headers,
+                StatusCode::UNAUTHORIZED,
+                &format!("Login Google dibatalkan atau gagal: {err_msg}"),
+            ),
+        ));
+    }
+
+    let Some(pkce_raw) = jar.get(PKCE_COOKIE_NAME).map(|c| c.value().to_string()) else {
+        return Ok((
+            jar,
+            callback_error_response(
+                &headers,
+                StatusCode::BAD_REQUEST,
+                "Sesi verifikasi PKCE tidak ditemukan atau sudah kedaluwarsa. Silakan ulangi login Google.",
+            ),
+        ));
+    };
+
+    let Some(pkce) = verify_pkce_cookie(&pkce_raw, &state.config.session_secret) else {
+        return Ok((
+            jar.remove(hapus_cookie(PKCE_COOKIE_NAME)),
+            callback_error_response(
+                &headers,
+                StatusCode::BAD_REQUEST,
+                "Sesi verifikasi PKCE tidak valid. Silakan ulangi login Google.",
+            ),
+        ));
+    };
+
+    if let Some(ref returned_state) = query.state {
+        if returned_state != &pkce.state {
+            return Ok((
+                jar.remove(hapus_cookie(PKCE_COOKIE_NAME)),
+                callback_error_response(
+                    &headers,
+                    StatusCode::BAD_REQUEST,
+                    "Parameter state OAuth tidak cocok.",
+                ),
+            ));
+        }
+    }
+
+    let (raw_email, email_verified, google_sub) =
+        if state.config.allow_mock_oauth && query.mock_email.is_some() {
+            (
+                query.mock_email.unwrap_or_default(),
+                query.mock_verified.unwrap_or(true),
+                query
+                    .mock_sub
+                    .unwrap_or_else(|| "mock-google-sub".to_string()),
+            )
+        } else {
+            let Some(code) = query.code.as_deref().filter(|c| !c.trim().is_empty()) else {
+                return Ok((
+                    jar.remove(hapus_cookie(PKCE_COOKIE_NAME)),
+                    callback_error_response(
+                        &headers,
+                        StatusCode::BAD_REQUEST,
+                        "Kode otorisasi Google tidak ditemukan.",
+                    ),
+                ));
+            };
+
+            let token_url = format!("{}/auth/v1/token?grant_type=pkce", state.config.supabase_url);
+            let token_resp = state
+                .http
+                .post(&token_url)
+                .header("apikey", &state.config.supabase_anon_key)
+                .json(&json!({
+                    "auth_code": code,
+                    "code_verifier": pkce.verifier,
+                }))
+                .send()
+                .await
+                .map_err(|e| AppError::internal(format!("Gagal menghubungi Supabase Auth: {e}")))?;
+
+            if !token_resp.status().is_success() {
+                return Ok((
+                    jar.remove(hapus_cookie(PKCE_COOKIE_NAME)),
+                    callback_error_response(
+                        &headers,
+                        StatusCode::UNAUTHORIZED,
+                        "Gagal memverifikasi kode otorisasi Google melalui Supabase Auth.",
+                    ),
+                ));
+            }
+
+            let token_json: Value = token_resp
+                .json()
+                .await
+                .map_err(|e| AppError::internal(format!("Respons token Supabase tidak valid: {e}")))?;
+            let Some(access_token) = token_json.get("access_token").and_then(Value::as_str) else {
+                return Ok((
+                    jar.remove(hapus_cookie(PKCE_COOKIE_NAME)),
+                    callback_error_response(
+                        &headers,
+                        StatusCode::UNAUTHORIZED,
+                        "Token akses Supabase Auth tidak ditemukan.",
+                    ),
+                ));
+            };
+
+            let user_url = format!("{}/auth/v1/user", state.config.supabase_url);
+            let user_resp = state
+                .http
+                .get(&user_url)
+                .header("apikey", &state.config.supabase_anon_key)
+                .bearer_auth(access_token)
+                .send()
+                .await
+                .map_err(|e| AppError::internal(format!("Gagal mengambil profil pengguna Supabase: {e}")))?;
+
+            if !user_resp.status().is_success() {
+                return Ok((
+                    jar.remove(hapus_cookie(PKCE_COOKIE_NAME)),
+                    callback_error_response(
+                        &headers,
+                        StatusCode::UNAUTHORIZED,
+                        "Gagal memverifikasi profil pengguna Google di Supabase.",
+                    ),
+                ));
+            }
+
+            let user_json: Value = user_resp
+                .json()
+                .await
+                .map_err(|e| AppError::internal(format!("Respons user Supabase tidak valid: {e}")))?;
+
+            let email = user_json
+                .get("email")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let sub = user_json
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let verified = user_json.get("email_confirmed_at").is_some_and(|v| !v.is_null())
+                || user_json
+                    .get("user_metadata")
+                    .and_then(|m| m.get("email_verified"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+
+            (email, verified, sub)
+        };
+
+    if !email_verified {
+        return Ok((
+            jar.remove(hapus_cookie(PKCE_COOKIE_NAME)),
+            callback_error_response(
+                &headers,
+                StatusCode::FORBIDDEN,
+                "Email Google belum terverifikasi.",
+            ),
+        ));
+    }
+
+    let email = match validasi_email(&raw_email) {
+        Ok(e) => e,
+        Err(msg) => {
+            return Ok((
+                jar.remove(hapus_cookie(PKCE_COOKIE_NAME)),
+                callback_error_response(&headers, StatusCode::FORBIDDEN, &msg),
+            ));
+        }
+    };
+
+    let row = sqlx::query(
+        "SELECT id, nip, email, nama, peran, google_sub, aktif, is_contoh
+         FROM pengguna
+         WHERE LOWER(email) = LOWER($1)",
+    )
+    .bind(&email)
+    .fetch_optional(&state.pool)
+    .await?;
+
+    let Some(row) = row else {
+        return Ok((
+            jar.remove(hapus_cookie(PKCE_COOKIE_NAME)),
+            callback_error_response(
+                &headers,
+                StatusCode::FORBIDDEN,
+                "Akun Google ini belum terdaftar di tabel pengguna. Pendaftaran mandiri tidak tersedia; hubungi Administrator.",
+            ),
+        ));
+    };
+
+    let aktif: bool = row.try_get("aktif")?;
+    if !aktif {
+        return Ok((
+            jar.remove(hapus_cookie(PKCE_COOKIE_NAME)),
+            callback_error_response(
+                &headers,
+                StatusCode::FORBIDDEN,
+                "Akun pengguna Anda berstatus nonaktif. Hubungi Administrator.",
+            ),
+        ));
+    }
+
+    let id: Uuid = row.try_get("id")?;
+    let existing_sub: Option<String> = row.try_get("google_sub")?;
+    if let Some(ref bound_sub) = existing_sub {
+        if !google_sub.is_empty() && bound_sub != &google_sub {
+            return Ok((
+                jar.remove(hapus_cookie(PKCE_COOKIE_NAME)),
+                callback_error_response(
+                    &headers,
+                    StatusCode::FORBIDDEN,
+                    "Identitas akun Google tidak cocok dengan akun yang terikat sebelumnya.",
+                ),
+            ));
+        }
+    } else if !google_sub.is_empty() {
+        sqlx::query(
+            "UPDATE pengguna SET google_sub = $1, diubah_pada = now() WHERE id = $2",
+        )
+        .bind(&google_sub)
+        .bind(id)
+        .execute(&state.pool)
+        .await?;
+    }
+
+    sqlx::query("UPDATE pengguna SET terakhir_login = now(), diubah_pada = now() WHERE id = $1")
+        .bind(id)
+        .execute(&state.pool)
+        .await?;
+
+    let token = buat_sesi(&state.pool, id, MetodeLogin::Google).await?;
+    let is_https = state.config.app_base_url.starts_with("https://");
+    let session_cookie = buat_cookie_sesi(token, 12 * 3600, is_https);
+
+    let new_jar = jar
+        .remove(hapus_cookie(PKCE_COOKIE_NAME))
+        .add(session_cookie);
+
+    if wants_json(&headers) {
+        let peran_str: String = row.try_get("peran")?;
+        let peran = Peran::dari_str(&peran_str)
+            .ok_or_else(|| AppError::internal("Peran pengguna tidak valid."))?;
+        let ringkas = PenggunaRingkas {
+            id,
+            nip: row.try_get("nip")?,
+            email: row.try_get("email")?,
+            nama: row.try_get("nama")?,
+            peran,
+            aktif,
+            is_contoh: row.try_get("is_contoh")?,
+        };
+        Ok((new_jar, (StatusCode::OK, Json(ringkas)).into_response()))
+    } else {
+        Ok((new_jar, Redirect::to("/").into_response()))
+    }
+}
+
+pub async fn logout(
+    State(state): State<AppState>,
+    jar: CookieJar,
+) -> Result<(CookieJar, StatusCode), AppError> {
+    if let Some(cookie) = jar.get(SESSION_COOKIE_NAME) {
+        let token_hash = hash_sha256_hex(cookie.value());
+        sqlx::query("UPDATE sesi_pengguna SET dicabut = TRUE WHERE token_hash = $1")
+            .bind(&token_hash)
+            .execute(&state.pool)
+            .await?;
+    }
+    Ok((
+        jar.remove(hapus_cookie(SESSION_COOKIE_NAME)),
+        StatusCode::NO_CONTENT,
+    ))
+}
+
+pub async fn me(PenggunaTerautentikasi(user): PenggunaTerautentikasi) -> Json<PenggunaRingkas> {
+    Json(user)
+}

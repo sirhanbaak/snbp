@@ -18,6 +18,7 @@ base64 = "0.22"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 tower-http = { version = "0.6", features = ["fs", "trace"] }
 dotenvy = "0.15"
+time = "0.3"
 anyhow = "1.0"
 thiserror = "2.0"
 tracing = "0.1"
