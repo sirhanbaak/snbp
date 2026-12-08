@@ -31,8 +31,17 @@ impl AppConfig {
             .unwrap_or_else(|_| "http://127.0.0.1:8080".to_string())
             .trim_end_matches('/')
             .to_string();
-        let session_secret = env::var("SESSION_SECRET")
-            .unwrap_or_else(|_| "dev-fallback-secret-ganti-di-env-minimal-32-karakter".to_string());
+        let session_secret = match env::var("SESSION_SECRET") {
+            Ok(val) if val.trim().len() >= 32 => val.trim().to_string(),
+            _ => {
+                let mut bytes = [0u8; 32];
+                rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut bytes);
+                tracing::warn!(
+                    "SESSION_SECRET tidak diset atau kurang dari 32 karakter; menggunakan kunci acak sementara untuk sesi ini."
+                );
+                hex::encode(bytes)
+            }
+        };
         let allow_mock_oauth = env::var("ALLOW_MOCK_OAUTH")
             .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
             .unwrap_or(false);

@@ -203,8 +203,11 @@ pub fn RiwayatPage() -> impl IntoView {
                             children=move |log| {
                                 view! {
                                     <article class="mobile-card">
-                                        <div style="display:flex; justify-content:space-between; gap:8px;">
-                                            <span class="role-pill">{log.aksi.clone()}</span>
+                                        <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                                            <div style="display:flex; gap:6px; align-items:center;">
+                                                <span class="code-tag">{log.tabel_target.clone()}</span>
+                                                <span class="role-pill">{log.aksi.clone()}</span>
+                                            </div>
                                             <span class="mono field-hint" style="font-size:0.75rem;">{format_waktu(log.waktu_perubahan)}</span>
                                         </div>
                                         <div>
@@ -212,16 +215,26 @@ pub fn RiwayatPage() -> impl IntoView {
                                             " "
                                             <span class="code-tag">{log.nip_pelaku.clone()}</span>
                                         </div>
-                                        <div class="diff-list">
-                                            {log.daftar_perubahan.iter().map(|d| view! {
-                                                <div class="diff-item">
-                                                    <strong>{format!("{}:", d.label)}</strong>
-                                                    <span class="diff-old mono">{format_nilai_json(&d.lama)}</span>
-                                                    <span>"→"</span>
-                                                    <span class="diff-new mono">{format_nilai_json(&d.baru)}</span>
+                                        {if log.daftar_perubahan.is_empty() {
+                                            view! {
+                                                <div class="field-hint mono" style="font-size:0.75rem; word-break:break-word;">
+                                                    {log.data_sesudah.as_ref().or(log.data_sebelum.as_ref()).map(|v| v.to_string()).unwrap_or_else(|| "—".to_string())}
                                                 </div>
-                                            }).collect_view()}
-                                        </div>
+                                            }.into_any()
+                                        } else {
+                                            view! {
+                                                <div class="diff-list">
+                                                    {log.daftar_perubahan.iter().map(|d| view! {
+                                                        <div class="diff-item">
+                                                            <strong>{format!("{}:", d.label)}</strong>
+                                                            <span class="diff-old mono">{format_nilai_json(&d.lama)}</span>
+                                                            <span>"→"</span>
+                                                            <span class="diff-new mono">{format_nilai_json(&d.baru)}</span>
+                                                        </div>
+                                                    }).collect_view()}
+                                                </div>
+                                            }.into_any()
+                                        }}
                                     </article>
                                 }
                             }

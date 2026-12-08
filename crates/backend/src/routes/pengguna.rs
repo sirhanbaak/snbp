@@ -269,6 +269,16 @@ pub async fn update_pengguna(
         None => existing_pin_hash,
     };
 
+    if final_sandi_hash.is_none() && final_pin_hash.is_none() && email.is_none() {
+        return Err(AppError::validation(
+            "Data pengguna tidak valid.",
+            vec!["Pengguna wajib memiliki minimal satu metode masuk (Kata Sandi, PIN, atau Email Google).".to_string()],
+        ));
+    }
+
+    let email_berubah = sebelum_dto.email.as_deref().map(str::to_ascii_lowercase)
+        != email.as_deref().map(str::to_ascii_lowercase);
+
     let row = sqlx::query(
         "UPDATE pengguna
          SET nip = $1,
@@ -277,6 +287,7 @@ pub async fn update_pengguna(
              peran = $4,
              kata_sandi_hash = $5,
              pin_hash = $6,
+             google_sub = CASE WHEN $9 = TRUE THEN NULL ELSE google_sub END,
              aktif = $7,
              gagal_login_berturut = CASE WHEN $7 = TRUE THEN 0 ELSE gagal_login_berturut END,
              dikunci_sampai = CASE WHEN $7 = TRUE THEN NULL ELSE dikunci_sampai END,
@@ -293,6 +304,7 @@ pub async fn update_pengguna(
     .bind(final_pin_hash.as_deref())
     .bind(input.aktif)
     .bind(id)
+    .bind(email_berubah)
     .fetch_one(&mut *tx)
     .await?;
 
@@ -336,10 +348,25 @@ pub async fn update_pengguna(
 }
 
 pub async fn hapus_data_contoh(
-    HanyaAdmin(_admin): HanyaAdmin,
+    HanyaAdmin(admin): HanyaAdmin,
     State(state): State<AppState>,
 ) -> Result<Json<HapusDataContohResponse>, AppError> {
     let mut tx = state.pool.begin().await?;
+
+    let ada_admin_resmi: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1 FROM pengguna
+            WHERE peran = 'administrator' AND aktif = TRUE AND is_contoh = FALSE
+        )",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+
+    if !ada_admin_resmi {
+        return Err(AppError::conflict(
+            "Tidak dapat menghapus data contoh karena belum ada akun Administrator resmi (non-contoh) yang aktif. Buat akun Administrator resmi terlebih dahulu agar akses sistem tidak terkunci.",
+        ));
+    }
 
     let pemetaan_dihapus = sqlx::query("DELETE FROM pemetaan_mapel WHERE is_contoh = TRUE")
         .execute(&mut *tx)
@@ -370,14 +397,36 @@ pub async fn hapus_data_contoh(
     let pengguna_dihapus = sqlx::query(
         "DELETE FROM pengguna p
          WHERE p.is_contoh = TRUE
+           AND p.id <> $1
            AND NOT EXISTS (
                SELECT 1 FROM pemetaan_mapel pm
                WHERE pm.dibuat_oleh = p.id OR pm.diubah_oleh = p.id
            )",
     )
+    .bind(admin.id)
     .execute(&mut *tx)
     .await?
     .rows_affected();
+
+    let ringkasan = json!({
+        "pemetaan_dihapus": pemetaan_dihapus,
+        "prodi_dihapus": prodi_dihapus,
+        "mapel_dihapus": mapel_dihapus,
+        "pengguna_dihapus": pengguna_dihapus,
+    });
+    catat_log_perubahan(
+        &mut tx,
+        CatatLogParams {
+            tabel_target: "pengguna",
+            record_id: "hapus_data_contoh",
+            aksi: AksiLog::Hapus,
+            pelaku: &admin,
+            data_sebelum: None,
+            data_sesudah: Some(&ringkasan),
+            daftar_perubahan: &[],
+        },
+    )
+    .await?;
 
     tx.commit().await?;
 

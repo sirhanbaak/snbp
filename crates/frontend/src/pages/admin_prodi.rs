@@ -348,6 +348,7 @@ pub fn AdminProdiPage() -> impl IntoView {
                         each=move || daftar.get()
                         key=|p| (p.id, p.diubah_pada)
                         children=move |p| {
+                            let p_edit = p.clone();
                             let p_del = p.clone();
                             view! {
                                 <article class="mobile-card">
@@ -364,6 +365,14 @@ pub fn AdminProdiPage() -> impl IntoView {
                                         </span>
                                     </div>
                                     <div class="table-actions">
+                                        <button type="button" class="btn btn-secondary btn-sm" on:click=move |_| {
+                                            edit_id.set(Some(p_edit.id));
+                                            kode.set(p_edit.kode_prodi.clone());
+                                            nama.set(p_edit.nama_prodi.clone());
+                                            jenjang.set(p_edit.jenjang.clone());
+                                            fakultas.set(p_edit.fakultas.clone());
+                                            aktif.set(p_edit.aktif);
+                                        }>"Ubah"</button>
                                         <button type="button" class="btn btn-ghost-danger btn-sm" on:click=move |_| target_hapus.set(Some(p_del.clone()))>"Hapus"</button>
                                     </div>
                                 </article>

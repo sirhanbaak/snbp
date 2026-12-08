@@ -332,6 +332,7 @@ pub fn AdminMapelPage() -> impl IntoView {
                         each=move || daftar.get()
                         key=|m| (m.kode_mapel.clone(), m.diubah_pada)
                         children=move |m| {
+                            let m_edit = m.clone();
                             let m_del = m.clone();
                             view! {
                                 <article class="mobile-card">
@@ -348,6 +349,13 @@ pub fn AdminMapelPage() -> impl IntoView {
                                         </span>
                                     </div>
                                     <div class="table-actions">
+                                        <button type="button" class="btn btn-secondary btn-sm" on:click=move |_| {
+                                            edit_kode.set(Some(m_edit.kode_mapel.clone()));
+                                            kode.set(m_edit.kode_mapel.clone());
+                                            nama.set(m_edit.nama_mapel.clone());
+                                            kelompok.set(m_edit.kelompok.clone().unwrap_or_default());
+                                            aktif.set(m_edit.aktif);
+                                        }>"Ubah"</button>
                                         <button type="button" class="btn btn-ghost-danger btn-sm" on:click=move |_| target_hapus.set(Some(m_del.clone()))>"Hapus"</button>
                                     </div>
                                 </article>

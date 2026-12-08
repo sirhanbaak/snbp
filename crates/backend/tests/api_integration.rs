@@ -720,15 +720,73 @@ async fn test_admin_kelola_pengguna_dan_hapus_data_contoh() {
             StatusCode::OK
         );
 
-        // 3. Hapus seluruh data contoh -> data contoh hilang, pengguna resmi tetap ada
-        let clear_req = Request::builder()
+        // 3. Jika belum ada Administrator resmi (non-contoh), pembersihan data contoh harus ditolak (409)
+        let clear_blocked = Request::builder()
             .method("DELETE")
             .uri("/api/admin/data-contoh")
             .header(header::COOKIE, &cookie)
             .body(Body::empty())
             .unwrap();
+        assert_eq!(
+            app.clone().oneshot(clear_blocked).await.unwrap().status(),
+            StatusCode::CONFLICT
+        );
+
+        // 4. Buat Administrator resmi (is_contoh = FALSE), login sebagai admin resmi, lalu bersihkan data contoh
+        let create_admin_resmi = Request::builder()
+            .method("POST")
+            .uri("/api/admin/pengguna")
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "nip": "197901012005011009",
+                    "email": "admin.resmi@gmail.com",
+                    "nama": "Admin Resmi",
+                    "peran": "administrator",
+                    "kata_sandi": "AdminResmi#2026",
+                    "pin": "112233",
+                    "aktif": true
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(create_admin_resmi).await.unwrap().status(),
+            StatusCode::CREATED
+        );
+
+        let login_resmi = Request::builder()
+            .method("POST")
+            .uri("/api/auth/login-nip")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "nip": "197901012005011009",
+                    "metode": "kata_sandi",
+                    "kredensial": "AdminResmi#2026"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let resmi_cookie = extract_cookies(app.clone().oneshot(login_resmi).await.unwrap().headers());
+
+        let clear_req = Request::builder()
+            .method("DELETE")
+            .uri("/api/admin/data-contoh")
+            .header(header::COOKIE, &resmi_cookie)
+            .body(Body::empty())
+            .unwrap();
         let clear_resp = app.clone().oneshot(clear_req).await.unwrap();
         assert_eq!(clear_resp.status(), StatusCode::OK);
+
+        let log_cleanup: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM log_perubahan WHERE record_id = 'hapus_data_contoh' AND aksi = 'HAPUS'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(log_cleanup, 1);
 
         let sisa_contoh: i64 = sqlx::query_scalar(
             "SELECT (SELECT COUNT(*) FROM pemetaan_mapel WHERE is_contoh)
@@ -742,12 +800,172 @@ async fn test_admin_kelola_pengguna_dan_hapus_data_contoh() {
         assert_eq!(sisa_contoh, 0);
 
         let sisa_resmi: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM pengguna WHERE nip = '199501012020121005'",
+            "SELECT COUNT(*) FROM pengguna WHERE nip IN ('199501012020121005', '197901012005011009')",
         )
         .fetch_one(&pool)
         .await
         .unwrap();
-        assert_eq!(sisa_resmi, 1);
+        assert_eq!(sisa_resmi, 2);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn test_update_pengguna_reset_google_sub_dan_wajib_minimal_satu_metode_login() {
+    run_isolated(|app, pool| async move {
+        let login_req = Request::builder()
+            .method("POST")
+            .uri("/api/auth/login-nip")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "nip": "198001012005011001",
+                    "metode": "kata_sandi",
+                    "kredensial": "AdminContoh#2026"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let cookie = extract_cookies(app.clone().oneshot(login_req).await.unwrap().headers());
+
+        // Buat pengguna Google-only dengan google_sub terikat
+        let create_req = Request::builder()
+            .method("POST")
+            .uri("/api/admin/pengguna")
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "nip": "199601012022031001",
+                    "email": "awal.google@gmail.com",
+                    "nama": "User Google",
+                    "peran": "pengelola",
+                    "kata_sandi": null,
+                    "pin": null,
+                    "aktif": true
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let created = body_json(app.clone().oneshot(create_req).await.unwrap()).await;
+        let user_id = created["id"].as_str().unwrap();
+
+        sqlx::query("UPDATE pengguna SET google_sub = 'sub-lama-123' WHERE id = $1::uuid")
+            .bind(user_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        // Menghapus email pada pengguna Google-only tanpa sandi/PIN harus ditolak (422)
+        let kosongkan_email = Request::builder()
+            .method("PUT")
+            .uri(format!("/api/admin/pengguna/{user_id}"))
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "nip": "199601012022031001",
+                    "email": null,
+                    "nama": "User Google",
+                    "peran": "pengelola",
+                    "kata_sandi": null,
+                    "pin": null,
+                    "aktif": true
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(kosongkan_email).await.unwrap().status(),
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+
+        // Mengubah email harus mereset google_sub ke NULL
+        let ubah_email = Request::builder()
+            .method("PUT")
+            .uri(format!("/api/admin/pengguna/{user_id}"))
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "nip": "199601012022031001",
+                    "email": "baru.google@gmail.com",
+                    "nama": "User Google",
+                    "peran": "pengelola",
+                    "kata_sandi": null,
+                    "pin": null,
+                    "aktif": true
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let ubah_resp = app.clone().oneshot(ubah_email).await.unwrap();
+        assert_eq!(ubah_resp.status(), StatusCode::OK);
+        let ubah_json = body_json(ubah_resp).await;
+        assert_eq!(ubah_json["terhubung_google"], false);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn test_referensi_tolak_kode_duplikat_beda_kapital() {
+    run_isolated(|app, _pool| async move {
+        let login_req = Request::builder()
+            .method("POST")
+            .uri("/api/auth/login-nip")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "nip": "198001012005011001",
+                    "metode": "kata_sandi",
+                    "kredensial": "AdminContoh#2026"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let cookie = extract_cookies(app.clone().oneshot(login_req).await.unwrap().headers());
+
+        // "mat-l" bentrok case-insensitive dengan "MAT-L" yang sudah ada
+        let req_m = Request::builder()
+            .method("POST")
+            .uri("/api/admin/mapel")
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "kode_mapel": "mat-l",
+                    "nama_mapel": "Matematika Lain",
+                    "kelompok": "MIPA",
+                    "aktif": true
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(req_m).await.unwrap().status(),
+            StatusCode::CONFLICT
+        );
+
+        let req_p = Request::builder()
+            .method("POST")
+            .uri("/api/admin/prodi")
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "kode_prodi": "ti-s1",
+                    "nama_prodi": "Teknik Informatika Duplikat",
+                    "jenjang": "S1",
+                    "fakultas": "FT",
+                    "aktif": true
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(req_p).await.unwrap().status(),
+            StatusCode::CONFLICT
+        );
     })
     .await;
 }

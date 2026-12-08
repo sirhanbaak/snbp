@@ -274,9 +274,10 @@ pub fn AdminPenggunaPage() -> impl IntoView {
                         each=move || daftar.get()
                         key=|u| (u.id, u.diubah_pada)
                         children=move |u| {
+                            let u_edit = u.clone();
                             view! {
                                 <article class="mobile-card">
-                                    <div style="display:flex; justify-content:space-between; gap:8px;">
+                                    <div style="display:flex; justify-content:space-between; gap:8px; align-items:flex-start;">
                                         <div>
                                             <span class="code-tag">{u.nip.clone()}</span>
                                             " "
@@ -284,7 +285,29 @@ pub fn AdminPenggunaPage() -> impl IntoView {
                                             <div style="margin-top:4px;"><strong>{u.nama.clone()}</strong></div>
                                             <div class="field-hint">{u.email.clone().unwrap_or_else(|| "Tanpa email Google".to_string())}</div>
                                         </div>
-                                        <span class="role-pill">{u.peran.label_id()}</span>
+                                        <div style="display:flex; flex-direction:column; gap:4px; align-items:flex-end;">
+                                            <span class="role-pill">{u.peran.label_id()}</span>
+                                            <span class=if u.aktif { "badge badge-aktif" } else { "badge badge-nonaktif" }>
+                                                {if u.aktif { "Aktif" } else { "Nonaktif" }}
+                                            </span>
+                                        </div>
+                                    </div>
+                                    <div style="display:flex; gap:4px; flex-wrap:wrap;">
+                                        <Show when=move || u.punya_kata_sandi><span class="code-tag">"Sandi"</span></Show>
+                                        <Show when=move || u.punya_pin><span class="code-tag">"PIN"</span></Show>
+                                        <Show when=move || u.email.is_some()><span class="code-tag">"Google"</span></Show>
+                                    </div>
+                                    <div class="table-actions">
+                                        <button type="button" class="btn btn-secondary btn-sm" on:click=move |_| {
+                                            edit_id.set(Some(u_edit.id));
+                                            nip.set(u_edit.nip.clone());
+                                            email.set(u_edit.email.clone().unwrap_or_default());
+                                            nama.set(u_edit.nama.clone());
+                                            peran.set(u_edit.peran);
+                                            kata_sandi.set(String::new());
+                                            pin.set(String::new());
+                                            aktif.set(u_edit.aktif);
+                                        }>"Ubah"</button>
                                     </div>
                                 </article>
                             }

@@ -56,10 +56,10 @@ pub fn PemetaanFormPage() -> impl IntoView {
         let id_opt = edit_id.get();
         sedang_memuat.set(true);
         spawn_local(async move {
-            if let Ok(p) = api::list_prodi(true).await {
+            if let Ok(p) = api::list_prodi(false).await {
                 daftar_prodi.set(p);
             }
-            if let Ok(m) = api::list_mapel(true).await {
+            if let Ok(m) = api::list_mapel(false).await {
                 daftar_mapel.set(m);
             }
             if let Some(id) = id_opt {
@@ -292,11 +292,18 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                     >
                                         <option value="">"-- Pilih Program Studi --"</option>
                                         <For
-                                            each=move || daftar_prodi.get()
+                                            each=move || {
+                                                let selected = prodi_id_str.get();
+                                                daftar_prodi
+                                                    .get()
+                                                    .into_iter()
+                                                    .filter(move |p| p.aktif || p.id.to_string() == selected)
+                                            }
                                             key=|p| p.id
                                             children=move |p| {
                                                 let val = p.id.to_string();
-                                                let label = format!("{} — {} ({}) · {}", p.kode_prodi, p.nama_prodi, p.jenjang, p.fakultas);
+                                                let suffix = if p.aktif { "" } else { " (Nonaktif)" };
+                                                let label = format!("{} — {} ({}) · {}{}", p.kode_prodi, p.nama_prodi, p.jenjang, p.fakultas, suffix);
                                                 view! { <option value=val>{label}</option> }
                                             }
                                         />
@@ -321,7 +328,13 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                         >
                                             <option value="">"-- Pilih Mata Pelajaran 1 --"</option>
                                             <For
-                                                each=move || daftar_mapel.get()
+                                                each=move || {
+                                                    let sel = kode_mapel_1.get();
+                                                    daftar_mapel
+                                                        .get()
+                                                        .into_iter()
+                                                        .filter(move |m| m.aktif || m.kode_mapel.eq_ignore_ascii_case(&sel))
+                                                }
                                                 key=|m| m.kode_mapel.clone()
                                                 children=move |m| {
                                                     let kode = m.kode_mapel.clone();
@@ -330,7 +343,8 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                         let k2 = kode_mapel_2.get();
                                                         !k2.is_empty() && k2.eq_ignore_ascii_case(&kode_cmp)
                                                     };
-                                                    let label = format!("{} — {}", m.kode_mapel, m.nama_mapel);
+                                                    let suffix = if m.aktif { "" } else { " (Nonaktif)" };
+                                                    let label = format!("{} — {}{}", m.kode_mapel, m.nama_mapel, suffix);
                                                     view! {
                                                         <option value=kode disabled=disabled>
                                                             {label}
@@ -357,21 +371,29 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                         >
                                             <option value="">"-- Tidak ada (hanya 1 mata pelajaran) --"</option>
                                             <For
-                                                each=move || daftar_mapel.get()
+                                                each=move || {
+                                                    let sel = kode_mapel_2.get();
+                                                    daftar_mapel
+                                                        .get()
+                                                        .into_iter()
+                                                        .filter(move |m| m.aktif || (!sel.is_empty() && m.kode_mapel.eq_ignore_ascii_case(&sel)))
+                                                }
                                                 key=|m| m.kode_mapel.clone()
                                                 children=move |m| {
                                                     let kode = m.kode_mapel.clone();
                                                     let kode_cmp = m.kode_mapel.clone();
                                                     let nama = m.nama_mapel.clone();
+                                                    let aktif_m = m.aktif;
                                                     let disabled = Memo::new(move |_| {
                                                         let k1 = kode_mapel_1.get();
                                                         !k1.is_empty() && k1.eq_ignore_ascii_case(&kode_cmp)
                                                     });
                                                     let label = move || {
+                                                        let nonaktif_suf = if aktif_m { "" } else { " (Nonaktif)" };
                                                         if disabled.get() {
-                                                            format!("{} — {} (Sudah dipilih sebagai Mapel 1)", kode, nama)
+                                                            format!("{} — {}{} (Sudah dipilih sebagai Mapel 1)", kode, nama, nonaktif_suf)
                                                         } else {
-                                                            format!("{} — {}", kode, nama)
+                                                            format!("{} — {}{}", kode, nama, nonaktif_suf)
                                                         }
                                                     };
                                                     view! {

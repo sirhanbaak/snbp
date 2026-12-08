@@ -39,6 +39,8 @@ CREATE TABLE IF NOT EXISTS mata_pelajaran (
 
 CREATE UNIQUE INDEX IF NOT EXISTS mata_pelajaran_nama_unik_idx
     ON mata_pelajaran (LOWER(TRIM(nama_mapel)));
+CREATE UNIQUE INDEX IF NOT EXISTS mata_pelajaran_kode_ci_idx
+    ON mata_pelajaran (LOWER(TRIM(kode_mapel)));
 
 -- 3. Tabel Program Studi
 CREATE TABLE IF NOT EXISTS program_studi (
@@ -52,6 +54,9 @@ CREATE TABLE IF NOT EXISTS program_studi (
     dibuat_pada TIMESTAMPTZ NOT NULL DEFAULT now(),
     diubah_pada TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS program_studi_kode_ci_idx
+    ON program_studi (LOWER(TRIM(kode_prodi)));
 
 -- 4. Tabel Pemetaan Program Studi & Bobot Penilaian
 CREATE TABLE IF NOT EXISTS pemetaan_mapel (
