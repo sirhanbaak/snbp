@@ -1,0 +1,69 @@
+use std::env;
+
+#[derive(Debug, Clone)]
+pub struct AppConfig {
+    pub database_url: String,
+    pub supabase_url: String,
+    pub supabase_anon_key: String,
+    pub db_schema: String,
+    pub app_base_url: String,
+    pub session_secret: String,
+    pub allow_mock_oauth: bool,
+    pub port: u16,
+    pub frontend_dist_dir: String,
+}
+
+impl AppConfig {
+    pub fn from_env() -> anyhow::Result<Self> {
+        let _ = dotenvy::dotenv();
+
+        let database_url = env::var("DATABASE_URL")
+            .map_err(|_| anyhow::anyhow!("Variabel lingkungan DATABASE_URL wajib diisi di .env"))?;
+        let supabase_url = env::var("SUPABASE_URL")
+            .unwrap_or_else(|_| "https://example.supabase.co".to_string())
+            .trim_end_matches('/')
+            .to_string();
+        let supabase_anon_key = env::var("SUPABASE_ANON_KEY").unwrap_or_default();
+        let db_schema = env::var("SUPABASE_DB_SCHEMA").unwrap_or_else(|_| "public".to_string());
+        validasi_nama_skema(&db_schema)?;
+
+        let app_base_url = env::var("APP_BASE_URL")
+            .unwrap_or_else(|_| "http://127.0.0.1:8080".to_string())
+            .trim_end_matches('/')
+            .to_string();
+        let session_secret = env::var("SESSION_SECRET")
+            .unwrap_or_else(|_| "dev-fallback-secret-ganti-di-env-minimal-32-karakter".to_string());
+        let allow_mock_oauth = env::var("ALLOW_MOCK_OAUTH")
+            .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+            .unwrap_or(false);
+        let port = env::var("PORT")
+            .ok()
+            .and_then(|p| p.parse::<u16>().ok())
+            .unwrap_or(8080);
+        let frontend_dist_dir = env::var("FRONTEND_DIST_DIR")
+            .unwrap_or_else(|_| "crates/frontend/dist".to_string());
+
+        Ok(Self {
+            database_url,
+            supabase_url,
+            supabase_anon_key,
+            db_schema,
+            app_base_url,
+            session_secret,
+            allow_mock_oauth,
+            port,
+            frontend_dist_dir,
+        })
+    }
+}
+
+pub fn validasi_nama_skema(schema: &str) -> anyhow::Result<()> {
+    if schema.is_empty()
+        || !schema
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
+        anyhow::bail!("Nama skema SUPABASE_DB_SCHEMA tidak valid: {schema}");
+    }
+    Ok(())
+}

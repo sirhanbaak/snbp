@@ -2,6 +2,11 @@
 resolver = "2"
 members = [
     "crates/shared",
+    "crates/backend",
+]
+default-members = [
+    "crates/shared",
+    "crates/backend",
 ]
 
 [workspace.dependencies]
