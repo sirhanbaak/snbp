@@ -139,9 +139,12 @@ impl FromRequestParts<AppState> for PenggunaTerautentikasi {
 
         let token_hash = hash_sha256_hex(cookie.value());
         let row = sqlx::query(
-            "SELECT p.id, p.nip, p.email, p.nama, p.peran, p.aktif, p.is_contoh, s.kedaluwarsa_pada
+            "SELECT p.id, p.nip, p.email, p.nama, p.peran, p.fakultas_id,
+                    f.nama_fakultas, f.kode_fakultas,
+                    p.aktif, p.is_contoh, s.kedaluwarsa_pada
              FROM sesi_pengguna s
              JOIN pengguna p ON p.id = s.pengguna_id
+             LEFT JOIN fakultas f ON f.fakultas_id = p.fakultas_id
              WHERE s.token_hash = $1 AND s.dicabut = FALSE",
         )
         .bind(&token_hash)
@@ -178,6 +181,21 @@ impl FromRequestParts<AppState> for PenggunaTerautentikasi {
             email: row.try_get("email")?,
             nama: row.try_get("nama")?,
             peran,
+            fakultas_id: if peran == Peran::Administrator {
+                None
+            } else {
+                row.try_get("fakultas_id")?
+            },
+            nama_fakultas: if peran == Peran::Administrator {
+                None
+            } else {
+                row.try_get("nama_fakultas")?
+            },
+            kode_fakultas: if peran == Peran::Administrator {
+                None
+            } else {
+                row.try_get("kode_fakultas")?
+            },
             aktif,
             is_contoh: row.try_get("is_contoh")?,
         }))

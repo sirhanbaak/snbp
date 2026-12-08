@@ -1874,3 +1874,254 @@ async fn test_impor_69_prodi_dan_pemetaan_berbasis_kode_prodi() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn test_kewenangan_fakultas_pengelola_vs_admin() {
+    run_isolated(|app, _pool| async move {
+        // Login Administrator
+        let login_admin = Request::builder()
+            .method("POST")
+            .uri("/api/auth/login-nip")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "nip": "198001012005011001",
+                    "metode": "kata_sandi",
+                    "kredensial": "AdminContoh#2026"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let admin_cookie = extract_cookies(app.clone().oneshot(login_admin).await.unwrap().headers());
+
+        // 1. Admin membuat Pengelola Fakultas Teknik (fakultas_id = 4)
+        let create_pengelola_ft = Request::builder()
+            .method("POST")
+            .uri("/api/admin/pengguna")
+            .header(header::COOKIE, &admin_cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "nip": "199202022020031004",
+                    "email": "pengelola.ft@gmail.com",
+                    "nama": "Pengelola Teknik",
+                    "peran": "pengelola",
+                    "fakultas_id": 4,
+                    "kata_sandi": "Teknik#2026",
+                    "pin": "224466",
+                    "aktif": true
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let created_u = app.clone().oneshot(create_pengelola_ft).await.unwrap();
+        assert_eq!(created_u.status(), StatusCode::CREATED);
+        let created_u_json = body_json(created_u).await;
+        assert_eq!(created_u_json["fakultas_id"], 4);
+        assert_eq!(created_u_json["nama_fakultas"], "TEKNIK");
+
+        // 2. Admin juga membuat pemetaan untuk prodi Fakultas Kedokteran (711203, fakultas_id = 9)
+        let ked_batch = Request::builder()
+            .method("POST")
+            .uri("/api/pemetaan/batch")
+            .header(header::COOKIE, &admin_cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "kode_prodi": "711203",
+                    "daftar": [{
+                        "kode_prodi": "711203",
+                        "jenis_sekolah": "SMA",
+                        "kurikulum_sma": "kurtilas",
+                        "jurusan_sma": "IPA",
+                        "kode_mapel_1": "BIO",
+                        "kode_mapel_2": "KIM",
+                        "bobot_mapel_1": "50,00",
+                        "bobot_mapel_2": "30,00",
+                        "bobot_prestasi": "20,00",
+                        "status": "aktif"
+                    }]
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let ked_resp = app.clone().oneshot(ked_batch).await.unwrap();
+        assert_eq!(ked_resp.status(), StatusCode::OK);
+        let ked_id = body_json(ked_resp).await["hasil"][0]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        // 3. Login sebagai Pengelola Teknik (fakultas_id = 4)
+        let login_ft = Request::builder()
+            .method("POST")
+            .uri("/api/auth/login-nip")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "nip": "199202022020031004",
+                    "metode": "kata_sandi",
+                    "kredensial": "Teknik#2026"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let ft_resp = app.clone().oneshot(login_ft).await.unwrap();
+        assert_eq!(ft_resp.status(), StatusCode::OK);
+        let ft_cookie = extract_cookies(ft_resp.headers());
+        let ft_user = body_json(ft_resp).await;
+        assert_eq!(ft_user["fakultas_id"], 4);
+
+        // Daftar prodi bagi Pengelola Teknik hanya memuat fakultas_id = 4
+        let prodi_ft_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/referensi/prodi")
+                    .header(header::COOKIE, &ft_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(prodi_ft_resp.status(), StatusCode::OK);
+        let prodi_ft = body_json(prodi_ft_resp).await;
+        let prodi_arr = prodi_ft.as_array().unwrap();
+        assert!(prodi_arr.iter().any(|p| p["kode_prodi"] == "711071"));
+        assert!(!prodi_arr.iter().any(|p| p["kode_prodi"] == "711203"));
+        assert!(prodi_arr.iter().all(|p| p["fakultas_id"] == 4));
+
+        // Boleh menyimpan pemetaan prodi Teknik (711071)
+        let ok_ft_batch = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/pemetaan/batch")
+                    .header(header::COOKIE, &ft_cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "kode_prodi": "711071",
+                            "daftar": [{
+                                "kode_prodi": "711071",
+                                "jenis_sekolah": "SMA",
+                                "kurikulum_sma": "kurtilas",
+                                "jurusan_sma": "IPA",
+                                "kode_mapel_1": "MAT-L",
+                                "kode_mapel_2": null,
+                                "bobot_mapel_1": "70,00",
+                                "bobot_mapel_2": "0,00",
+                                "bobot_prestasi": "30,00",
+                                "status": "aktif"
+                            }]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ok_ft_batch.status(), StatusCode::OK);
+
+        // Ditolak (403) membuat/melihat/mengubah/menghapus pemetaan prodi Kedokteran (711203)
+        let deny_batch = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/pemetaan/batch")
+                    .header(header::COOKIE, &ft_cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "kode_prodi": "711203",
+                            "daftar": [{
+                                "kode_prodi": "711203",
+                                "jenis_sekolah": "SMA",
+                                "kurikulum_sma": "km",
+                                "kode_mapel_1": "BIO",
+                                "kode_mapel_2": null,
+                                "bobot_mapel_1": "80,00",
+                                "bobot_mapel_2": "0,00",
+                                "bobot_prestasi": "20,00",
+                                "status": "aktif"
+                            }]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(deny_batch.status(), StatusCode::FORBIDDEN);
+
+        let deny_get = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/api/pemetaan/{ked_id}"))
+                    .header(header::COOKIE, &ft_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(deny_get.status(), StatusCode::FORBIDDEN);
+
+        let deny_del = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri(format!("/api/pemetaan/{ked_id}"))
+                    .header(header::COOKIE, &ft_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(deny_del.status(), StatusCode::FORBIDDEN);
+
+        // GET /api/pemetaan oleh Pengelola Teknik tidak memunculkan pemetaan Kedokteran
+        let list_ft = body_json(
+            app.clone()
+                .oneshot(
+                    Request::builder()
+                        .method("GET")
+                        .uri("/api/pemetaan")
+                        .header(header::COOKIE, &ft_cookie)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap(),
+        )
+        .await;
+        let list_ft_arr = list_ft.as_array().unwrap();
+        assert!(list_ft_arr.iter().any(|p| p["kode_prodi"] == "711071"));
+        assert!(!list_ft_arr.iter().any(|p| p["kode_prodi"] == "711203"));
+
+        // Admin tetap melihat & berwenang pada seluruh prodi di semua fakultas
+        let list_admin = body_json(
+            app.clone()
+                .oneshot(
+                    Request::builder()
+                        .method("GET")
+                        .uri("/api/pemetaan")
+                        .header(header::COOKIE, &admin_cookie)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap(),
+        )
+        .await;
+        let list_admin_arr = list_admin.as_array().unwrap();
+        assert!(list_admin_arr.iter().any(|p| p["kode_prodi"] == "711071"));
+        assert!(list_admin_arr.iter().any(|p| p["kode_prodi"] == "711203"));
+    })
+    .await;
+}

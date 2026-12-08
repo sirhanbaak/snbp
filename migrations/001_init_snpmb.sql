@@ -72,6 +72,22 @@ ON CONFLICT (fakultas_id) DO UPDATE SET
     nama_fakultas = EXCLUDED.nama_fakultas,
     kode_fakultas = EXCLUDED.kode_fakultas;
 
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema()
+          AND table_name = 'pengguna'
+          AND column_name = 'fakultas_id'
+    ) THEN
+        ALTER TABLE pengguna
+            ADD COLUMN fakultas_id INTEGER NULL REFERENCES fakultas(fakultas_id) ON DELETE RESTRICT;
+    END IF;
+END $$;
+
+CREATE INDEX IF NOT EXISTS pengguna_fakultas_id_idx
+    ON pengguna (fakultas_id);
+
 -- 4. Tabel Program Studi
 CREATE TABLE IF NOT EXISTS program_studi (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

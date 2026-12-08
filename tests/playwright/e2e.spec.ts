@@ -341,4 +341,46 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     );
     expect(mobileOverflow).toBe(false);
   });
+
+  test('6. Kelola Pengguna dengan pilihan Fakultas dan pembatasan kewenangan Pengelola per Fakultas', async ({
+    page,
+  }) => {
+    const nipFak = `19930505${RUN_ID}`;
+    const passFak = 'TeknikFak#2026';
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/masuk');
+    await page.fill('#input-nip', ADMIN_NIP);
+    await page.fill('#input-kredensial', ADMIN_PASS);
+    await page.getByRole('button', { name: 'Masuk dengan NIP' }).click();
+    await expect(page).toHaveURL('/');
+
+    // Admin menambahkan Pengelola yang terikat pada Fakultas TEKNIK (id = 4)
+    await page.goto('/admin/pengguna');
+    await expect(page.locator('#user-fakultas option')).toHaveCount(10);
+    await page.fill('#user-nip', nipFak);
+    await page.fill('#user-nama', `Pengelola Teknik ${RUN_ID}`);
+    await page.selectOption('#user-peran', 'pengelola');
+    await page.selectOption('#user-fakultas', '4');
+    await page.fill('#user-sandi', passFak);
+    await page.getByRole('button', { name: 'Tambah Pengguna' }).click();
+    await expect(page.locator('.toast-item').last()).toContainText('Pengguna baru berhasil ditambahkan');
+    await expect(page.locator('.data-table')).toContainText(nipFak);
+    await expect(page.locator('.data-table')).toContainText('TEKNIK');
+
+    // Keluar lalu masuk sebagai Pengelola Teknik tersebut
+    await page.getByRole('button', { name: 'Keluar' }).click();
+    await expect(page).toHaveURL('/masuk');
+
+    await page.fill('#input-nip', nipFak);
+    await page.fill('#input-kredensial', passFak);
+    await page.getByRole('button', { name: 'Masuk dengan NIP' }).click();
+    await expect(page).toHaveURL('/');
+    await expect(page.locator('.user-chip')).toContainText('TEKNIK');
+
+    // Di formulir pemetaan, prodi Fakultas Teknik (711071) tersedia sedangkan Kedokteran (711203) tidak tersedia
+    await page.goto('/pemetaan/baru');
+    await expect(page.locator('#select-prodi')).toContainText('711071 — INFORMATIKA');
+    await expect(page.locator('#select-prodi option[value="711203"]')).toHaveCount(0);
+  });
 });

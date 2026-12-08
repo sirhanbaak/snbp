@@ -11,7 +11,7 @@ use shared::{
     validasi_email, validasi_nip, validasi_pin, AksiLog, HapusDataContohResponse, PenggunaDto,
     PenggunaInput, Peran,
 };
-use sqlx::Row;
+use sqlx::{Postgres, Row, Transaction};
 use uuid::Uuid;
 
 const PENGGUNA_LABEL_MAP: &[(&str, &str)] = &[
@@ -19,10 +19,20 @@ const PENGGUNA_LABEL_MAP: &[(&str, &str)] = &[
     ("email", "Email Google"),
     ("nama", "Nama"),
     ("peran", "Peran"),
+    ("fakultas_id", "Fakultas"),
     ("aktif", "Status Aktif"),
     ("kata_sandi_diubah", "Kata Sandi"),
     ("pin_diubah", "PIN"),
 ];
+
+const SELECT_PENGGUNA_BASE: &str = "
+    SELECT p.id, p.nip, p.email, p.nama, p.peran, p.fakultas_id,
+           f.nama_fakultas, f.kode_fakultas,
+           p.kata_sandi_hash, p.pin_hash, p.google_sub,
+           p.aktif, p.terakhir_login, p.is_contoh, p.dibuat_pada, p.diubah_pada
+    FROM pengguna p
+    LEFT JOIN fakultas f ON f.fakultas_id = p.fakultas_id
+";
 
 fn row_to_pengguna_dto(row: &sqlx::postgres::PgRow) -> Result<PenggunaDto, AppError> {
     let peran_str: String = row.try_get("peran")?;
@@ -39,6 +49,21 @@ fn row_to_pengguna_dto(row: &sqlx::postgres::PgRow) -> Result<PenggunaDto, AppEr
         email: row.try_get("email")?,
         nama: row.try_get("nama")?,
         peran,
+        fakultas_id: if peran == Peran::Administrator {
+            None
+        } else {
+            row.try_get("fakultas_id")?
+        },
+        nama_fakultas: if peran == Peran::Administrator {
+            None
+        } else {
+            row.try_get("nama_fakultas")?
+        },
+        kode_fakultas: if peran == Peran::Administrator {
+            None
+        } else {
+            row.try_get("kode_fakultas")?
+        },
         punya_kata_sandi: sandi_hash.is_some(),
         punya_pin: pin_hash.is_some(),
         terhubung_google: google_sub.is_some(),
@@ -50,18 +75,53 @@ fn row_to_pengguna_dto(row: &sqlx::postgres::PgRow) -> Result<PenggunaDto, AppEr
     })
 }
 
+async fn validasi_fakultas_pengguna_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    peran: Peran,
+    fakultas_id: Option<i32>,
+) -> Result<Option<i32>, AppError> {
+    if peran == Peran::Administrator {
+        return Ok(None);
+    }
+    let Some(fid) = fakultas_id else {
+        return Ok(None);
+    };
+    if fid <= 0 {
+        return Err(AppError::validation(
+            "Data pengguna tidak valid.",
+            vec!["ID fakultas tidak valid.".to_string()],
+        ));
+    }
+    let ada: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM fakultas WHERE fakultas_id = $1)",
+    )
+    .bind(fid)
+    .fetch_one(&mut **tx)
+    .await?;
+    if !ada {
+        return Err(AppError::validation(
+            "Referensi fakultas tidak ditemukan.",
+            vec![format!("Fakultas dengan ID {fid} tidak terdaftar pada tabel referensi.")],
+        ));
+    }
+    Ok(Some(fid))
+}
+
+async fn fetch_pengguna_by_id_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+) -> Result<Option<PenggunaDto>, AppError> {
+    let sql = format!("{SELECT_PENGGUNA_BASE} WHERE p.id = $1");
+    let row = sqlx::query(&sql).bind(id).fetch_optional(&mut **tx).await?;
+    row.as_ref().map(row_to_pengguna_dto).transpose()
+}
+
 pub async fn list_pengguna(
     HanyaAdmin(_admin): HanyaAdmin,
     State(state): State<AppState>,
 ) -> Result<Json<Vec<PenggunaDto>>, AppError> {
-    let rows = sqlx::query(
-        "SELECT id, nip, email, nama, peran, kata_sandi_hash, pin_hash, google_sub,
-                aktif, terakhir_login, is_contoh, dibuat_pada, diubah_pada
-         FROM pengguna
-         ORDER BY nama ASC, nip ASC",
-    )
-    .fetch_all(&state.pool)
-    .await?;
+    let sql = format!("{SELECT_PENGGUNA_BASE} ORDER BY p.nama ASC, p.nip ASC");
+    let rows = sqlx::query(&sql).fetch_all(&state.pool).await?;
 
     rows.iter()
         .map(row_to_pengguna_dto)
@@ -142,28 +202,34 @@ pub async fn create_pengguna(
         .map_err(AppError::internal)?;
 
     let mut tx = state.pool.begin().await?;
-    let row = sqlx::query(
-        "INSERT INTO pengguna (nip, email, nama, peran, kata_sandi_hash, pin_hash, aktif, is_contoh)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, FALSE)
-         RETURNING id, nip, email, nama, peran, kata_sandi_hash, pin_hash, google_sub,
-                   aktif, terakhir_login, is_contoh, dibuat_pada, diubah_pada",
+    let final_fakultas_id =
+        validasi_fakultas_pengguna_tx(&mut tx, input.peran, input.fakultas_id).await?;
+
+    let new_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO pengguna (nip, email, nama, peran, fakultas_id, kata_sandi_hash, pin_hash, aktif, is_contoh)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, FALSE)
+         RETURNING id",
     )
     .bind(&nip)
     .bind(email.as_deref())
     .bind(&nama)
     .bind(input.peran.as_str())
+    .bind(final_fakultas_id)
     .bind(sandi_hash.as_deref())
     .bind(pin_hash.as_deref())
     .bind(input.aktif)
     .fetch_one(&mut *tx)
     .await?;
 
-    let dto = row_to_pengguna_dto(&row)?;
+    let dto = fetch_pengguna_by_id_tx(&mut tx, new_id)
+        .await?
+        .ok_or_else(|| AppError::internal("Gagal memuat pengguna yang baru dibuat."))?;
     let sesudah_aman = json!({
         "nip": dto.nip,
         "email": dto.email,
         "nama": dto.nama,
         "peran": dto.peran.as_str(),
+        "fakultas_id": dto.fakultas_id,
         "aktif": dto.aktif,
         "punya_kata_sandi": dto.punya_kata_sandi,
         "punya_pin": dto.punya_pin,
@@ -245,14 +311,11 @@ pub async fn update_pengguna(
     }
 
     let mut tx = state.pool.begin().await?;
-    let before_row = sqlx::query(
-        "SELECT id, nip, email, nama, peran, kata_sandi_hash, pin_hash, google_sub,
-                aktif, terakhir_login, is_contoh, dibuat_pada, diubah_pada
-         FROM pengguna WHERE id = $1",
-    )
-    .bind(id)
-    .fetch_optional(&mut *tx)
-    .await?;
+    let before_sql = format!("{SELECT_PENGGUNA_BASE} WHERE p.id = $1");
+    let before_row = sqlx::query(&before_sql)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
     let Some(before_row) = before_row else {
         return Err(AppError::not_found("Pengguna tidak ditemukan."));
     };
@@ -279,41 +342,47 @@ pub async fn update_pengguna(
     let email_berubah = sebelum_dto.email.as_deref().map(str::to_ascii_lowercase)
         != email.as_deref().map(str::to_ascii_lowercase);
 
-    let row = sqlx::query(
+    let final_fakultas_id =
+        validasi_fakultas_pengguna_tx(&mut tx, input.peran, input.fakultas_id).await?;
+
+    sqlx::query(
         "UPDATE pengguna
          SET nip = $1,
              email = $2,
              nama = $3,
              peran = $4,
-             kata_sandi_hash = $5,
-             pin_hash = $6,
-             google_sub = CASE WHEN $9 = TRUE THEN NULL ELSE google_sub END,
-             aktif = $7,
-             gagal_login_berturut = CASE WHEN $7 = TRUE THEN 0 ELSE gagal_login_berturut END,
-             dikunci_sampai = CASE WHEN $7 = TRUE THEN NULL ELSE dikunci_sampai END,
+             fakultas_id = $5,
+             kata_sandi_hash = $6,
+             pin_hash = $7,
+             google_sub = CASE WHEN $10 = TRUE THEN NULL ELSE google_sub END,
+             aktif = $8,
+             gagal_login_berturut = CASE WHEN $8 = TRUE THEN 0 ELSE gagal_login_berturut END,
+             dikunci_sampai = CASE WHEN $8 = TRUE THEN NULL ELSE dikunci_sampai END,
              diubah_pada = now()
-         WHERE id = $8
-         RETURNING id, nip, email, nama, peran, kata_sandi_hash, pin_hash, google_sub,
-                   aktif, terakhir_login, is_contoh, dibuat_pada, diubah_pada",
+         WHERE id = $9",
     )
     .bind(&nip)
     .bind(email.as_deref())
     .bind(&nama)
     .bind(input.peran.as_str())
+    .bind(final_fakultas_id)
     .bind(final_sandi_hash.as_deref())
     .bind(final_pin_hash.as_deref())
     .bind(input.aktif)
     .bind(id)
     .bind(email_berubah)
-    .fetch_one(&mut *tx)
+    .execute(&mut *tx)
     .await?;
 
-    let dto = row_to_pengguna_dto(&row)?;
+    let dto = fetch_pengguna_by_id_tx(&mut tx, id)
+        .await?
+        .ok_or_else(|| AppError::internal("Gagal memuat pengguna setelah pembaruan."))?;
     let sebelum_aman = json!({
         "nip": sebelum_dto.nip,
         "email": sebelum_dto.email,
         "nama": sebelum_dto.nama,
         "peran": sebelum_dto.peran.as_str(),
+        "fakultas_id": sebelum_dto.fakultas_id,
         "aktif": sebelum_dto.aktif,
         "kata_sandi_diubah": false,
         "pin_diubah": false,
@@ -323,6 +392,7 @@ pub async fn update_pengguna(
         "email": dto.email,
         "nama": dto.nama,
         "peran": dto.peran.as_str(),
+        "fakultas_id": dto.fakultas_id,
         "aktif": dto.aktif,
         "kata_sandi_diubah": sandi_baru.is_some(),
         "pin_diubah": pin_baru.is_some(),

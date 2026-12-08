@@ -3,7 +3,7 @@ use crate::components::{BadgeContoh, BannerDataContoh, ModalKonfirmasi};
 use crate::state::{AppContext, JenisToast};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use shared::{PenggunaDto, PenggunaInput, Peran};
+use shared::{FakultasDto, PenggunaDto, PenggunaInput, Peran};
 use uuid::Uuid;
 
 #[component]
@@ -12,11 +12,13 @@ pub fn AdminPenggunaPage() -> impl IntoView {
     let is_admin = move || ctx.user.get().is_some_and(|u| u.peran == Peran::Administrator);
 
     let daftar = RwSignal::new(Vec::<PenggunaDto>::new());
+    let daftar_fakultas = RwSignal::new(Vec::<FakultasDto>::new());
     let edit_id = RwSignal::new(Option::<Uuid>::None);
     let nip = RwSignal::new(String::new());
     let email = RwSignal::new(String::new());
     let nama = RwSignal::new(String::new());
     let peran = RwSignal::new(Peran::Pengelola);
+    let fakultas_id_str = RwSignal::new(String::new());
     let kata_sandi = RwSignal::new(String::new());
     let pin = RwSignal::new(String::new());
     let aktif = RwSignal::new(true);
@@ -26,6 +28,10 @@ pub fn AdminPenggunaPage() -> impl IntoView {
 
     let muat_data = Callback::new(move |_: ()| {
         spawn_local(async move {
+            match api::list_fakultas(false).await {
+                Ok(faks) => daftar_fakultas.set(faks),
+                Err(e) => ctx.push_toast(JenisToast::Galat, e.ringkasan()),
+            }
             match api::list_pengguna().await {
                 Ok(items) => daftar.set(items),
                 Err(e) => ctx.push_toast(JenisToast::Galat, e.ringkasan()),
@@ -45,6 +51,7 @@ pub fn AdminPenggunaPage() -> impl IntoView {
         email.set(String::new());
         nama.set(String::new());
         peran.set(Peran::Pengelola);
+        fakultas_id_str.set(String::new());
         kata_sandi.set(String::new());
         pin.set(String::new());
         aktif.set(true);
@@ -55,6 +62,12 @@ pub fn AdminPenggunaPage() -> impl IntoView {
         if sedang_simpan.get_untracked() {
             return;
         }
+        let peran_val = peran.get_untracked();
+        let fakultas_id = if peran_val == Peran::Administrator {
+            None
+        } else {
+            fakultas_id_str.get_untracked().trim().parse::<i32>().ok()
+        };
         sedang_simpan.set(true);
         let id_opt = edit_id.get_untracked();
         let input = PenggunaInput {
@@ -64,7 +77,8 @@ pub fn AdminPenggunaPage() -> impl IntoView {
                 if e.trim().is_empty() { None } else { Some(e) }
             },
             nama: nama.get_untracked(),
-            peran: peran.get_untracked(),
+            peran: peran_val,
+            fakultas_id,
             kata_sandi: {
                 let s = kata_sandi.get_untracked();
                 if s.trim().is_empty() { None } else { Some(s) }
@@ -170,12 +184,75 @@ pub fn AdminPenggunaPage() -> impl IntoView {
                                     on:change=move |ev| {
                                         if let Some(p) = Peran::dari_str(&event_target_value(&ev)) {
                                             peran.set(p);
+                                            if p == Peran::Administrator {
+                                                fakultas_id_str.set(String::new());
+                                            }
                                         }
                                     }
                                 >
-                                    <option value="pengelola">"Pengelola"</option>
-                                    <option value="administrator">"Administrator"</option>
+                                    <option value="pengelola" prop:selected=move || peran.get() == Peran::Pengelola>"Pengelola"</option>
+                                    <option value="administrator" prop:selected=move || peran.get() == Peran::Administrator>"Administrator"</option>
                                 </select>
+                            </div>
+                            <div class="form-field">
+                                <label class="field-label" for="user-fakultas">"Fakultas (Kewenangan Prodi)"</label>
+                                <select
+                                    id="user-fakultas"
+                                    class="select"
+                                    disabled=move || peran.get() == Peran::Administrator
+                                    required=move || peran.get() == Peran::Pengelola
+                                    prop:value=move || {
+                                        if peran.get() == Peran::Administrator {
+                                            String::new()
+                                        } else {
+                                            fakultas_id_str.get()
+                                        }
+                                    }
+                                    on:change=move |ev| fakultas_id_str.set(event_target_value(&ev))
+                                >
+                                    <option
+                                        value=""
+                                        prop:selected=move || peran.get() == Peran::Administrator || fakultas_id_str.get().is_empty()
+                                    >
+                                        {move || if peran.get() == Peran::Administrator {
+                                            "Semua Fakultas (Kewenangan Administrator)"
+                                        } else {
+                                            "-- Pilih Fakultas --"
+                                        }}
+                                    </option>
+                                    <For
+                                        each=move || {
+                                            let cur = fakultas_id_str.get();
+                                            daftar_fakultas
+                                                .get()
+                                                .into_iter()
+                                                .filter(move |f| f.aktif || f.fakultas_id.to_string() == cur)
+                                        }
+                                        key=|f| f.fakultas_id
+                                        children=move |f| {
+                                            let val = f.fakultas_id.to_string();
+                                            let val_attr = val.clone();
+                                            let val_prop = val.clone();
+                                            let label = format!("{} — [{}] {}", f.fakultas_id, f.kode_fakultas, f.nama_fakultas);
+                                            view! {
+                                                <option
+                                                    value=val
+                                                    selected=move || peran.get() != Peran::Administrator && fakultas_id_str.get() == val_attr
+                                                    prop:selected=move || peran.get() != Peran::Administrator && fakultas_id_str.get() == val_prop
+                                                >
+                                                    {label}
+                                                </option>
+                                            }
+                                        }
+                                    />
+                                </select>
+                                <span class="field-hint">
+                                    {move || if peran.get() == Peran::Administrator {
+                                        "Administrator berwenang mengelola seluruh program studi di semua fakultas."
+                                    } else {
+                                        "Pengelola hanya dapat mengelola program studi di bawah fakultas terpilih."
+                                    }}
+                                </span>
                             </div>
                             <div class="form-field">
                                 <label class="field-label" for="user-sandi">
@@ -215,6 +292,7 @@ pub fn AdminPenggunaPage() -> impl IntoView {
                                 <th>"NIP & Nama"</th>
                                 <th>"Email Google"</th>
                                 <th>"Peran"</th>
+                                <th>"Fakultas"</th>
                                 <th>"Metode Masuk"</th>
                                 <th>"Status"</th>
                                 <th>"Aksi"</th>
@@ -238,6 +316,26 @@ pub fn AdminPenggunaPage() -> impl IntoView {
                                             <td>{u.email.clone().unwrap_or_else(|| "—".to_string())}</td>
                                             <td><span class="role-pill">{u.peran.label_id()}</span></td>
                                             <td>
+                                                {if u.peran == Peran::Administrator {
+                                                    view! { <span class="field-hint">"Semua Fakultas"</span> }.into_any()
+                                                } else if let Some(ref nama_fak) = u.nama_fakultas {
+                                                    let kode = u.kode_fakultas.clone().unwrap_or_default();
+                                                    view! {
+                                                        <span>
+                                                            {(!kode.is_empty()).then(|| view! {
+                                                                <span>
+                                                                    <span class="code-tag">{kode.clone()}</span>
+                                                                    " "
+                                                                </span>
+                                                            })}
+                                                            {nama_fak.clone()}
+                                                        </span>
+                                                    }.into_any()
+                                                } else {
+                                                    view! { <span class="field-hint">"Semua Fakultas"</span> }.into_any()
+                                                }}
+                                            </td>
+                                            <td>
                                                 <div style="display:flex; gap:4px; flex-wrap:wrap;">
                                                     <Show when=move || u.punya_kata_sandi><span class="code-tag">"Sandi"</span></Show>
                                                     <Show when=move || u.punya_pin><span class="code-tag">"PIN"</span></Show>
@@ -256,6 +354,7 @@ pub fn AdminPenggunaPage() -> impl IntoView {
                                                     email.set(u_edit.email.clone().unwrap_or_default());
                                                     nama.set(u_edit.nama.clone());
                                                     peran.set(u_edit.peran);
+                                                    fakultas_id_str.set(u_edit.fakultas_id.map(|fid| fid.to_string()).unwrap_or_default());
                                                     kata_sandi.set(String::new());
                                                     pin.set(String::new());
                                                     aktif.set(u_edit.aktif);
@@ -284,6 +383,15 @@ pub fn AdminPenggunaPage() -> impl IntoView {
                                             <BadgeContoh show=u.is_contoh />
                                             <div style="margin-top:4px;"><strong>{u.nama.clone()}</strong></div>
                                             <div class="field-hint">{u.email.clone().unwrap_or_else(|| "Tanpa email Google".to_string())}</div>
+                                            <div class="field-hint">
+                                                {if u.peran == Peran::Administrator {
+                                                    "Fakultas: Semua Fakultas".to_string()
+                                                } else if let Some(ref nama_fak) = u.nama_fakultas {
+                                                    format!("Fakultas: {nama_fak}")
+                                                } else {
+                                                    "Fakultas: Semua Fakultas".to_string()
+                                                }}
+                                            </div>
                                         </div>
                                         <div style="display:flex; flex-direction:column; gap:4px; align-items:flex-end;">
                                             <span class="role-pill">{u.peran.label_id()}</span>
@@ -304,6 +412,7 @@ pub fn AdminPenggunaPage() -> impl IntoView {
                                             email.set(u_edit.email.clone().unwrap_or_default());
                                             nama.set(u_edit.nama.clone());
                                             peran.set(u_edit.peran);
+                                            fakultas_id_str.set(u_edit.fakultas_id.map(|fid| fid.to_string()).unwrap_or_default());
                                             kata_sandi.set(String::new());
                                             pin.set(String::new());
                                             aktif.set(u_edit.aktif);

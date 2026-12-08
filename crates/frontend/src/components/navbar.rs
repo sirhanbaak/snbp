@@ -91,6 +91,9 @@ pub fn AppShell(children: ChildrenFn) -> impl IntoView {
                                 <span class="user-name">{u.nama.clone()}</span>
                                 <span class="code-tag">{u.nip.clone()}</span>
                                 <span class="role-pill">{u.peran.label_id()}</span>
+                                {u.nama_fakultas.clone().map(|nf| view! {
+                                    <span class="code-tag">{nf}</span>
+                                })}
                             </div>
                         })}
                         <button

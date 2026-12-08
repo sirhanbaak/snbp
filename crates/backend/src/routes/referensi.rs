@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use shared::{
     parse_csv_mata_pelajaran, parse_csv_program_studi, templat_csv_mata_pelajaran,
     templat_csv_program_studi, AksiLog, FakultasDto, FakultasInput, ImporReferensiRequest,
-    ImporReferensiResponse, MataPelajaranDto, MataPelajaranInput, ProgramStudiDto,
+    ImporReferensiResponse, MataPelajaranDto, MataPelajaranInput, Peran, ProgramStudiDto,
     ProgramStudiInput,
 };
 use sqlx::{Postgres, Row, Transaction};
@@ -469,18 +469,25 @@ pub async fn delete_fakultas(
 }
 
 pub async fn list_prodi(
-    PenggunaTerautentikasi(_user): PenggunaTerautentikasi,
+    PenggunaTerautentikasi(user): PenggunaTerautentikasi,
     State(state): State<AppState>,
     Query(q): Query<ReferensiQuery>,
 ) -> Result<Json<Vec<ProgramStudiDto>>, AppError> {
     let aktif_only = q.aktif_only.unwrap_or(false);
+    let batas_fakultas = if user.peran == Peran::Administrator {
+        None
+    } else {
+        user.fakultas_id
+    };
     let sql = format!(
         "{SELECT_PRODI_BASE}
          WHERE ($1 = FALSE OR ps.aktif = TRUE)
+           AND ($2::integer IS NULL OR ps.fakultas_id = $2)
          ORDER BY ps.kode_prodi ASC, ps.nama_prodi ASC"
     );
     let rows = sqlx::query(&sql)
         .bind(aktif_only)
+        .bind(batas_fakultas)
         .fetch_all(&state.pool)
         .await?;
 

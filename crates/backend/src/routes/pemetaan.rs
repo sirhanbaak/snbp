@@ -13,8 +13,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use shared::{
     format_jalur_sekolah, validasi_pemetaan, AksiLog, JenisSekolah, JurusanSma, KurikulumSma,
-    PemetaanBatchRequest, PemetaanBatchResponse, PemetaanDto, PemetaanInput, StatusPemetaan,
-    ToggleStatusRequest,
+    PemetaanBatchRequest, PemetaanBatchResponse, PemetaanDto, PemetaanInput, PenggunaRingkas,
+    Peran, StatusPemetaan, ToggleStatusRequest,
 };
 use sqlx::{Postgres, QueryBuilder, Row, Transaction};
 use std::collections::{HashMap, HashSet};
@@ -136,6 +136,7 @@ const SELECT_PEMETAAN_BASE: &str = "
         pm.kode_prodi,
         ps.nama_prodi,
         ps.jenjang,
+        ps.fakultas_id AS prodi_fakultas_id,
         COALESCE(f.nama_fakultas, ps.fakultas) AS fakultas,
         pm.kode_mapel_1,
         m1.nama_mapel AS nama_mapel_1,
@@ -162,6 +163,23 @@ const SELECT_PEMETAAN_BASE: &str = "
     JOIN pengguna u2 ON u2.id = pm.diubah_oleh
 ";
 
+fn pastikan_wenang_fakultas(
+    user: &PenggunaRingkas,
+    prodi_fakultas_id: Option<i32>,
+) -> Result<(), AppError> {
+    if user.peran == Peran::Administrator {
+        return Ok(());
+    }
+    if let Some(user_fid) = user.fakultas_id {
+        if prodi_fakultas_id != Some(user_fid) {
+            return Err(AppError::forbidden(
+                "Akses ditolak. Anda hanya berwenang mengelola program studi pada fakultas Anda.",
+            ));
+        }
+    }
+    Ok(())
+}
+
 async fn fetch_pemetaan_by_id_tx(
     tx: &mut Transaction<'_, Postgres>,
     id: Uuid,
@@ -171,21 +189,37 @@ async fn fetch_pemetaan_by_id_tx(
     row.as_ref().map(row_to_pemetaan_dto).transpose()
 }
 
+async fn fetch_pemetaan_with_fakultas_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+) -> Result<Option<(PemetaanDto, Option<i32>)>, AppError> {
+    let sql = format!("{SELECT_PEMETAAN_BASE} WHERE pm.id = $1");
+    let row = sqlx::query(&sql).bind(id).fetch_optional(&mut **tx).await?;
+    match row {
+        None => Ok(None),
+        Some(r) => {
+            let dto = row_to_pemetaan_dto(&r)?;
+            let fak_id: Option<i32> = r.try_get("prodi_fakultas_id")?;
+            Ok(Some((dto, fak_id)))
+        }
+    }
+}
+
 async fn resolve_prodi_aktif_tx(
     tx: &mut Transaction<'_, Postgres>,
     kode_prodi: &str,
     program_studi_id: Option<Uuid>,
-) -> Result<(Uuid, String), AppError> {
+) -> Result<(Uuid, String, Option<i32>), AppError> {
     let trimmed_kode = kode_prodi.trim();
     let row = if !trimmed_kode.is_empty() {
         sqlx::query(
-            "SELECT id, kode_prodi, aktif FROM program_studi WHERE LOWER(kode_prodi) = LOWER($1)",
+            "SELECT id, kode_prodi, fakultas_id, aktif FROM program_studi WHERE LOWER(kode_prodi) = LOWER($1)",
         )
         .bind(trimmed_kode)
         .fetch_optional(&mut **tx)
         .await?
     } else if let Some(pid) = program_studi_id {
-        sqlx::query("SELECT id, kode_prodi, aktif FROM program_studi WHERE id = $1")
+        sqlx::query("SELECT id, kode_prodi, fakultas_id, aktif FROM program_studi WHERE id = $1")
             .bind(pid)
             .fetch_optional(&mut **tx)
             .await?
@@ -210,7 +244,8 @@ async fn resolve_prodi_aktif_tx(
 
     let id: Uuid = row.try_get("id")?;
     let kode: String = row.try_get("kode_prodi")?;
-    Ok((id, kode))
+    let fak_id: Option<i32> = row.try_get("fakultas_id")?;
+    Ok((id, kode, fak_id))
 }
 
 async fn pastikan_referensi_aktif(
@@ -219,8 +254,8 @@ async fn pastikan_referensi_aktif(
     prodi_id: Option<Uuid>,
     kode_1: &str,
     kode_2: Option<&str>,
-) -> Result<(Uuid, String, String, String), AppError> {
-    let (resolved_prodi_id, resolved_kode_prodi) =
+) -> Result<(Uuid, String, Option<i32>, String, String), AppError> {
+    let (resolved_prodi_id, resolved_kode_prodi, resolved_fakultas_id) =
         resolve_prodi_aktif_tx(tx, kode_prodi, prodi_id).await?;
 
     let mapel_1_row = sqlx::query(
@@ -272,14 +307,25 @@ async fn pastikan_referensi_aktif(
         }
     }
 
-    Ok((resolved_prodi_id, resolved_kode_prodi, resolved_kode_1, resolved_kode_2))
+    Ok((
+        resolved_prodi_id,
+        resolved_kode_prodi,
+        resolved_fakultas_id,
+        resolved_kode_1,
+        resolved_kode_2,
+    ))
 }
 
 pub async fn list_pemetaan(
-    PenggunaTerautentikasi(_user): PenggunaTerautentikasi,
+    PenggunaTerautentikasi(user): PenggunaTerautentikasi,
     State(state): State<AppState>,
     Query(filter): Query<PemetaanFilterQuery>,
 ) -> Result<Json<Vec<PemetaanDto>>, AppError> {
+    let batas_fakultas = if user.peran == Peran::Administrator {
+        None
+    } else {
+        user.fakultas_id
+    };
     let q_like = filter
         .q
         .as_deref()
@@ -345,6 +391,7 @@ pub async fn list_pemetaan(
            AND ($4::text IS NULL OR pm.status = $4)
            AND ($5::text IS NULL OR pm.jenis_sekolah = $5)
            AND ($6::text IS NULL OR LOWER(pm.kode_prodi) = LOWER($6))
+           AND ($7::integer IS NULL OR ps.fakultas_id = $7)
          ORDER BY pm.diubah_pada DESC, ps.nama_prodi ASC"
     );
 
@@ -355,6 +402,7 @@ pub async fn list_pemetaan(
         .bind(status)
         .bind(jenis_sekolah)
         .bind(kode_prodi)
+        .bind(batas_fakultas)
         .fetch_all(&state.pool)
         .await?;
 
@@ -367,7 +415,7 @@ pub async fn list_pemetaan(
 }
 
 pub async fn get_pemetaan(
-    PenggunaTerautentikasi(_user): PenggunaTerautentikasi,
+    PenggunaTerautentikasi(user): PenggunaTerautentikasi,
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<PemetaanDto>, AppError> {
@@ -376,6 +424,8 @@ pub async fn get_pemetaan(
     let Some(row) = row else {
         return Err(AppError::not_found("Data pemetaan tidak ditemukan."));
     };
+    let fak_id: Option<i32> = row.try_get("prodi_fakultas_id")?;
+    pastikan_wenang_fakultas(&user, fak_id)?;
     Ok(Json(row_to_pemetaan_dto(&row)?))
 }
 
@@ -388,14 +438,16 @@ pub async fn create_pemetaan(
         .map_err(|rincian| AppError::validation("Validasi pemetaan gagal.", rincian))?;
 
     let mut tx = state.pool.begin().await?;
-    let (prodi_id, resolved_kode_prodi, kode_1, kode_2_resolved) = pastikan_referensi_aktif(
-        &mut tx,
-        &valid.kode_prodi,
-        valid.program_studi_id,
-        &valid.kode_mapel_1,
-        valid.kode_mapel_2.as_deref(),
-    )
-    .await?;
+    let (prodi_id, resolved_kode_prodi, prodi_fakultas_id, kode_1, kode_2_resolved) =
+        pastikan_referensi_aktif(
+            &mut tx,
+            &valid.kode_prodi,
+            valid.program_studi_id,
+            &valid.kode_mapel_1,
+            valid.kode_mapel_2.as_deref(),
+        )
+        .await?;
+    pastikan_wenang_fakultas(&user, prodi_fakultas_id)?;
     let kode_2_opt = if kode_2_resolved.is_empty() {
         None
     } else {
@@ -486,18 +538,21 @@ pub async fn update_pemetaan(
         .map_err(|rincian| AppError::validation("Validasi pemetaan gagal.", rincian))?;
 
     let mut tx = state.pool.begin().await?;
-    let Some(sebelum_dto) = fetch_pemetaan_by_id_tx(&mut tx, id).await? else {
+    let Some((sebelum_dto, sebelum_fakultas_id)) = fetch_pemetaan_with_fakultas_tx(&mut tx, id).await? else {
         return Err(AppError::not_found("Data pemetaan tidak ditemukan."));
     };
+    pastikan_wenang_fakultas(&user, sebelum_fakultas_id)?;
 
-    let (prodi_id, resolved_kode_prodi, kode_1, kode_2_resolved) = pastikan_referensi_aktif(
-        &mut tx,
-        &valid.kode_prodi,
-        valid.program_studi_id,
-        &valid.kode_mapel_1,
-        valid.kode_mapel_2.as_deref(),
-    )
-    .await?;
+    let (prodi_id, resolved_kode_prodi, target_fakultas_id, kode_1, kode_2_resolved) =
+        pastikan_referensi_aktif(
+            &mut tx,
+            &valid.kode_prodi,
+            valid.program_studi_id,
+            &valid.kode_mapel_1,
+            valid.kode_mapel_2.as_deref(),
+        )
+        .await?;
+    pastikan_wenang_fakultas(&user, target_fakultas_id)?;
     let kode_2_opt = if kode_2_resolved.is_empty() {
         None
     } else {
@@ -603,9 +658,10 @@ pub async fn toggle_status_pemetaan(
     Json(req): Json<ToggleStatusRequest>,
 ) -> Result<Json<PemetaanDto>, AppError> {
     let mut tx = state.pool.begin().await?;
-    let Some(sebelum_dto) = fetch_pemetaan_by_id_tx(&mut tx, id).await? else {
+    let Some((sebelum_dto, prodi_fakultas_id)) = fetch_pemetaan_with_fakultas_tx(&mut tx, id).await? else {
         return Err(AppError::not_found("Data pemetaan tidak ditemukan."));
     };
+    pastikan_wenang_fakultas(&user, prodi_fakultas_id)?;
 
     sqlx::query(
         "UPDATE pemetaan_mapel
@@ -650,9 +706,10 @@ pub async fn delete_pemetaan(
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, AppError> {
     let mut tx = state.pool.begin().await?;
-    let Some(sebelum_dto) = fetch_pemetaan_by_id_tx(&mut tx, id).await? else {
+    let Some((sebelum_dto, prodi_fakultas_id)) = fetch_pemetaan_with_fakultas_tx(&mut tx, id).await? else {
         return Err(AppError::not_found("Data pemetaan tidak ditemukan."));
     };
+    pastikan_wenang_fakultas(&user, prodi_fakultas_id)?;
 
     sqlx::query("DELETE FROM pemetaan_mapel WHERE id = $1")
         .bind(id)
@@ -751,8 +808,9 @@ pub async fn upsert_pemetaan_batch(
     let mut tx = state.pool.begin().await?;
 
     // 1. Validasi & resolusi Program Studi berdasarkan kode_prodi (atau fallback program_studi_id)
-    let (resolved_prodi_id, resolved_kode_prodi) =
+    let (resolved_prodi_id, resolved_kode_prodi, target_fakultas_id) =
         resolve_prodi_aktif_tx(&mut tx, &req_kode_prodi, req.program_studi_id).await?;
+    pastikan_wenang_fakultas(&user, target_fakultas_id)?;
 
     // 2. Ambil seluruh kode mata pelajaran unik dalam 1 kueri
     let mut kode_unik_lower: Vec<String> = Vec::new();

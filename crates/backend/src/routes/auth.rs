@@ -35,10 +35,13 @@ pub async fn login_nip(
     }
 
     let row = sqlx::query(
-        "SELECT id, nip, email, nama, peran, kata_sandi_hash, pin_hash, aktif,
-                gagal_login_berturut, dikunci_sampai, is_contoh
-         FROM pengguna
-         WHERE nip = $1",
+        "SELECT p.id, p.nip, p.email, p.nama, p.peran, p.fakultas_id,
+                f.nama_fakultas, f.kode_fakultas,
+                p.kata_sandi_hash, p.pin_hash, p.aktif,
+                p.gagal_login_berturut, p.dikunci_sampai, p.is_contoh
+         FROM pengguna p
+         LEFT JOIN fakultas f ON f.fakultas_id = p.fakultas_id
+         WHERE p.nip = $1",
     )
     .bind(&nip)
     .fetch_optional(&state.pool)
@@ -140,6 +143,21 @@ pub async fn login_nip(
         email: row.try_get("email")?,
         nama: row.try_get("nama")?,
         peran,
+        fakultas_id: if peran == Peran::Administrator {
+            None
+        } else {
+            row.try_get("fakultas_id")?
+        },
+        nama_fakultas: if peran == Peran::Administrator {
+            None
+        } else {
+            row.try_get("nama_fakultas")?
+        },
+        kode_fakultas: if peran == Peran::Administrator {
+            None
+        } else {
+            row.try_get("kode_fakultas")?
+        },
         aktif,
         is_contoh: row.try_get("is_contoh")?,
     };
@@ -445,9 +463,12 @@ pub async fn google_oauth_callback(
     };
 
     let row = sqlx::query(
-        "SELECT id, nip, email, nama, peran, google_sub, aktif, is_contoh
-         FROM pengguna
-         WHERE LOWER(email) = LOWER($1)",
+        "SELECT p.id, p.nip, p.email, p.nama, p.peran, p.fakultas_id,
+                f.nama_fakultas, f.kode_fakultas,
+                p.google_sub, p.aktif, p.is_contoh
+         FROM pengguna p
+         LEFT JOIN fakultas f ON f.fakultas_id = p.fakultas_id
+         WHERE LOWER(p.email) = LOWER($1)",
     )
     .bind(&email)
     .fetch_optional(&state.pool)
@@ -522,6 +543,21 @@ pub async fn google_oauth_callback(
             email: row.try_get("email")?,
             nama: row.try_get("nama")?,
             peran,
+            fakultas_id: if peran == Peran::Administrator {
+                None
+            } else {
+                row.try_get("fakultas_id")?
+            },
+            nama_fakultas: if peran == Peran::Administrator {
+                None
+            } else {
+                row.try_get("nama_fakultas")?
+            },
+            kode_fakultas: if peran == Peran::Administrator {
+                None
+            } else {
+                row.try_get("kode_fakultas")?
+            },
             aktif,
             is_contoh: row.try_get("is_contoh")?,
         };

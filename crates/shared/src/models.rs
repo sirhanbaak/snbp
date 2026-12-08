@@ -112,6 +112,12 @@ pub struct PenggunaRingkas {
     pub email: Option<String>,
     pub nama: String,
     pub peran: Peran,
+    #[serde(default)]
+    pub fakultas_id: Option<i32>,
+    #[serde(default)]
+    pub nama_fakultas: Option<String>,
+    #[serde(default)]
+    pub kode_fakultas: Option<String>,
     pub aktif: bool,
     pub is_contoh: bool,
 }
@@ -453,6 +459,8 @@ pub struct PenggunaInput {
     pub email: Option<String>,
     pub nama: String,
     pub peran: Peran,
+    #[serde(default)]
+    pub fakultas_id: Option<i32>,
     pub kata_sandi: Option<String>,
     pub pin: Option<String>,
     pub aktif: bool,
@@ -465,6 +473,12 @@ pub struct PenggunaDto {
     pub email: Option<String>,
     pub nama: String,
     pub peran: Peran,
+    #[serde(default)]
+    pub fakultas_id: Option<i32>,
+    #[serde(default)]
+    pub nama_fakultas: Option<String>,
+    #[serde(default)]
+    pub kode_fakultas: Option<String>,
     pub punya_kata_sandi: bool,
     pub punya_pin: bool,
     pub terhubung_google: bool,
