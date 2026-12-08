@@ -268,7 +268,7 @@ pub struct LogPerubahanDto {
     pub tabel_target: String,
     pub record_id: String,
     pub aksi: String,
-    pub pengguna_id: Uuid,
+    pub pengguna_id: Option<Uuid>,
     pub nip_pelaku: String,
     pub nama_pelaku: String,
     pub data_sebelum: Option<serde_json::Value>,

@@ -116,7 +116,7 @@ CREATE TABLE IF NOT EXISTS log_perubahan (
     aksi VARCHAR(20) NOT NULL CHECK (
         aksi IN ('TAMBAH', 'UBAH', 'HAPUS', 'UBAH_STATUS', 'IMPOR')
     ),
-    pengguna_id UUID NOT NULL REFERENCES pengguna(id) ON DELETE RESTRICT,
+    pengguna_id UUID REFERENCES pengguna(id) ON DELETE SET NULL,
     nip_pelaku VARCHAR(30) NOT NULL,
     nama_pelaku VARCHAR(150) NOT NULL,
     data_sebelum JSONB,
@@ -124,6 +124,23 @@ CREATE TABLE IF NOT EXISTS log_perubahan (
     daftar_perubahan JSONB NOT NULL DEFAULT '[]'::jsonb,
     waktu_perubahan TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema()
+          AND table_name = 'log_perubahan'
+          AND column_name = 'pengguna_id'
+          AND is_nullable = 'NO'
+    ) THEN
+        ALTER TABLE log_perubahan ALTER COLUMN pengguna_id DROP NOT NULL;
+        ALTER TABLE log_perubahan DROP CONSTRAINT IF EXISTS log_perubahan_pengguna_id_fkey;
+        ALTER TABLE log_perubahan
+            ADD CONSTRAINT log_perubahan_pengguna_id_fkey
+            FOREIGN KEY (pengguna_id) REFERENCES pengguna(id) ON DELETE SET NULL;
+    END IF;
+END $$;
 
 CREATE INDEX IF NOT EXISTS log_perubahan_waktu_idx ON log_perubahan (waktu_perubahan DESC);
 CREATE INDEX IF NOT EXISTS log_perubahan_target_idx ON log_perubahan (tabel_target, record_id);

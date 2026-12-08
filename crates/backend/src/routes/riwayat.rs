@@ -87,7 +87,7 @@ pub async fn list_riwayat(
             tabel_target: row.try_get("tabel_target")?,
             record_id: row.try_get("record_id")?,
             aksi: row.try_get("aksi")?,
-            pengguna_id: row.try_get("pengguna_id")?,
+            pengguna_id: row.try_get::<Option<uuid::Uuid>, _>("pengguna_id")?,
             nip_pelaku: row.try_get("nip_pelaku")?,
             nama_pelaku: row.try_get("nama_pelaku")?,
             data_sebelum: row.try_get("data_sebelum")?,

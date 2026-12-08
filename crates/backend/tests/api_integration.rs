@@ -23,21 +23,28 @@ where
     let pool = buat_pool(&config.database_url, &schema)
         .await
         .expect("Gagal koneksi ke Supabase PostgreSQL untuk test");
-    jalankan_migrasi(&pool, &schema)
-        .await
-        .expect("Gagal menjalankan migrasi di skema uji");
-    seed_data_contoh(&pool)
-        .await
-        .expect("Gagal menjalankan seed data contoh di skema uji");
 
-    let state = AppState {
-        pool: pool.clone(),
-        config,
-        http: reqwest::Client::new(),
-    };
-    let app = build_app(state);
+    let join = tokio::spawn({
+        let pool = pool.clone();
+        let schema = schema.clone();
+        let config = config.clone();
+        async move {
+            jalankan_migrasi(&pool, &schema)
+                .await
+                .expect("Gagal menjalankan migrasi di skema uji");
+            seed_data_contoh(&pool)
+                .await
+                .expect("Gagal menjalankan seed data contoh di skema uji");
 
-    let join = tokio::spawn(test_fn(app, pool.clone()));
+            let state = AppState {
+                pool: pool.clone(),
+                config,
+                http: reqwest::Client::new(),
+            };
+            let app = build_app(state);
+            test_fn(app, pool).await;
+        }
+    });
     let result = join.await;
 
     let drop_sql = format!("DROP SCHEMA IF EXISTS \"{schema}\" CASCADE");
@@ -545,6 +552,202 @@ async fn test_api_tolak_mapel_duplikat_dan_mapel_non_referensi() {
             nonref_resp.status() == StatusCode::UNPROCESSABLE_ENTITY
                 || nonref_resp.status() == StatusCode::BAD_REQUEST
         );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn test_impor_mapel_rollback_jika_satu_baris_duplikat() {
+    run_isolated(|app, pool| async move {
+        let login_req = Request::builder()
+            .method("POST")
+            .uri("/api/auth/login-nip")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "nip": "198001012005011001",
+                    "metode": "kata_sandi",
+                    "kredensial": "AdminContoh#2026"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let cookie = extract_cookies(app.clone().oneshot(login_req).await.unwrap().headers());
+
+        // Baris 1 valid ("GEO"), baris 2 duplikat kode yang sudah ada di seed ("MAT-L") -> harus rollback seluruh batch
+        let csv_isi = "kode_mapel;nama_mapel;kelompok;aktif\nGEO;Geografi;IPS;true\nMAT-L;Matematika Duplikat;MIPA;true\n";
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/admin/mapel/import")
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({ "isi_csv": csv_isi }).to_string()))
+            .unwrap();
+        let resp = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+        // Pastikan baris 1 ("GEO") ikut ter-rollback
+        let geo_count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM mata_pelajaran WHERE kode_mapel = 'GEO'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(geo_count, 0);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn test_impor_prodi_dan_mapel_sukses_tercatat_di_log() {
+    run_isolated(|app, pool| async move {
+        let login_req = Request::builder()
+            .method("POST")
+            .uri("/api/auth/login-nip")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "nip": "198001012005011001",
+                    "metode": "pin",
+                    "kredensial": "123456"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let cookie = extract_cookies(app.clone().oneshot(login_req).await.unwrap().headers());
+
+        let csv_mapel = "\u{feff}kode_mapel;nama_mapel;kelompok;aktif\nGEO;Geografi;IPS;ya\nSOS;Sosiologi;IPS;ya\n";
+        let req_m = Request::builder()
+            .method("POST")
+            .uri("/api/admin/mapel/import")
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({ "isi_csv": csv_mapel }).to_string()))
+            .unwrap();
+        let resp_m = app.clone().oneshot(req_m).await.unwrap();
+        assert_eq!(resp_m.status(), StatusCode::OK);
+        let body_m = body_json(resp_m).await;
+        assert_eq!(body_m["jumlah_diimpor"], 2);
+
+        let csv_prodi = "kode_prodi,nama_prodi,jenjang,fakultas,aktif\nAK-S1,Akuntansi,S1,Fakultas Ekonomi dan Bisnis,true\n";
+        let req_p = Request::builder()
+            .method("POST")
+            .uri("/api/admin/prodi/import")
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({ "isi_csv": csv_prodi }).to_string()))
+            .unwrap();
+        let resp_p = app.clone().oneshot(req_p).await.unwrap();
+        assert_eq!(resp_p.status(), StatusCode::OK);
+
+        let log_impor: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM log_perubahan WHERE aksi = 'IMPOR'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(log_impor, 2);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn test_admin_kelola_pengguna_dan_hapus_data_contoh() {
+    run_isolated(|app, pool| async move {
+        let login_req = Request::builder()
+            .method("POST")
+            .uri("/api/auth/login-nip")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "nip": "198001012005011001",
+                    "metode": "kata_sandi",
+                    "kredensial": "AdminContoh#2026"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let cookie = extract_cookies(app.clone().oneshot(login_req).await.unwrap().headers());
+
+        // 1. Admin tambah pengguna resmi baru (is_contoh = FALSE)
+        let create_u = Request::builder()
+            .method("POST")
+            .uri("/api/admin/pengguna")
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "nip": "199501012020121005",
+                    "email": "resmi.pengelola@gmail.com",
+                    "nama": "Budi Santoso",
+                    "peran": "pengelola",
+                    "kata_sandi": "Rahasia#2026",
+                    "pin": "789012",
+                    "aktif": true
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let create_resp = app.clone().oneshot(create_u).await.unwrap();
+        assert_eq!(create_resp.status(), StatusCode::CREATED);
+
+        // Pastikan hash tidak pernah bocor ke log_perubahan
+        let log_teks: String = sqlx::query_scalar(
+            "SELECT COALESCE(data_sesudah::text, '') FROM log_perubahan WHERE tabel_target = 'pengguna' ORDER BY waktu_perubahan DESC LIMIT 1",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(!log_teks.contains("kata_sandi_hash"));
+        assert!(!log_teks.contains("pin_hash"));
+        assert!(!log_teks.contains("Rahasia#2026"));
+
+        // 2. Login dengan pengguna baru memakai PIN
+        let new_login = Request::builder()
+            .method("POST")
+            .uri("/api/auth/login-nip")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "nip": "199501012020121005",
+                    "metode": "pin",
+                    "kredensial": "789012"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(new_login).await.unwrap().status(),
+            StatusCode::OK
+        );
+
+        // 3. Hapus seluruh data contoh -> data contoh hilang, pengguna resmi tetap ada
+        let clear_req = Request::builder()
+            .method("DELETE")
+            .uri("/api/admin/data-contoh")
+            .header(header::COOKIE, &cookie)
+            .body(Body::empty())
+            .unwrap();
+        let clear_resp = app.clone().oneshot(clear_req).await.unwrap();
+        assert_eq!(clear_resp.status(), StatusCode::OK);
+
+        let sisa_contoh: i64 = sqlx::query_scalar(
+            "SELECT (SELECT COUNT(*) FROM pemetaan_mapel WHERE is_contoh)
+                  + (SELECT COUNT(*) FROM program_studi WHERE is_contoh)
+                  + (SELECT COUNT(*) FROM mata_pelajaran WHERE is_contoh)
+                  + (SELECT COUNT(*) FROM pengguna WHERE is_contoh)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(sisa_contoh, 0);
+
+        let sisa_resmi: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM pengguna WHERE nip = '199501012020121005'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(sisa_resmi, 1);
     })
     .await;
 }

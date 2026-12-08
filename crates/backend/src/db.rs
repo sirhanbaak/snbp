@@ -15,8 +15,10 @@ pub async fn buat_pool(database_url: &str, schema: &str) -> Result<PgPool, anyho
     validasi_nama_skema(schema)?;
     let schema_owned = schema.to_string();
     let pool = PgPoolOptions::new()
-        .max_connections(5)
-        .acquire_timeout(Duration::from_secs(15))
+        .max_connections(3)
+        .test_before_acquire(true)
+        .idle_timeout(Duration::from_secs(120))
+        .acquire_timeout(Duration::from_secs(20))
         .after_connect(move |conn, _meta| {
             let s = schema_owned.clone();
             Box::pin(async move {
