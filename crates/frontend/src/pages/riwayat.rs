@@ -1,0 +1,234 @@
+use crate::api;
+use crate::state::{AppContext, JenisToast};
+use leptos::prelude::*;
+use leptos::task::spawn_local;
+use leptos_router::hooks::use_query_map;
+use shared::{LogPerubahanDto, Peran};
+
+fn format_waktu(dt: chrono::DateTime<chrono::Utc>) -> String {
+    let wib = dt + chrono::Duration::hours(7);
+    wib.format("%d-%m-%Y %H:%M:%S WIB").to_string()
+}
+
+fn format_nilai_json(val: &serde_json::Value) -> String {
+    match val {
+        serde_json::Value::Null => "—".to_string(),
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Bool(b) => if *b { "Ya" } else { "Tidak" }.to_string(),
+        other => other.to_string(),
+    }
+}
+
+#[component]
+pub fn RiwayatPage() -> impl IntoView {
+    let ctx = expect_context::<AppContext>();
+    let query = use_query_map();
+    let is_admin = move || ctx.user.get().is_some_and(|u| u.peran == Peran::Administrator);
+
+    let daftar = RwSignal::new(Vec::<LogPerubahanDto>::new());
+    let sedang_memuat = RwSignal::new(true);
+
+    let filter_tabel = RwSignal::new("semua".to_string());
+    let filter_aksi = RwSignal::new("semua".to_string());
+    let kata_kunci = RwSignal::new(query.get_untracked().get("q").unwrap_or_default());
+
+    let muat_riwayat = Callback::new(move |_: ()| {
+        let tabel = filter_tabel.get_untracked();
+        let aksi = filter_aksi.get_untracked();
+        let q = kata_kunci.get_untracked();
+        sedang_memuat.set(true);
+        spawn_local(async move {
+            match api::list_riwayat(&tabel, &aksi, &q).await {
+                Ok(items) => daftar.set(items),
+                Err(e) => ctx.push_toast(JenisToast::Galat, e.ringkasan()),
+            }
+            sedang_memuat.set(false);
+        });
+    });
+
+    Effect::new(move |_| {
+        if ctx.user.get().is_some() {
+            muat_riwayat.run(());
+        }
+    });
+
+    view! {
+        <div>
+            <div class="page-header">
+                <div>
+                    <h1 class="page-title">"Log Historis Perubahan"</h1>
+                    <p class="page-subtitle">
+                        "Jejak audit lengkap yang mencatat siapa melakukan perubahan, data apa saja yang berubah, dan waktu perubahan."
+                    </p>
+                </div>
+            </div>
+
+            <div class="panel" style="margin-bottom: 16px;">
+                <div class="filter-bar" style="grid-template-columns: 2fr 1fr 1fr;">
+                    <div class="form-field">
+                        <label class="field-label" for="cari-riwayat">"Cari Pelaku / ID / Isi Data"</label>
+                        <input
+                            id="cari-riwayat"
+                            type="search"
+                            class="input"
+                            placeholder="Nama pelaku, NIP, atau ID record..."
+                            prop:value=move || kata_kunci.get()
+                            on:input=move |ev| {
+                                kata_kunci.set(event_target_value(&ev));
+                                muat_riwayat.run(());
+                            }
+                        />
+                    </div>
+                    <Show when=is_admin>
+                        <div class="form-field">
+                            <label class="field-label" for="filter-tabel">"Tabel Target"</label>
+                            <select
+                                id="filter-tabel"
+                                class="select"
+                                prop:value=move || filter_tabel.get()
+                                on:change=move |ev| {
+                                    filter_tabel.set(event_target_value(&ev));
+                                    muat_riwayat.run(());
+                                }
+                            >
+                                <option value="semua">"Semua Tabel"</option>
+                                <option value="pemetaan_mapel">"Pemetaan Mapel"</option>
+                                <option value="program_studi">"Program Studi"</option>
+                                <option value="mata_pelajaran">"Mata Pelajaran"</option>
+                                <option value="pengguna">"Pengguna"</option>
+                            </select>
+                        </div>
+                    </Show>
+                    <div class="form-field">
+                        <label class="field-label" for="filter-aksi">"Aksi"</label>
+                        <select
+                            id="filter-aksi"
+                            class="select"
+                            prop:value=move || filter_aksi.get()
+                            on:change=move |ev| {
+                                filter_aksi.set(event_target_value(&ev));
+                                muat_riwayat.run(());
+                            }
+                        >
+                            <option value="semua">"Semua Aksi"</option>
+                            <option value="TAMBAH">"TAMBAH"</option>
+                            <option value="UBAH">"UBAH"</option>
+                            <option value="UBAH_STATUS">"UBAH_STATUS"</option>
+                            <option value="HAPUS">"HAPUS"</option>
+                            <option value="IMPOR">"IMPOR"</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <Show
+                when=move || !sedang_memuat.get()
+                fallback=|| view! {
+                    <div class="panel">
+                        <div class="skeleton"></div>
+                        <div class="skeleton"></div>
+                    </div>
+                }
+            >
+                <Show
+                    when=move || !daftar.get().is_empty()
+                    fallback=|| view! {
+                        <div class="panel empty-state">
+                            <h2 class="section-title">"Belum ada catatan perubahan"</h2>
+                            <p>"Setiap penambahan, pembaruan, perubahan status, impor, atau penghapusan akan muncul di sini."</p>
+                        </div>
+                    }
+                >
+                    <div class="table-wrap">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>"Waktu Perubahan"</th>
+                                    <th>"Pelaku"</th>
+                                    <th>"Tabel & Aksi"</th>
+                                    <th>"Rincian Data yang Berubah"</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <For
+                                    each=move || daftar.get()
+                                    key=|l| l.id
+                                    children=move |log| {
+                                        view! {
+                                            <tr>
+                                                <td class="mono" style="white-space:nowrap;">{format_waktu(log.waktu_perubahan)}</td>
+                                                <td>
+                                                    <strong>{log.nama_pelaku.clone()}</strong>
+                                                    <div><span class="code-tag">{log.nip_pelaku.clone()}</span></div>
+                                                </td>
+                                                <td>
+                                                    <div><span class="code-tag">{log.tabel_target.clone()}</span></div>
+                                                    <div style="margin-top:4px;"><span class="role-pill">{log.aksi.clone()}</span></div>
+                                                    <div class="mono field-hint" style="margin-top:4px; font-size:0.75rem;">{log.record_id.clone()}</div>
+                                                </td>
+                                                <td>
+                                                    {if log.daftar_perubahan.is_empty() {
+                                                        view! {
+                                                            <div class="field-hint mono" style="font-size:0.75rem; max-width:440px; word-break:break-word;">
+                                                                {log.data_sesudah.as_ref().or(log.data_sebelum.as_ref()).map(|v| v.to_string()).unwrap_or_else(|| "—".to_string())}
+                                                            </div>
+                                                        }.into_any()
+                                                    } else {
+                                                        view! {
+                                                            <div class="diff-list">
+                                                                {log.daftar_perubahan.iter().map(|d| view! {
+                                                                    <div class="diff-item">
+                                                                        <strong>{format!("{}:", d.label)}</strong>
+                                                                        <span class="diff-old mono">{format_nilai_json(&d.lama)}</span>
+                                                                        <span>"→"</span>
+                                                                        <span class="diff-new mono">{format_nilai_json(&d.baru)}</span>
+                                                                    </div>
+                                                                }).collect_view()}
+                                                            </div>
+                                                        }.into_any()
+                                                    }}
+                                                </td>
+                                            </tr>
+                                        }
+                                    }
+                                />
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="mobile-card-list">
+                        <For
+                            each=move || daftar.get()
+                            key=|l| l.id
+                            children=move |log| {
+                                view! {
+                                    <article class="mobile-card">
+                                        <div style="display:flex; justify-content:space-between; gap:8px;">
+                                            <span class="role-pill">{log.aksi.clone()}</span>
+                                            <span class="mono field-hint" style="font-size:0.75rem;">{format_waktu(log.waktu_perubahan)}</span>
+                                        </div>
+                                        <div>
+                                            <strong>{log.nama_pelaku.clone()}</strong>
+                                            " "
+                                            <span class="code-tag">{log.nip_pelaku.clone()}</span>
+                                        </div>
+                                        <div class="diff-list">
+                                            {log.daftar_perubahan.iter().map(|d| view! {
+                                                <div class="diff-item">
+                                                    <strong>{format!("{}:", d.label)}</strong>
+                                                    <span class="diff-old mono">{format_nilai_json(&d.lama)}</span>
+                                                    <span>"→"</span>
+                                                    <span class="diff-new mono">{format_nilai_json(&d.baru)}</span>
+                                                </div>
+                                            }).collect_view()}
+                                        </div>
+                                    </article>
+                                }
+                            }
+                        />
+                    </div>
+                </Show>
+            </Show>
+        </div>
+    }
+}

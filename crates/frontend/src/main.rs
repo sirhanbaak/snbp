@@ -7,7 +7,10 @@ use components::AppShell;
 use leptos::prelude::*;
 use leptos_router::components::{Route, Router, Routes};
 use leptos_router::path;
-use pages::{LoginPage, PemetaanFormPage, PemetaanListPage};
+use pages::{
+    AdminMapelPage, AdminPenggunaPage, AdminProdiPage, LoginPage, PemetaanFormPage,
+    PemetaanListPage, RiwayatPage,
+};
 use state::AppContext;
 
 #[component]
@@ -33,6 +36,10 @@ fn App() -> impl IntoView {
                     <Route path=path!("/") view=PemetaanListPage />
                     <Route path=path!("/pemetaan/baru") view=PemetaanFormPage />
                     <Route path=path!("/pemetaan/:id/ubah") view=PemetaanFormPage />
+                    <Route path=path!("/riwayat") view=RiwayatPage />
+                    <Route path=path!("/admin/prodi") view=AdminProdiPage />
+                    <Route path=path!("/admin/mapel") view=AdminMapelPage />
+                    <Route path=path!("/admin/pengguna") view=AdminPenggunaPage />
                 </Routes>
             </AppShell>
         </Router>

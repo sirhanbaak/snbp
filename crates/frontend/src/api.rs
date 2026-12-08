@@ -12,6 +12,7 @@ use web_sys::RequestCredentials;
 
 #[derive(Debug, Clone)]
 pub struct ClientError {
+    #[allow(dead_code)]
     pub status: u16,
     pub pesan: String,
     pub rincian: Vec<String>,

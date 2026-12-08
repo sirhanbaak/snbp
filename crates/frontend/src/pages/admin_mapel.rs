@@ -1,0 +1,370 @@
+use crate::api;
+use crate::components::{BadgeContoh, BannerDataContoh, ModalKonfirmasi};
+use crate::state::{AppContext, JenisToast};
+use leptos::prelude::*;
+use leptos::task::spawn_local;
+use shared::{parse_csv_mata_pelajaran, MataPelajaranDto, MataPelajaranInput, Peran};
+use wasm_bindgen::JsCast;
+use wasm_bindgen_futures::JsFuture;
+
+#[component]
+pub fn AdminMapelPage() -> impl IntoView {
+    let ctx = expect_context::<AppContext>();
+    let is_admin = move || ctx.user.get().is_some_and(|u| u.peran == Peran::Administrator);
+
+    let daftar = RwSignal::new(Vec::<MataPelajaranDto>::new());
+    let edit_kode = RwSignal::new(Option::<String>::None);
+    let kode = RwSignal::new(String::new());
+    let nama = RwSignal::new(String::new());
+    let kelompok = RwSignal::new(String::new());
+    let aktif = RwSignal::new(true);
+    let sedang_simpan = RwSignal::new(false);
+
+    let isi_csv = RwSignal::new(String::new());
+    let sedang_impor = RwSignal::new(false);
+    let galat_impor = RwSignal::new(Vec::<String>::new());
+
+    let target_hapus = RwSignal::new(Option::<MataPelajaranDto>::None);
+
+    let muat_data = Callback::new(move |_: ()| {
+        spawn_local(async move {
+            match api::list_mapel(false).await {
+                Ok(items) => daftar.set(items),
+                Err(e) => ctx.push_toast(JenisToast::Galat, e.ringkasan()),
+            }
+        });
+    });
+
+    Effect::new(move |_| {
+        if is_admin() {
+            muat_data.run(());
+        }
+    });
+
+    let reset_form = Callback::new(move |_: ()| {
+        edit_kode.set(None);
+        kode.set(String::new());
+        nama.set(String::new());
+        kelompok.set(String::new());
+        aktif.set(true);
+    });
+
+    let on_submit = move |ev: web_sys::SubmitEvent| {
+        ev.prevent_default();
+        if sedang_simpan.get_untracked() {
+            return;
+        }
+        sedang_simpan.set(true);
+        let edit_opt = edit_kode.get_untracked();
+        let input = MataPelajaranInput {
+            kode_mapel: kode.get_untracked(),
+            nama_mapel: nama.get_untracked(),
+            kelompok: {
+                let k = kelompok.get_untracked();
+                if k.trim().is_empty() { None } else { Some(k) }
+            },
+            aktif: aktif.get_untracked(),
+        };
+        spawn_local(async move {
+            let res = match edit_opt {
+                Some(ref k) => api::update_mapel(k, &input).await,
+                None => api::create_mapel(&input).await,
+            };
+            match res {
+                Ok(_) => {
+                    ctx.push_toast(
+                        JenisToast::Sukses,
+                        if edit_opt.is_some() {
+                            "Mata pelajaran referensi berhasil diperbarui."
+                        } else {
+                            "Mata pelajaran referensi berhasil ditambahkan."
+                        },
+                    );
+                    reset_form.run(());
+                    muat_data.run(());
+                }
+                Err(e) => ctx.push_toast(JenisToast::Galat, e.ringkasan()),
+            }
+            sedang_simpan.set(false);
+        });
+    };
+
+    let pratinjau_csv = Memo::new(move |_| {
+        let raw = isi_csv.get();
+        if raw.trim().is_empty() {
+            None
+        } else {
+            Some(parse_csv_mata_pelajaran(&raw))
+        }
+    });
+
+    let on_file_change = move |ev: web_sys::Event| {
+        let Some(target) = ev.target() else { return };
+        let Ok(input_el) = target.dyn_into::<web_sys::HtmlInputElement>() else { return };
+        let Some(files) = input_el.files() else { return };
+        let Some(file) = files.get(0) else { return };
+        spawn_local(async move {
+            if let Ok(val) = JsFuture::from(file.text()).await {
+                if let Some(txt) = val.as_string() {
+                    isi_csv.set(txt);
+                    galat_impor.set(Vec::new());
+                }
+            }
+        });
+    };
+
+    let on_impor = move |_| {
+        let raw = isi_csv.get_untracked();
+        if raw.trim().is_empty() || sedang_impor.get_untracked() {
+            return;
+        }
+        sedang_impor.set(true);
+        galat_impor.set(Vec::new());
+        spawn_local(async move {
+            match api::import_mapel(raw).await {
+                Ok(res) => {
+                    ctx.push_toast(JenisToast::Sukses, res.pesan);
+                    isi_csv.set(String::new());
+                    muat_data.run(());
+                }
+                Err(e) => {
+                    let mut list = vec![e.pesan];
+                    list.extend(e.rincian);
+                    galat_impor.set(list);
+                }
+            }
+            sedang_impor.set(false);
+        });
+    };
+
+    let ada_contoh = Signal::derive(move || daftar.get().iter().any(|m| m.is_contoh));
+    let modal_hapus = Signal::derive(move || target_hapus.get().is_some());
+    let pesan_hapus = Signal::derive(move || match target_hapus.get() {
+        Some(m) => format!("Yakin ingin menghapus mata pelajaran {} ({})?", m.nama_mapel, m.kode_mapel),
+        None => String::new(),
+    });
+    let on_konfirmasi_hapus = Callback::new(move |_: ()| {
+        if let Some(m) = target_hapus.get_untracked() {
+            target_hapus.set(None);
+            spawn_local(async move {
+                match api::delete_mapel(&m.kode_mapel).await {
+                    Ok(()) => {
+                        ctx.push_toast(JenisToast::Sukses, "Mata pelajaran berhasil dihapus.");
+                        muat_data.run(());
+                    }
+                    Err(e) => ctx.push_toast(JenisToast::Galat, e.ringkasan()),
+                }
+            });
+        }
+    });
+
+    view! {
+        <Show
+            when=is_admin
+            fallback=|| view! {
+                <div class="panel banner-danger">
+                    <h1 class="page-title">"Akses Ditolak"</h1>
+                    <p>"Pengelolaan referensi mata pelajaran hanya dapat diakses oleh Administrator."</p>
+                </div>
+            }
+        >
+            <div>
+                <div class="page-header">
+                    <div>
+                        <h1 class="page-title">"Kelola Referensi Mata Pelajaran"</h1>
+                        <p class="page-subtitle">"Sumber tunggal daftar mata pelajaran rapor SMA/SMK beserta kodenya (tanpa duplikasi)."</p>
+                    </div>
+                </div>
+
+                <BannerDataContoh tampil=ada_contoh />
+
+                <section class="panel" style="margin-bottom: 16px;">
+                    <h2 class="section-title">
+                        {move || if edit_kode.get().is_some() { "Ubah Mata Pelajaran" } else { "Tambah Mata Pelajaran" }}
+                    </h2>
+                    <form on:submit=on_submit>
+                        <div class="form-grid">
+                            <div class="form-field">
+                                <label class="field-label" for="mapel-kode">"Kode Mata Pelajaran"</label>
+                                <input id="mapel-kode" class="input mono" required disabled=move || edit_kode.get().is_some() prop:value=move || kode.get() on:input=move |ev| kode.set(event_target_value(&ev)) />
+                            </div>
+                            <div class="form-field">
+                                <label class="field-label" for="mapel-nama">"Nama Mata Pelajaran"</label>
+                                <input id="mapel-nama" class="input" required prop:value=move || nama.get() on:input=move |ev| nama.set(event_target_value(&ev)) />
+                            </div>
+                            <div class="form-field">
+                                <label class="field-label" for="mapel-kelompok">"Kelompok (Opsional)"</label>
+                                <input id="mapel-kelompok" class="input" placeholder="MIPA / IPS / Bahasa / Kejuruan SMK" prop:value=move || kelompok.get() on:input=move |ev| kelompok.set(event_target_value(&ev)) />
+                            </div>
+                            <div class="form-field">
+                                <label class="field-label" for="mapel-aktif">"Status"</label>
+                                <select id="mapel-aktif" class="select" prop:value=move || if aktif.get() { "true" } else { "false" } on:change=move |ev| aktif.set(event_target_value(&ev) == "true")>
+                                    <option value="true">"Aktif"</option>
+                                    <option value="false">"Nonaktif"</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div style="display:flex; gap:10px; margin-top:16px;">
+                            <button type="submit" class="btn btn-primary" disabled=move || sedang_simpan.get()>
+                                {move || if edit_kode.get().is_some() { "Simpan Perubahan" } else { "Tambah Mata Pelajaran" }}
+                            </button>
+                            <Show when=move || edit_kode.get().is_some()>
+                                <button type="button" class="btn btn-secondary" on:click=move |_| reset_form.run(())>"Batal Ubah"</button>
+                            </Show>
+                        </div>
+                    </form>
+                </section>
+
+                <section class="panel" style="margin-bottom: 16px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+                        <h2 class="section-title" style="margin:0;">"Impor Mata Pelajaran (CSV)"</h2>
+                        <a href="/api/admin/mapel/template.csv" download="templat_mata_pelajaran.csv" class="btn btn-secondary btn-sm">
+                            "Unduh Templat CSV"
+                        </a>
+                    </div>
+                    <p class="field-hint" style="margin:0 0 12px;">
+                        "Unggah berkas .csv (pemisah koma atau titik koma) atau tempel teks CSV untuk pratinjau validasi sebelum impor atomik."
+                    </p>
+                    <div class="form-field" style="margin-bottom: 10px;">
+                        <label class="field-label" for="csv-mapel-file">"Pilih Berkas CSV"</label>
+                        <input id="csv-mapel-file" type="file" accept=".csv,text/csv" on:change=on_file_change />
+                    </div>
+                    <div class="form-field" style="margin-bottom: 12px;">
+                        <label class="field-label" for="csv-mapel-input">"Isi CSV (Pratinjau)"</label>
+                        <textarea id="csv-mapel-input" class="textarea mono" placeholder="kode_mapel,nama_mapel,kelompok,aktif" prop:value=move || isi_csv.get() on:input=move |ev| isi_csv.set(event_target_value(&ev))></textarea>
+                    </div>
+
+                    {move || pratinjau_csv.get().map(|hasil| {
+                        let valid_n = hasil.valid.len();
+                        let err_list = hasil.galat;
+                        if err_list.is_empty() {
+                            view! {
+                                <div class="banner banner-success" style="margin-bottom:12px;">
+                                    <span>{format!("Pratinjau valid: {valid_n} baris mata pelajaran siap diimpor.")}</span>
+                                </div>
+                            }.into_any()
+                        } else {
+                            view! {
+                                <div class="banner banner-danger" style="margin-bottom:12px;">
+                                    <div>
+                                        <strong>"Pratinjau CSV menemukan kesalahan:"</strong>
+                                        <ul style="margin:6px 0 0 18px; padding:0;">
+                                            {err_list.into_iter().map(|g| view! { <li>{format!("Baris {}: {}", g.nomor_baris, g.pesan)}</li> }).collect_view()}
+                                        </ul>
+                                    </div>
+                                </div>
+                            }.into_any()
+                        }
+                    })}
+
+                    <Show when=move || !galat_impor.get().is_empty()>
+                        <div class="banner banner-danger" role="alert">
+                            <div>
+                                <For each=move || galat_impor.get() key=|s| s.clone() children=move |s| view! { <div>{s}</div> } />
+                            </div>
+                        </div>
+                    </Show>
+
+                    <button
+                        type="button"
+                        class="btn btn-primary"
+                        disabled=move || sedang_impor.get() || pratinjau_csv.get().is_none_or(|h| !h.galat.is_empty() || h.valid.is_empty())
+                        on:click=on_impor
+                    >
+                        {move || if sedang_impor.get() { "Mengimpor..." } else { "Konfirmasi Impor Mata Pelajaran" }}
+                    </button>
+                </section>
+
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>"Kode Mapel"</th>
+                                <th>"Nama Mata Pelajaran"</th>
+                                <th>"Kelompok"</th>
+                                <th>"Status"</th>
+                                <th>"Aksi"</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <For
+                                each=move || daftar.get()
+                                key=|m| (m.kode_mapel.clone(), m.diubah_pada)
+                                children=move |m| {
+                                    let m_edit = m.clone();
+                                    let m_del = m.clone();
+                                    view! {
+                                        <tr>
+                                            <td><span class="code-tag">{m.kode_mapel.clone()}</span></td>
+                                            <td>
+                                                <strong>{m.nama_mapel.clone()}</strong>
+                                                " "
+                                                <BadgeContoh show=m.is_contoh />
+                                            </td>
+                                            <td>{m.kelompok.clone().unwrap_or_else(|| "—".to_string())}</td>
+                                            <td>
+                                                <span class=if m.aktif { "badge badge-aktif" } else { "badge badge-nonaktif" }>
+                                                    {if m.aktif { "Aktif" } else { "Nonaktif" }}
+                                                </span>
+                                            </td>
+                                            <td>
+                                                <div class="table-actions">
+                                                    <button type="button" class="btn btn-secondary btn-sm" on:click=move |_| {
+                                                        edit_kode.set(Some(m_edit.kode_mapel.clone()));
+                                                        kode.set(m_edit.kode_mapel.clone());
+                                                        nama.set(m_edit.nama_mapel.clone());
+                                                        kelompok.set(m_edit.kelompok.clone().unwrap_or_default());
+                                                        aktif.set(m_edit.aktif);
+                                                    }>"Ubah"</button>
+                                                    <button type="button" class="btn btn-ghost-danger btn-sm" on:click=move |_| target_hapus.set(Some(m_del.clone()))>"Hapus"</button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    }
+                                }
+                            />
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="mobile-card-list">
+                    <For
+                        each=move || daftar.get()
+                        key=|m| (m.kode_mapel.clone(), m.diubah_pada)
+                        children=move |m| {
+                            let m_del = m.clone();
+                            view! {
+                                <article class="mobile-card">
+                                    <div style="display:flex; justify-content:space-between; gap:8px;">
+                                        <div>
+                                            <span class="code-tag">{m.kode_mapel.clone()}</span>
+                                            " "
+                                            <BadgeContoh show=m.is_contoh />
+                                            <div style="margin-top:4px;"><strong>{m.nama_mapel.clone()}</strong></div>
+                                            <div class="field-hint">{m.kelompok.clone().unwrap_or_else(|| "Umum".to_string())}</div>
+                                        </div>
+                                        <span class=if m.aktif { "badge badge-aktif" } else { "badge badge-nonaktif" }>
+                                            {if m.aktif { "Aktif" } else { "Nonaktif" }}
+                                        </span>
+                                    </div>
+                                    <div class="table-actions">
+                                        <button type="button" class="btn btn-ghost-danger btn-sm" on:click=move |_| target_hapus.set(Some(m_del.clone()))>"Hapus"</button>
+                                    </div>
+                                </article>
+                            }
+                        }
+                    />
+                </div>
+
+                <ModalKonfirmasi
+                    terbuka=modal_hapus
+                    judul="Hapus Mata Pelajaran".to_string()
+                    pesan=pesan_hapus
+                    label_konfirmasi="Ya, Hapus".to_string()
+                    on_batal=Callback::new(move |_| target_hapus.set(None))
+                    on_konfirmasi=on_konfirmasi_hapus
+                />
+            </div>
+        </Show>
+    }
+}
