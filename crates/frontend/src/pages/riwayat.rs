@@ -62,7 +62,7 @@ pub fn RiwayatPage() -> impl IntoView {
                             Some(u) if u.peran != Peran::Administrator => {
                                 if let Some(nama_fak) = u.nama_fakultas {
                                     format!(
-                                        "Menampilkan jejak audit perubahan pemetaan yang dilakukan oleh pengguna pada Fakultas {}.",
+                                        "Menampilkan jejak audit perubahan pemetaan oleh pengguna pada Fakultas {} serta perubahan Administrator pada prodi fakultas tersebut.",
                                         nama_fak
                                     )
                                 } else {

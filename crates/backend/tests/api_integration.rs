@@ -2250,6 +2250,38 @@ async fn test_log_riwayat_terbatas_satu_fakultas_kecuali_admin() {
             .unwrap();
         assert_eq!(admin_batch.status(), StatusCode::OK);
 
+        let admin_ft_batch = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/pemetaan/batch")
+                    .header(header::COOKIE, &admin_cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "kode_prodi": "711071",
+                            "daftar": [{
+                                "kode_prodi": "711071",
+                                "jenis_sekolah": "SMA",
+                                "kurikulum_sma": "kurtilas",
+                                "jurusan_sma": "IPS",
+                                "kode_mapel_1": "MAT-L",
+                                "kode_mapel_2": "FIS",
+                                "bobot_mapel_1": "50,00",
+                                "bobot_mapel_2": "30,00",
+                                "bobot_prestasi": "20,00",
+                                "status": "aktif"
+                            }]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(admin_ft_batch.status(), StatusCode::OK);
+
         let ft1_batch = app
             .clone()
             .oneshot(
@@ -2344,8 +2376,9 @@ async fn test_log_riwayat_terbatas_satu_fakultas_kecuali_admin() {
             .unwrap();
         assert_eq!(fk1_batch.status(), StatusCode::OK);
 
-        // 1. Pengelola Teknik 1 melihat log dari Teknik 1 dan Teknik 2 (satu fakultas),
-        //    tetapi TIDAK melihat log Kedokteran 1 maupun Administrator.
+        // 1. Pengelola Teknik 1 melihat log dari Teknik 1, Teknik 2, serta log Administrator
+        //    yang menyentuh prodi Fakultas Teknik (711071), tetapi TIDAK melihat log
+        //    Kedokteran 1 maupun log Administrator untuk Kedokteran (711203).
         let riwayat_ft1 = body_json(
             app.clone()
                 .oneshot(
@@ -2365,28 +2398,32 @@ async fn test_log_riwayat_terbatas_satu_fakultas_kecuali_admin() {
         assert!(arr_ft1.iter().any(|l| l["nip_pelaku"] == "199401022020031002"));
         assert!(arr_ft1
             .iter()
-            .all(|l| l["nip_pelaku"] == "199401012020031001" || l["nip_pelaku"] == "199401022020031002"));
+            .any(|l| l["nip_pelaku"] == "198001012005011001" && l["data_sesudah"]["kode_prodi"] == "711071"));
+        assert!(arr_ft1.iter().all(|l| l["data_sesudah"]["kode_prodi"] == "711071"));
         assert!(!arr_ft1.iter().any(|l| l["nip_pelaku"] == "199401032020031003"));
-        assert!(!arr_ft1.iter().any(|l| l["nip_pelaku"] == "198001012005011001"));
+        assert!(!arr_ft1.iter().any(|l| l["data_sesudah"]["kode_prodi"] == "711203"));
 
-        // Pencarian NIP fakultas lain oleh Pengelola Teknik 1 harus tetap kosong
-        let riwayat_ft1_cari_fk = body_json(
-            app.clone()
-                .oneshot(
-                    Request::builder()
-                        .method("GET")
-                        .uri("/api/riwayat?q=199401032020031003")
-                        .header(header::COOKIE, &ft1_cookie)
-                        .body(Body::empty())
-                        .unwrap(),
-                )
-                .await
-                .unwrap(),
-        )
-        .await;
-        assert_eq!(riwayat_ft1_cari_fk.as_array().unwrap().len(), 0);
+        // Pencarian NIP fakultas lain atau kode_prodi fakultas lain oleh Pengelola Teknik 1 harus tetap kosong
+        for q in ["199401032020031003", "711203"] {
+            let riwayat_ft1_cari_fk = body_json(
+                app.clone()
+                    .oneshot(
+                        Request::builder()
+                            .method("GET")
+                            .uri(format!("/api/riwayat?q={q}"))
+                            .header(header::COOKIE, &ft1_cookie)
+                            .body(Body::empty())
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap(),
+            )
+            .await;
+            assert_eq!(riwayat_ft1_cari_fk.as_array().unwrap().len(), 0);
+        }
 
-        // 2. Pengelola Kedokteran 1 hanya melihat log Kedokteran 1
+        // 2. Pengelola Kedokteran 1 melihat log Kedokteran 1 serta log Administrator pada prodi Kedokteran (711203),
+        //    tanpa melihat log Teknik 1, Teknik 2, maupun log Administrator untuk Teknik (711071).
         let riwayat_fk1 = body_json(
             app.clone()
                 .oneshot(
@@ -2402,8 +2439,13 @@ async fn test_log_riwayat_terbatas_satu_fakultas_kecuali_admin() {
         )
         .await;
         let arr_fk1 = riwayat_fk1.as_array().unwrap();
-        assert!(!arr_fk1.is_empty());
-        assert!(arr_fk1.iter().all(|l| l["nip_pelaku"] == "199401032020031003"));
+        assert!(arr_fk1.iter().any(|l| l["nip_pelaku"] == "199401032020031003"));
+        assert!(arr_fk1
+            .iter()
+            .any(|l| l["nip_pelaku"] == "198001012005011001" && l["data_sesudah"]["kode_prodi"] == "711203"));
+        assert!(arr_fk1.iter().all(|l| l["data_sesudah"]["kode_prodi"] == "711203"));
+        assert!(!arr_fk1.iter().any(|l| l["nip_pelaku"] == "199401012020031001"));
+        assert!(!arr_fk1.iter().any(|l| l["nip_pelaku"] == "199401022020031002"));
 
         // 3. Administrator melihat semua log dari seluruh fakultas & pengguna
         let riwayat_admin = body_json(

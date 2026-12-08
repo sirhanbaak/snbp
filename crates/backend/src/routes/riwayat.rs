@@ -64,6 +64,8 @@ pub async fn list_riwayat(
                 l.data_sebelum, l.data_sesudah, l.daftar_perubahan, l.waktu_perubahan
          FROM log_perubahan l
          LEFT JOIN pengguna p ON p.id = l.pengguna_id
+         LEFT JOIN program_studi ps
+           ON ps.kode_prodi = COALESCE(l.data_sesudah->>'kode_prodi', l.data_sebelum->>'kode_prodi')
          WHERE ($1::text IS NULL OR l.tabel_target = $1)
            AND ($2::text IS NULL OR l.aksi = $2)
            AND ($3::text IS NULL OR (
@@ -73,7 +75,11 @@ pub async fn list_riwayat(
              OR COALESCE(l.data_sebelum::text, '') ILIKE $3
              OR COALESCE(l.data_sesudah::text, '') ILIKE $3
            ))
-           AND ($4::integer IS NULL OR p.fakultas_id = $4)
+           AND (
+                $4::integer IS NULL
+             OR p.fakultas_id = $4
+             OR (p.peran = 'administrator' AND ps.fakultas_id = $4)
+           )
          ORDER BY l.waktu_perubahan DESC
          LIMIT 200",
     )
