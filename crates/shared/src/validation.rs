@@ -1,0 +1,340 @@
+use crate::models::{PemetaanInput, PemetaanTervalidasi};
+use rust_decimal::Decimal;
+use std::str::FromStr;
+
+pub fn parse_bobot_desimal(raw: &str) -> Result<Decimal, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Bobot wajib diisi (0,00 sampai 100,00).".to_string());
+    }
+
+    // Tolak tanda '+' atau eksponen/karakter tak lazim, hanya izinkan angka dengan koma atau titik
+    let normalized = trimmed.replace(',', ".");
+    if normalized.starts_with('+') {
+        return Err("Format bobot tidak valid. Gunakan angka 0,00 sampai 100,00.".to_string());
+    }
+    if normalized.matches('.').count() > 1 {
+        return Err(format!(
+            "Format bobot \"{trimmed}\" tidak valid. Gunakan satu pemisah desimal."
+        ));
+    }
+
+    let val = Decimal::from_str(&normalized).map_err(|_| {
+        format!("Bobot \"{trimmed}\" bukan angka desimal yang valid (contoh: 45,50).")
+    })?;
+
+    if val.is_sign_negative() || val > Decimal::new(10_000, 2) {
+        return Err(format!(
+            "Bobot \"{trimmed}\" berada di luar rentang 0,00 sampai 100,00%."
+        ));
+    }
+
+    // Periksa jumlah digit desimal secara tekstual dan numerik agar 33.330 atau 33.333 tidak pernah lolos/dibulatkan diam-diam
+    if let Some((_, frac)) = normalized.split_once('.') {
+        if frac.is_empty() {
+            return Err(format!(
+                "Format bobot \"{trimmed}\" tidak lengkap di belakang pemisah desimal."
+            ));
+        }
+        if frac.len() > 2 {
+            return Err(format!(
+                "Bobot \"{trimmed}\" memiliki lebih dari 2 angka di belakang koma; pembulatan diam-diam tidak diizinkan."
+            ));
+        }
+    }
+
+    let mut scaled = val;
+    scaled.rescale(2);
+    Ok(scaled)
+}
+
+pub fn format_bobot_id(val: Decimal) -> String {
+    let mut scaled = val;
+    scaled.rescale(2);
+    scaled.to_string().replace('.', ",")
+}
+
+pub fn hitung_total_bobot(b1: Decimal, b2: Decimal, bp: Decimal) -> Decimal {
+    let mut total = b1 + b2 + bp;
+    total.rescale(2);
+    total
+}
+
+pub fn validasi_pemetaan(input: &PemetaanInput) -> Result<PemetaanTervalidasi, Vec<String>> {
+    let mut errors = Vec::new();
+
+    let kode_1 = input.kode_mapel_1.trim().to_string();
+    if kode_1.is_empty() {
+        errors.push("Mata Pelajaran 1 wajib dipilih dari tabel referensi.".to_string());
+    }
+
+    let kode_2 = input
+        .kode_mapel_2
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    if let Some(ref k2) = kode_2 {
+        if !kode_1.is_empty() && k2.eq_ignore_ascii_case(&kode_1) {
+            errors.push(
+                "Mata Pelajaran 2 tidak boleh sama dengan Mata Pelajaran 1 pada satu program studi."
+                    .to_string(),
+            );
+        }
+    }
+
+    let b1 = match parse_bobot_desimal(&input.bobot_mapel_1) {
+        Ok(v) => Some(v),
+        Err(e) => {
+            errors.push(format!("Bobot Mapel 1: {e}"));
+            None
+        }
+    };
+
+    let b2 = match parse_bobot_desimal(&input.bobot_mapel_2) {
+        Ok(v) => Some(v),
+        Err(e) => {
+            errors.push(format!("Bobot Mapel 2: {e}"));
+            None
+        }
+    };
+
+    let bp = match parse_bobot_desimal(&input.bobot_prestasi) {
+        Ok(v) => Some(v),
+        Err(e) => {
+            errors.push(format!("Bobot Prestasi: {e}"));
+            None
+        }
+    };
+
+    if kode_2.is_none() {
+        if let Some(v2) = b2 {
+            if !v2.is_zero() {
+                errors.push(
+                    "Jika hanya satu mata pelajaran dipilih, Bobot Mapel 2 harus bernilai 0,00%."
+                        .to_string(),
+                );
+            }
+        }
+    }
+
+    if let (Some(v1), Some(v2), Some(vp)) = (b1, b2, bp) {
+        let total = hitung_total_bobot(v1, v2, vp);
+        let seratus = Decimal::new(10_000, 2);
+        if total != seratus {
+            let selisih = seratus - total;
+            if selisih.is_sign_positive() {
+                errors.push(format!(
+                    "Jumlah ketiga bobot saat ini {}% (kurang {}% untuk mencapai tepat 100,00%).",
+                    format_bobot_id(total),
+                    format_bobot_id(selisih)
+                ));
+            } else {
+                errors.push(format!(
+                    "Jumlah ketiga bobot saat ini {}% (kelebihan {}% dari 100,00%).",
+                    format_bobot_id(total),
+                    format_bobot_id(-selisih)
+                ));
+            }
+        }
+
+        if errors.is_empty() {
+            return Ok(PemetaanTervalidasi {
+                program_studi_id: input.program_studi_id,
+                kode_mapel_1: kode_1,
+                kode_mapel_2: kode_2,
+                bobot_mapel_1: v1,
+                bobot_mapel_2: v2,
+                bobot_prestasi: vp,
+                status: input.status,
+                catatan: input
+                    .catatan
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string),
+            });
+        }
+    }
+
+    Err(errors)
+}
+
+pub fn validasi_email(email: &str) -> Result<String, String> {
+    let trimmed = email.trim().to_ascii_lowercase();
+    if trimmed.is_empty() || trimmed.len() > 255 {
+        return Err("Alamat email tidak boleh kosong atau melebihi 255 karakter.".to_string());
+    }
+    let Some((local, domain)) = trimmed.split_once('@') else {
+        return Err("Format email tidak valid (harus mengandung '@').".to_string());
+    };
+    if local.is_empty()
+        || domain.is_empty()
+        || domain.contains('@')
+        || !domain.contains('.')
+        || domain.starts_with('.')
+        || domain.ends_with('.')
+        || trimmed.chars().any(char::is_whitespace)
+    {
+        return Err("Format email tidak valid (contoh: nama@gmail.com).".to_string());
+    }
+    let tld = domain.rsplit('.').next().unwrap_or("");
+    if tld.len() < 2 || !tld.chars().all(|c| c.is_ascii_alphabetic()) {
+        return Err("Domain email tidak valid.".to_string());
+    }
+    Ok(trimmed)
+}
+
+pub fn validasi_nip(nip: &str) -> Result<String, String> {
+    let trimmed = nip.trim();
+    if trimmed.len() < 6 || trimmed.len() > 30 {
+        return Err("NIP harus terdiri atas 6 sampai 30 karakter.".to_string());
+    }
+    if !trimmed.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.') {
+        return Err("NIP hanya boleh berisi huruf, angka, titik, atau tanda hubung.".to_string());
+    }
+    Ok(trimmed.to_string())
+}
+
+pub fn validasi_pin(pin: &str) -> Result<String, String> {
+    let trimmed = pin.trim();
+    if trimmed.len() != 6 || !trimmed.chars().all(|c| c.is_ascii_digit()) {
+        return Err("PIN harus berupa tepat 6 digit angka.".to_string());
+    }
+    Ok(trimmed.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::StatusPemetaan;
+    use rust_decimal::Decimal;
+    use std::str::FromStr;
+    use uuid::Uuid;
+
+    #[test]
+    fn test_tolak_lebih_dari_dua_desimal_dan_terima_koma_indonesia() {
+        assert!(parse_bobot_desimal("33,333").is_err());
+        assert!(parse_bobot_desimal("33.333").is_err());
+        assert!(parse_bobot_desimal("33.330").is_err());
+        assert!(parse_bobot_desimal("-0.01").is_err());
+        assert!(parse_bobot_desimal("100.01").is_err());
+        assert!(parse_bobot_desimal("").is_err());
+
+        let v1 = parse_bobot_desimal("50,5").expect("50,5 harus valid");
+        assert_eq!(v1, Decimal::from_str("50.50").unwrap());
+        assert_eq!(format_bobot_id(v1), "50,50");
+
+        let v2 = parse_bobot_desimal("100,00").expect("100,00 harus valid");
+        assert_eq!(v2, Decimal::from_str("100.00").unwrap());
+        assert_eq!(format_bobot_id(v2), "100,00");
+    }
+
+    #[test]
+    fn test_satu_mapel_wajib_bobot_mapel_2_nol() {
+        let prodi_id = Uuid::nil();
+        let invalid = PemetaanInput {
+            program_studi_id: prodi_id,
+            kode_mapel_1: "MAT-L".to_string(),
+            kode_mapel_2: None,
+            bobot_mapel_1: "60.00".to_string(),
+            bobot_mapel_2: "10.00".to_string(),
+            bobot_prestasi: "30.00".to_string(),
+            status: StatusPemetaan::Aktif,
+            catatan: None,
+        };
+        let err = validasi_pemetaan(&invalid).unwrap_err();
+        assert!(err.iter().any(|m| m.contains("0,00%")));
+
+        let valid = PemetaanInput {
+            program_studi_id: prodi_id,
+            kode_mapel_1: "MAT-L".to_string(),
+            kode_mapel_2: Some("   ".to_string()),
+            bobot_mapel_1: "70,00".to_string(),
+            bobot_mapel_2: "0,00".to_string(),
+            bobot_prestasi: "30,00".to_string(),
+            status: StatusPemetaan::Aktif,
+            catatan: None,
+        };
+        let parsed =
+            validasi_pemetaan(&valid).expect("1 mapel dengan bobot mapel 2 = 0,00 harus valid");
+        assert_eq!(parsed.kode_mapel_2, None);
+        assert_eq!(parsed.bobot_mapel_2, Decimal::from_str("0.00").unwrap());
+    }
+
+    #[test]
+    fn test_tolak_mapel_sama_dan_jumlah_tidak_tepat_100() {
+        let prodi_id = Uuid::nil();
+        let duplikat = PemetaanInput {
+            program_studi_id: prodi_id,
+            kode_mapel_1: "FIS".to_string(),
+            kode_mapel_2: Some("fis".to_string()),
+            bobot_mapel_1: "40.00".to_string(),
+            bobot_mapel_2: "40.00".to_string(),
+            bobot_prestasi: "20.00".to_string(),
+            status: StatusPemetaan::Aktif,
+            catatan: None,
+        };
+        let err_dup = validasi_pemetaan(&duplikat).unwrap_err();
+        assert!(err_dup.iter().any(|m| m.contains("tidak boleh sama")));
+
+        let kurang = PemetaanInput {
+            program_studi_id: prodi_id,
+            kode_mapel_1: "MAT-L".to_string(),
+            kode_mapel_2: Some("FIS".to_string()),
+            bobot_mapel_1: "40.00".to_string(),
+            bobot_mapel_2: "40.00".to_string(),
+            bobot_prestasi: "19.99".to_string(),
+            status: StatusPemetaan::Aktif,
+            catatan: None,
+        };
+        let err_kurang = validasi_pemetaan(&kurang).unwrap_err();
+        assert!(err_kurang.iter().any(|m| m.contains("kurang 0,01%")));
+
+        let lebih = PemetaanInput {
+            bobot_prestasi: "20.01".to_string(),
+            ..kurang
+        };
+        let err_lebih = validasi_pemetaan(&lebih).unwrap_err();
+        assert!(err_lebih.iter().any(|m| m.contains("kelebihan 0,01%")));
+
+        let valid_dua = PemetaanInput {
+            program_studi_id: prodi_id,
+            kode_mapel_1: "MAT-L".to_string(),
+            kode_mapel_2: Some("FIS".to_string()),
+            bobot_mapel_1: "45,50".to_string(),
+            bobot_mapel_2: "34,50".to_string(),
+            bobot_prestasi: "20,00".to_string(),
+            status: StatusPemetaan::Aktif,
+            catatan: Some(" Peminatan MIPA ".to_string()),
+        };
+        let parsed = validasi_pemetaan(&valid_dua).expect("2 mapel total 100,00 harus valid");
+        assert_eq!(parsed.bobot_mapel_1, Decimal::from_str("45.50").unwrap());
+        assert_eq!(parsed.catatan.as_deref(), Some("Peminatan MIPA"));
+    }
+
+    #[test]
+    fn test_validasi_email_dan_nip_pin() {
+        assert_eq!(
+            validasi_email("Budi@Gmail.com").unwrap(),
+            "budi@gmail.com"
+        );
+        assert_eq!(
+            validasi_email("budi@untan.ac.id").unwrap(),
+            "budi@untan.ac.id"
+        );
+        assert!(validasi_email("bukan-email").is_err());
+        assert!(validasi_email("user@localhost").is_err());
+
+        assert_eq!(
+            validasi_nip(" 198001012005011001 ").unwrap(),
+            "198001012005011001"
+        );
+        assert!(validasi_nip("123").is_err());
+
+        assert_eq!(validasi_pin("123456").unwrap(), "123456");
+        assert!(validasi_pin("12345").is_err());
+        assert!(validasi_pin("12ab56").is_err());
+    }
+}
