@@ -6,9 +6,10 @@ use leptos_router::components::A;
 use leptos_router::hooks::{use_navigate, use_params_map};
 use rust_decimal::Decimal;
 use shared::{
-    format_bobot_id, format_jalur_sekolah, hitung_total_bobot, parse_bobot_desimal,
-    validasi_pemetaan, JenisSekolah, JurusanSma, KurikulumSma, MataPelajaranDto, PemetaanInput,
-    ProgramStudiDto, StatusPemetaan, DAFTAR_JURUSAN_SMK,
+    format_bobot_id, format_jalur_sekolah, hitung_total_bobot, normalisasi_jurusan_smk,
+    parse_bobot_desimal, validasi_pemetaan, JenisSekolah, JurusanSma, KurikulumSma,
+    MataPelajaranDto, PemetaanBatchRequest, PemetaanDto, PemetaanInput, ProgramStudiDto,
+    StatusPemetaan, DAFTAR_JURUSAN_SMK,
 };
 use uuid::Uuid;
 
@@ -18,6 +19,120 @@ fn dec_to_pct_width(val: Option<Decimal>) -> String {
         .max(Decimal::ZERO)
         .min(Decimal::new(10_000, 2));
     format!("{clamped}%")
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct JalurKey {
+    jenis_sekolah: JenisSekolah,
+    kurikulum_sma: Option<KurikulumSma>,
+    jurusan_sma: Option<JurusanSma>,
+    jurusan_smk: Option<String>,
+}
+
+impl JalurKey {
+    fn label(&self) -> String {
+        format_jalur_sekolah(
+            self.jenis_sekolah,
+            self.kurikulum_sma,
+            self.jurusan_sma,
+            self.jurusan_smk.as_deref(),
+        )
+    }
+
+    fn id_str(&self) -> String {
+        format!(
+            "{}|{}|{}|{}",
+            self.jenis_sekolah.as_str(),
+            self.kurikulum_sma.map(|k| k.as_str()).unwrap_or(""),
+            self.jurusan_sma.map(|j| j.as_str()).unwrap_or(""),
+            self.jurusan_smk.as_deref().unwrap_or("")
+        )
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DrafJalur {
+    jalur: JalurKey,
+    existing_id: Option<Uuid>,
+    kode_mapel_1: String,
+    kode_mapel_2: String,
+    bobot_1_str: String,
+    bobot_2_str: String,
+    bobot_p_str: String,
+    status: StatusPemetaan,
+    catatan: String,
+}
+
+impl DrafJalur {
+    fn from_dto(dto: &PemetaanDto) -> Self {
+        let k2 = dto.kode_mapel_2.clone().unwrap_or_default();
+        let b2 = if k2.trim().is_empty() {
+            "0,00".to_string()
+        } else {
+            format_bobot_id(dto.bobot_mapel_2)
+        };
+        Self {
+            jalur: JalurKey {
+                jenis_sekolah: dto.jenis_sekolah,
+                kurikulum_sma: dto.kurikulum_sma,
+                jurusan_sma: dto.jurusan_sma,
+                jurusan_smk: dto.jurusan_smk.clone(),
+            },
+            existing_id: Some(dto.id),
+            kode_mapel_1: dto.kode_mapel_1.clone(),
+            kode_mapel_2: k2,
+            bobot_1_str: format_bobot_id(dto.bobot_mapel_1),
+            bobot_2_str: b2,
+            bobot_p_str: format_bobot_id(dto.bobot_prestasi),
+            status: dto.status,
+            catatan: dto.catatan.clone().unwrap_or_default(),
+        }
+    }
+
+    fn to_pemetaan_input(&self, prodi_id: Uuid) -> PemetaanInput {
+        let k2 = if self.kode_mapel_2.trim().is_empty() {
+            None
+        } else {
+            Some(self.kode_mapel_2.clone())
+        };
+        let b2 = if k2.is_none() {
+            "0,00".to_string()
+        } else {
+            self.bobot_2_str.clone()
+        };
+        PemetaanInput {
+            program_studi_id: prodi_id,
+            jenis_sekolah: self.jalur.jenis_sekolah,
+            kurikulum_sma: self.jalur.kurikulum_sma,
+            jurusan_sma: self.jalur.jurusan_sma,
+            jurusan_smk: self.jalur.jurusan_smk.clone(),
+            kode_mapel_1: self.kode_mapel_1.clone(),
+            kode_mapel_2: k2,
+            bobot_mapel_1: self.bobot_1_str.clone(),
+            bobot_mapel_2: b2,
+            bobot_prestasi: self.bobot_p_str.clone(),
+            status: self.status,
+            catatan: if self.catatan.trim().is_empty() {
+                None
+            } else {
+                Some(self.catatan.clone())
+            },
+        }
+    }
+
+    fn validasi(&self) -> Vec<String> {
+        match validasi_pemetaan(&self.to_pemetaan_input(Uuid::nil())) {
+            Ok(_) => Vec::new(),
+            Err(errs) => errs,
+        }
+    }
+}
+
+fn jalur_status_badge(drafts: &[DrafJalur], key: &JalurKey) -> Option<bool> {
+    drafts
+        .iter()
+        .find(|d| &d.jalur == key)
+        .map(|d| d.validasi().is_empty())
 }
 
 #[component]
@@ -43,6 +158,7 @@ pub fn PemetaanFormPage() -> impl IntoView {
     let jurusan_sma = RwSignal::new(Option::<JurusanSma>::None);
     let jurusan_smk = RwSignal::new(String::new());
     let cari_jurusan_smk = RwSignal::new(String::new());
+
     let kode_mapel_1 = RwSignal::new(String::new());
     let kode_mapel_2 = RwSignal::new(String::new());
     let bobot_1_str = RwSignal::new("50,00".to_string());
@@ -51,9 +167,156 @@ pub fn PemetaanFormPage() -> impl IntoView {
     let status = RwSignal::new(StatusPemetaan::Aktif);
     let catatan = RwSignal::new(String::new());
 
+    let draf_jalur = RwSignal::new(Vec::<DrafJalur>::new());
     let modal_ringkasan_terbuka = RwSignal::new(false);
     let sedang_simpan = RwSignal::new(false);
     let galat_server = RwSignal::new(Vec::<String>::new());
+
+    let active_jalur_key = Memo::new(move |_| {
+        let smk_raw = jurusan_smk.get();
+        match (jenis_sekolah.get(), kurikulum_sma.get(), jurusan_sma.get()) {
+            (Some(JenisSekolah::Sma), Some(KurikulumSma::Kurtilas), Some(j)) => Some(JalurKey {
+                jenis_sekolah: JenisSekolah::Sma,
+                kurikulum_sma: Some(KurikulumSma::Kurtilas),
+                jurusan_sma: Some(j),
+                jurusan_smk: None,
+            }),
+            (Some(JenisSekolah::Sma), Some(KurikulumSma::Km), None) => Some(JalurKey {
+                jenis_sekolah: JenisSekolah::Sma,
+                kurikulum_sma: Some(KurikulumSma::Km),
+                jurusan_sma: None,
+                jurusan_smk: None,
+            }),
+            (Some(JenisSekolah::Smk), None, None) => {
+                normalisasi_jurusan_smk(&smk_raw).map(|kanonik| JalurKey {
+                    jenis_sekolah: JenisSekolah::Smk,
+                    kurikulum_sma: None,
+                    jurusan_sma: None,
+                    jurusan_smk: Some(kanonik.to_string()),
+                })
+            }
+            _ => None,
+        }
+    });
+
+    let reset_editor_kosong = move || {
+        kode_mapel_1.set(String::new());
+        kode_mapel_2.set(String::new());
+        bobot_1_str.set("50,00".to_string());
+        bobot_2_str.set("0,00".to_string());
+        bobot_p_str.set("50,00".to_string());
+        status.set(StatusPemetaan::Aktif);
+        catatan.set(String::new());
+    };
+
+    let muat_editor_untuk_jalur = move |key_opt: Option<JalurKey>| {
+        let Some(key) = key_opt else {
+            reset_editor_kosong();
+            return;
+        };
+        let found = draf_jalur
+            .get_untracked()
+            .into_iter()
+            .find(|d| d.jalur == key);
+        if let Some(draf) = found {
+            kode_mapel_1.set(draf.kode_mapel_1);
+            kode_mapel_2.set(draf.kode_mapel_2);
+            bobot_1_str.set(draf.bobot_1_str);
+            bobot_2_str.set(draf.bobot_2_str);
+            bobot_p_str.set(draf.bobot_p_str);
+            status.set(draf.status);
+            catatan.set(draf.catatan);
+        } else {
+            reset_editor_kosong();
+        }
+    };
+
+    let fokus_ke_jalur = move |key: JalurKey| {
+        jenis_sekolah.set(Some(key.jenis_sekolah));
+        kurikulum_sma.set(key.kurikulum_sma);
+        jurusan_sma.set(key.jurusan_sma);
+        cari_jurusan_smk.set(String::new());
+        jurusan_smk.set(key.jurusan_smk.clone().unwrap_or_default());
+        muat_editor_untuk_jalur(Some(key));
+    };
+
+    let sinkron_ke_draf = move || {
+        let Some(key) = active_jalur_key.get_untracked() else {
+            return;
+        };
+        let k1 = kode_mapel_1.get_untracked();
+        let k2 = kode_mapel_2.get_untracked();
+        let b1 = bobot_1_str.get_untracked();
+        let b2 = if k2.trim().is_empty() {
+            "0,00".to_string()
+        } else {
+            bobot_2_str.get_untracked()
+        };
+        let bp = bobot_p_str.get_untracked();
+        let st = status.get_untracked();
+        let cat = catatan.get_untracked();
+
+        draf_jalur.update(|list| {
+            if let Some(slot) = list.iter_mut().find(|d| d.jalur == key) {
+                slot.kode_mapel_1 = k1;
+                slot.kode_mapel_2 = k2;
+                slot.bobot_1_str = b1;
+                slot.bobot_2_str = b2;
+                slot.bobot_p_str = bp;
+                slot.status = st;
+                slot.catatan = cat;
+            } else {
+                list.push(DrafJalur {
+                    jalur: key,
+                    existing_id: None,
+                    kode_mapel_1: k1,
+                    kode_mapel_2: k2,
+                    bobot_1_str: b1,
+                    bobot_2_str: b2,
+                    bobot_p_str: bp,
+                    status: st,
+                    catatan: cat,
+                });
+            }
+        });
+    };
+
+    let muat_pemetaan_prodi = move |pid_str: String, focus_id: Option<Uuid>| {
+        if Uuid::parse_str(pid_str.trim()).is_err() {
+            draf_jalur.set(Vec::new());
+            reset_editor_kosong();
+            return;
+        }
+        spawn_local(async move {
+            match api::list_pemetaan("", &pid_str, "", "semua", "semua").await {
+                Ok(items) => {
+                    if prodi_id_str.get_untracked() != pid_str {
+                        return;
+                    }
+                    let drafts: Vec<DrafJalur> = items.iter().map(DrafJalur::from_dto).collect();
+                    let target_key = if let Some(fid) = focus_id {
+                        drafts
+                            .iter()
+                            .find(|d| d.existing_id == Some(fid))
+                            .map(|d| d.jalur.clone())
+                    } else if active_jalur_key.get_untracked().is_some() {
+                        active_jalur_key.get_untracked()
+                    } else {
+                        drafts.first().map(|d| d.jalur.clone())
+                    };
+                    draf_jalur.set(drafts);
+                    if let Some(k) = target_key {
+                        fokus_ke_jalur(k);
+                    } else {
+                        muat_editor_untuk_jalur(active_jalur_key.get_untracked());
+                    }
+                }
+                Err(e) => {
+                    galat_server.set(vec![e.ringkasan()]);
+                }
+            }
+        });
+    };
 
     Effect::new(move |_| {
         if ctx.user.get().is_none() {
@@ -71,18 +334,20 @@ pub fn PemetaanFormPage() -> impl IntoView {
             if let Some(id) = id_opt {
                 match api::get_pemetaan(id).await {
                     Ok(existing) => {
-                        prodi_id_str.set(existing.program_studi_id.to_string());
-                        jenis_sekolah.set(Some(existing.jenis_sekolah));
-                        kurikulum_sma.set(existing.kurikulum_sma);
-                        jurusan_sma.set(existing.jurusan_sma);
-                        jurusan_smk.set(existing.jurusan_smk.unwrap_or_default());
-                        kode_mapel_1.set(existing.kode_mapel_1);
-                        kode_mapel_2.set(existing.kode_mapel_2.unwrap_or_default());
-                        bobot_1_str.set(format_bobot_id(existing.bobot_mapel_1));
-                        bobot_2_str.set(format_bobot_id(existing.bobot_mapel_2));
-                        bobot_p_str.set(format_bobot_id(existing.bobot_prestasi));
-                        status.set(existing.status);
-                        catatan.set(existing.catatan.unwrap_or_default());
+                        let pid_s = existing.program_studi_id.to_string();
+                        prodi_id_str.set(pid_s.clone());
+                        if let Ok(items) = api::list_pemetaan("", &pid_s, "", "semua", "semua").await
+                        {
+                            let drafts: Vec<DrafJalur> =
+                                items.iter().map(DrafJalur::from_dto).collect();
+                            draf_jalur.set(drafts);
+                        }
+                        fokus_ke_jalur(JalurKey {
+                            jenis_sekolah: existing.jenis_sekolah,
+                            kurikulum_sma: existing.kurikulum_sma,
+                            jurusan_sma: existing.jurusan_sma,
+                            jurusan_smk: existing.jurusan_smk,
+                        });
                     }
                     Err(e) => {
                         galat_server.set(vec![e.ringkasan()]);
@@ -113,95 +378,6 @@ pub fn PemetaanFormPage() -> impl IntoView {
         }
     });
 
-    let build_input = move || -> Option<PemetaanInput> {
-        let pid = Uuid::parse_str(prodi_id_str.get_untracked().trim()).ok()?;
-        let js = jenis_sekolah.get_untracked()?;
-        let kur = kurikulum_sma.get_untracked();
-        let jur = jurusan_sma.get_untracked();
-        let smk_raw = jurusan_smk.get_untracked();
-        let smk = if smk_raw.trim().is_empty() {
-            None
-        } else {
-            Some(smk_raw)
-        };
-        let k2_raw = kode_mapel_2.get_untracked();
-        let k2 = if k2_raw.trim().is_empty() {
-            None
-        } else {
-            Some(k2_raw)
-        };
-        let b2 = if k2.is_none() {
-            "0,00".to_string()
-        } else {
-            bobot_2_str.get_untracked()
-        };
-        Some(PemetaanInput {
-            program_studi_id: pid,
-            jenis_sekolah: js,
-            kurikulum_sma: kur,
-            jurusan_sma: jur,
-            jurusan_smk: smk,
-            kode_mapel_1: kode_mapel_1.get_untracked(),
-            kode_mapel_2: k2,
-            bobot_mapel_1: bobot_1_str.get_untracked(),
-            bobot_mapel_2: b2,
-            bobot_prestasi: bobot_p_str.get_untracked(),
-            status: status.get_untracked(),
-            catatan: {
-                let c = catatan.get_untracked();
-                if c.trim().is_empty() { None } else { Some(c) }
-            },
-        })
-    };
-
-    let validasi_klien = Memo::new(move |_| {
-        let pid_ok = Uuid::parse_str(prodi_id_str.get().trim()).is_ok();
-        let mut errs = Vec::new();
-        if !pid_ok {
-            errs.push("Program studi wajib dipilih pada Langkah 1.".to_string());
-        }
-        let js_opt = jenis_sekolah.get();
-        if js_opt.is_none() {
-            errs.push("Jenis sekolah (SMA atau SMK) wajib dipilih pada Langkah 2.".to_string());
-        }
-        let k2_raw = kode_mapel_2.get();
-        let k2 = if k2_raw.trim().is_empty() { None } else { Some(k2_raw) };
-        let b2 = if k2.is_none() { "0,00".to_string() } else { bobot_2_str.get() };
-        let smk_raw = jurusan_smk.get();
-        let (js, kur, jur, smk) = match js_opt {
-            Some(js) => (
-                js,
-                kurikulum_sma.get(),
-                jurusan_sma.get(),
-                if smk_raw.trim().is_empty() { None } else { Some(smk_raw) },
-            ),
-            None => (
-                JenisSekolah::Smk,
-                None,
-                None,
-                Some(DAFTAR_JURUSAN_SMK[0].to_string()),
-            ),
-        };
-        let dummy = PemetaanInput {
-            program_studi_id: Uuid::nil(),
-            jenis_sekolah: js,
-            kurikulum_sma: kur,
-            jurusan_sma: jur,
-            jurusan_smk: smk,
-            kode_mapel_1: kode_mapel_1.get(),
-            kode_mapel_2: k2,
-            bobot_mapel_1: bobot_1_str.get(),
-            bobot_mapel_2: b2,
-            bobot_prestasi: bobot_p_str.get(),
-            status: status.get(),
-            catatan: None,
-        };
-        if let Err(mut v_errs) = validasi_pemetaan(&dummy) {
-            errs.append(&mut v_errs);
-        }
-        errs
-    });
-
     let jalur_sekolah_label = Memo::new(move |_| {
         let smk = jurusan_smk.get();
         match (jenis_sekolah.get(), kurikulum_sma.get(), jurusan_sma.get()) {
@@ -226,6 +402,83 @@ pub fn PemetaanFormPage() -> impl IntoView {
             }
             (None, _, _) => "Belum dipilih".to_string(),
         }
+    });
+
+    let validasi_klien = Memo::new(move |_| {
+        let pid_ok = Uuid::parse_str(prodi_id_str.get().trim()).is_ok();
+        let mut errs = Vec::new();
+        if !pid_ok {
+            errs.push("Program studi wajib dipilih pada Langkah 1.".to_string());
+        }
+
+        let drafts = draf_jalur.get();
+        let cur_key_opt = active_jalur_key.get();
+
+        // Validasi langsung jalur yang sedang aktif (jika belum selesai dipilih atau sedang diisi)
+        if drafts.is_empty() {
+            if let Some(js) = jenis_sekolah.get() {
+                if cur_key_opt.is_none() {
+                    match js {
+                        JenisSekolah::Sma => errs.push(
+                            "Lengkapi pilihan kurikulum dan jurusan SMA pada Langkah 2."
+                                .to_string(),
+                        ),
+                        JenisSekolah::Smk => {
+                            errs.push("Pilih salah satu jurusan SMK pada Langkah 2.".to_string())
+                        }
+                    }
+                } else {
+                    errs.push(
+                        "Isi mata pelajaran dan bobot pada Langkah 3 & 4 untuk jalur terpilih."
+                            .to_string(),
+                    );
+                }
+            } else {
+                errs.push(
+                    "Pilih jenis sekolah/jurusan pada Langkah 2 lalu isi mata pelajaran dan bobotnya."
+                        .to_string(),
+                );
+            }
+
+            // Laporkan kesalahan bobot/mapel yang sedang diketik saat belum masuk draf
+            let k2_raw = kode_mapel_2.get();
+            let k2 = if k2_raw.trim().is_empty() {
+                None
+            } else {
+                Some(k2_raw)
+            };
+            let b2 = if k2.is_none() {
+                "0,00".to_string()
+            } else {
+                bobot_2_str.get()
+            };
+            let dummy = PemetaanInput {
+                program_studi_id: Uuid::nil(),
+                jenis_sekolah: JenisSekolah::Smk,
+                kurikulum_sma: None,
+                jurusan_sma: None,
+                jurusan_smk: Some(DAFTAR_JURUSAN_SMK[0].to_string()),
+                kode_mapel_1: kode_mapel_1.get(),
+                kode_mapel_2: k2,
+                bobot_mapel_1: bobot_1_str.get(),
+                bobot_mapel_2: b2,
+                bobot_prestasi: bobot_p_str.get(),
+                status: status.get(),
+                catatan: None,
+            };
+            if let Err(mut v_errs) = validasi_pemetaan(&dummy) {
+                errs.append(&mut v_errs);
+            }
+            return errs;
+        }
+
+        for draf in &drafts {
+            let label = draf.jalur.label();
+            for e in draf.validasi() {
+                errs.push(format!("[{label}] {e}"));
+            }
+        }
+        errs
     });
 
     let prodi_terpilih_label = Memo::new(move |_| {
@@ -266,27 +519,40 @@ pub fn PemetaanFormPage() -> impl IntoView {
         if sedang_simpan.get_untracked() {
             return;
         }
-        let Some(input) = build_input() else {
+        let Ok(pid) = Uuid::parse_str(prodi_id_str.get_untracked().trim()) else {
             galat_server.set(vec!["Program studi wajib dipilih.".to_string()]);
             modal_ringkasan_terbuka.set(false);
             return;
         };
+        let drafts = draf_jalur.get_untracked();
+        if drafts.is_empty() {
+            galat_server.set(vec![
+                "Minimal satu jalur jenis sekolah dan jurusan wajib diisi.".to_string(),
+            ]);
+            modal_ringkasan_terbuka.set(false);
+            return;
+        }
+        let req = PemetaanBatchRequest {
+            program_studi_id: pid,
+            daftar: drafts.iter().map(|d| d.to_pemetaan_input(pid)).collect(),
+        };
         sedang_simpan.set(true);
-        let id_opt = edit_id.get_untracked();
         let nav = nav_simpan.clone();
 
         spawn_local(async move {
-            let res = match id_opt {
-                Some(id) => api::update_pemetaan(id, &input).await,
-                None => api::create_pemetaan(&input).await,
-            };
-            match res {
-                Ok(_) => {
+            match api::upsert_pemetaan_batch(&req).await {
+                Ok(resp) => {
                     modal_ringkasan_terbuka.set(false);
-                    let pesan = if id_opt.is_some() {
-                        "Pemetaan berhasil diperbarui."
+                    let total_sentuh = resp.jumlah_ditambah + resp.jumlah_diperbarui;
+                    let pesan = if resp.hasil.len() > 1 || total_sentuh > 1 {
+                        format!(
+                            "Pemetaan berhasil disimpan ({} ditambah, {} diperbarui, {} tidak berubah).",
+                            resp.jumlah_ditambah, resp.jumlah_diperbarui, resp.jumlah_tidak_berubah
+                        )
+                    } else if resp.jumlah_diperbarui == 1 {
+                        "Pemetaan berhasil diperbarui.".to_string()
                     } else {
-                        "Pemetaan berhasil disimpan."
+                        "Pemetaan berhasil disimpan.".to_string()
                     };
                     ctx.push_toast(JenisToast::Sukses, pesan);
                     nav("/", Default::default());
@@ -310,11 +576,11 @@ pub fn PemetaanFormPage() -> impl IntoView {
                         {move || if edit_id.get().is_some() {
                             "Ubah Pemetaan Mata Pelajaran"
                         } else {
-                            "Buat Pemetaan Mata Pelajaran Baru"
+                            "Buat & Kelola Pemetaan per Program Studi"
                         }}
                     </h1>
                     <p class="page-subtitle">
-                        "Ikuti lima langkah terpandu di bawah ini dan periksa ringkasan sebelum menyimpan."
+                        "Atur pemetaan mata pelajaran dan bobot penilaian untuk masing-masing jenis sekolah dan jurusan pada satu program studi."
                     </p>
                 </div>
                 <A href="/" attr:class="btn btn-secondary">"Kembali ke Daftar"</A>
@@ -359,7 +625,11 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                         class="select"
                                         disabled=move || edit_id.get().is_some()
                                         prop:value=move || prodi_id_str.get()
-                                        on:change=move |ev| prodi_id_str.set(event_target_value(&ev))
+                                        on:change=move |ev| {
+                                            let val = event_target_value(&ev);
+                                            prodi_id_str.set(val.clone());
+                                            muat_pemetaan_prodi(val, None);
+                                        }
                                         required
                                     >
                                         <option value="">"-- Pilih Program Studi --"</option>
@@ -388,6 +658,9 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                     <span class="step-num">"2"</span>
                                     <h2 class="section-title" style="margin:0;">"Pilih Jenis Sekolah & Jurusan"</h2>
                                 </div>
+                                <p class="field-hint" style="margin:0 0 12px;">
+                                    "Pilih salah satu jenis sekolah dan jurusan di bawah ini, lalu isi mapel & bobot pada Langkah 3 & 4. Anda dapat berpindah ke jurusan lain untuk mengisinya sekaligus dalam satu program studi."
+                                </p>
                                 <div class="school-tree">
                                     <div>
                                         <span class="tree-level-label">"Jenis Sekolah"</span>
@@ -404,10 +677,15 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                         jurusan_sma.set(None);
                                                         jurusan_smk.set(String::new());
                                                         cari_jurusan_smk.set(String::new());
+                                                        muat_editor_untuk_jalur(None);
                                                     }
                                                 }
                                             >
                                                 "SMA"
+                                                {move || {
+                                                    let cnt = draf_jalur.get().iter().filter(|d| d.jalur.jenis_sekolah == JenisSekolah::Sma).count();
+                                                    (cnt > 0).then(|| view! { <span class="pill-count">{cnt}</span> })
+                                                }}
                                             </button>
                                             <button
                                                 id="pilih-sekolah-smk"
@@ -418,9 +696,14 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                     jenis_sekolah.set(Some(JenisSekolah::Smk));
                                                     kurikulum_sma.set(None);
                                                     jurusan_sma.set(None);
+                                                    muat_editor_untuk_jalur(active_jalur_key.get_untracked());
                                                 }
                                             >
                                                 "SMK"
+                                                {move || {
+                                                    let cnt = draf_jalur.get().iter().filter(|d| d.jalur.jenis_sekolah == JenisSekolah::Smk).count();
+                                                    (cnt > 0).then(|| view! { <span class="pill-count">{cnt}</span> })
+                                                }}
                                             </button>
                                         </div>
                                     </div>
@@ -437,9 +720,14 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                         aria-pressed=move || kurikulum_sma.get() == Some(KurikulumSma::Kurtilas)
                                                         on:click=move |_| {
                                                             kurikulum_sma.set(Some(KurikulumSma::Kurtilas));
+                                                            muat_editor_untuk_jalur(active_jalur_key.get_untracked());
                                                         }
                                                     >
                                                         "Jurusan (Kurtilas)"
+                                                        {move || {
+                                                            let cnt = draf_jalur.get().iter().filter(|d| d.jalur.kurikulum_sma == Some(KurikulumSma::Kurtilas)).count();
+                                                            (cnt > 0).then(|| view! { <span class="pill-count">{cnt}</span> })
+                                                        }}
                                                     </button>
                                                     <button
                                                         id="pilih-kurikulum-km"
@@ -449,8 +737,26 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                         on:click=move |_| {
                                                             kurikulum_sma.set(Some(KurikulumSma::Km));
                                                             jurusan_sma.set(None);
+                                                            muat_editor_untuk_jalur(Some(JalurKey {
+                                                                jenis_sekolah: JenisSekolah::Sma,
+                                                                kurikulum_sma: Some(KurikulumSma::Km),
+                                                                jurusan_sma: None,
+                                                                jurusan_smk: None,
+                                                            }));
                                                         }
                                                     >
+                                                        {move || {
+                                                            let key = JalurKey {
+                                                                jenis_sekolah: JenisSekolah::Sma,
+                                                                kurikulum_sma: Some(KurikulumSma::Km),
+                                                                jurusan_sma: None,
+                                                                jurusan_smk: None,
+                                                            };
+                                                            jalur_status_badge(&draf_jalur.get(), &key).map(|ok| {
+                                                                let cls = if ok { "pill-dot pill-dot-ok" } else { "pill-dot pill-dot-err" };
+                                                                view! { <span class=cls></span> }
+                                                            })
+                                                        }}
                                                         "Tanpa Jurusan (KM)"
                                                     </button>
                                                 </div>
@@ -461,33 +767,46 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                     <div>
                                                         <span class="tree-level-label">"Pilih Jurusan (Kurtilas)"</span>
                                                         <div class="choice-row" role="group" aria-label="Pilih Jurusan Kurtilas">
-                                                            <button
-                                                                id="pilih-jurusan-ipa"
-                                                                type="button"
-                                                                class=move || if jurusan_sma.get() == Some(JurusanSma::Ipa) { "choice-pill active" } else { "choice-pill" }
-                                                                aria-pressed=move || jurusan_sma.get() == Some(JurusanSma::Ipa)
-                                                                on:click=move |_| jurusan_sma.set(Some(JurusanSma::Ipa))
-                                                            >
-                                                                "IPA"
-                                                            </button>
-                                                            <button
-                                                                id="pilih-jurusan-ips"
-                                                                type="button"
-                                                                class=move || if jurusan_sma.get() == Some(JurusanSma::Ips) { "choice-pill active" } else { "choice-pill" }
-                                                                aria-pressed=move || jurusan_sma.get() == Some(JurusanSma::Ips)
-                                                                on:click=move |_| jurusan_sma.set(Some(JurusanSma::Ips))
-                                                            >
-                                                                "IPS"
-                                                            </button>
-                                                            <button
-                                                                id="pilih-jurusan-bahasa"
-                                                                type="button"
-                                                                class=move || if jurusan_sma.get() == Some(JurusanSma::Bahasa) { "choice-pill active" } else { "choice-pill" }
-                                                                aria-pressed=move || jurusan_sma.get() == Some(JurusanSma::Bahasa)
-                                                                on:click=move |_| jurusan_sma.set(Some(JurusanSma::Bahasa))
-                                                            >
-                                                                "BAHASA"
-                                                            </button>
+                                                            {( [
+                                                                ("pilih-jurusan-ipa", JurusanSma::Ipa),
+                                                                ("pilih-jurusan-ips", JurusanSma::Ips),
+                                                                ("pilih-jurusan-bahasa", JurusanSma::Bahasa),
+                                                            ] )
+                                                            .into_iter()
+                                                            .map(|(btn_id, jur)| {
+                                                                view! {
+                                                                    <button
+                                                                        id=btn_id
+                                                                        type="button"
+                                                                        class=move || if jurusan_sma.get() == Some(jur) { "choice-pill active" } else { "choice-pill" }
+                                                                        aria-pressed=move || jurusan_sma.get() == Some(jur)
+                                                                        on:click=move |_| {
+                                                                            jurusan_sma.set(Some(jur));
+                                                                            muat_editor_untuk_jalur(Some(JalurKey {
+                                                                                jenis_sekolah: JenisSekolah::Sma,
+                                                                                kurikulum_sma: Some(KurikulumSma::Kurtilas),
+                                                                                jurusan_sma: Some(jur),
+                                                                                jurusan_smk: None,
+                                                                            }));
+                                                                        }
+                                                                    >
+                                                                        {move || {
+                                                                            let key = JalurKey {
+                                                                                jenis_sekolah: JenisSekolah::Sma,
+                                                                                kurikulum_sma: Some(KurikulumSma::Kurtilas),
+                                                                                jurusan_sma: Some(jur),
+                                                                                jurusan_smk: None,
+                                                                            };
+                                                                            jalur_status_badge(&draf_jalur.get(), &key).map(|ok| {
+                                                                                let cls = if ok { "pill-dot pill-dot-ok" } else { "pill-dot pill-dot-err" };
+                                                                                view! { <span class=cls></span> }
+                                                                            })
+                                                                        }}
+                                                                        {jur.label_id()}
+                                                                    </button>
+                                                                }
+                                                            })
+                                                            .collect_view()}
                                                         </div>
                                                     </div>
                                                 </div>
@@ -512,8 +831,17 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                         id="select-jurusan-smk"
                                                         class="select"
                                                         prop:value=move || jurusan_smk.get()
-                                                        on:change=move |ev| jurusan_smk.set(event_target_value(&ev))
-                                                        required
+                                                        on:change=move |ev| {
+                                                            let val = event_target_value(&ev);
+                                                            jurusan_smk.set(val.clone());
+                                                            let key_opt = normalisasi_jurusan_smk(&val).map(|kanonik| JalurKey {
+                                                                jenis_sekolah: JenisSekolah::Smk,
+                                                                kurikulum_sma: None,
+                                                                jurusan_sma: None,
+                                                                jurusan_smk: Some(kanonik.to_string()),
+                                                            });
+                                                            muat_editor_untuk_jalur(key_opt);
+                                                        }
                                                     >
                                                         <option value="">"-- Pilih Jurusan SMK (51 jurusan) --"</option>
                                                         <For
@@ -542,16 +870,95 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                     </Show>
 
                                     <div class="tree-summary-line" data-testid="jalur-sekolah-terpilih">
-                                        <span class="field-hint">"Pilihan jalur saat ini:"</span>
+                                        <span class="field-hint">"Jalur yang sedang disunting:"</span>
                                         <strong>{move || jalur_sekolah_label.get()}</strong>
                                     </div>
+
+                                    <Show when=move || !draf_jalur.get().is_empty()>
+                                        <div class="track-matrix" data-testid="daftar-jalur-terkonfigurasi">
+                                            <span class="tree-level-label" style="margin-bottom:0;">
+                                                {move || format!("Jalur yang Dikonfigurasi untuk Prodi Ini ({})", draf_jalur.get().len())}
+                                            </span>
+                                            <For
+                                                each=move || draf_jalur.get()
+                                                key=|d| (d.jalur.id_str(), d.kode_mapel_1.clone(), d.bobot_1_str.clone(), d.bobot_2_str.clone(), d.bobot_p_str.clone(), d.status.as_str())
+                                                children=move |d| {
+                                                    let key_row = d.jalur.clone();
+                                                    let key_click = d.jalur.clone();
+                                                    let key_del = d.jalur.clone();
+                                                    let errs = d.validasi();
+                                                    let valid = errs.is_empty();
+                                                    let sudah_tersimpan = d.existing_id.is_some();
+                                                    let ringkas_mapel = if d.kode_mapel_1.trim().is_empty() {
+                                                        "Mapel belum dipilih".to_string()
+                                                    } else if d.kode_mapel_2.trim().is_empty() {
+                                                        format!("{} ({}%), Prestasi {}%", d.kode_mapel_1, d.bobot_1_str, d.bobot_p_str)
+                                                    } else {
+                                                        format!("{} ({}%) + {} ({}%), Prestasi {}%", d.kode_mapel_1, d.bobot_1_str, d.kode_mapel_2, d.bobot_2_str, d.bobot_p_str)
+                                                    };
+                                                    view! {
+                                                        <div class=move || {
+                                                            if active_jalur_key.get().as_ref() == Some(&key_row) {
+                                                                "track-row active"
+                                                            } else {
+                                                                "track-row"
+                                                            }
+                                                        }>
+                                                            <div style="min-width:0;">
+                                                                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                                                    <strong>{d.jalur.label()}</strong>
+                                                                    <span class=if sudah_tersimpan { "code-tag" } else { "badge badge-contoh" }>
+                                                                        {if sudah_tersimpan { "Tersimpan" } else { "Draf Baru" }}
+                                                                    </span>
+                                                                    <span class=if valid { "badge badge-aktif" } else { "badge badge-nonaktif" }>
+                                                                        {if valid { "Valid 100,00%" } else { "Perlu dilengkapi" }}
+                                                                    </span>
+                                                                </div>
+                                                                <div class="field-hint mono" style="margin-top:4px;">{ringkas_mapel}</div>
+                                                            </div>
+                                                            <div class="table-actions">
+                                                                <button
+                                                                    type="button"
+                                                                    class="btn btn-secondary btn-sm"
+                                                                    on:click=move |_| fokus_ke_jalur(key_click.clone())
+                                                                >
+                                                                    "Sunting"
+                                                                </button>
+                                                                {(!sudah_tersimpan).then(|| {
+                                                                    view! {
+                                                                        <button
+                                                                            type="button"
+                                                                            class="btn btn-ghost-danger btn-sm"
+                                                                            on:click=move |_| {
+                                                                                draf_jalur.update(|list| list.retain(|item| item.jalur != key_del));
+                                                                                if active_jalur_key.get_untracked().as_ref() == Some(&key_del) {
+                                                                                    reset_editor_kosong();
+                                                                                }
+                                                                            }
+                                                                        >
+                                                                            "Hapus Draf"
+                                                                        </button>
+                                                                    }
+                                                                })}
+                                                            </div>
+                                                        </div>
+                                                    }
+                                                }
+                                            />
+                                        </div>
+                                    </Show>
                                 </div>
                             </section>
 
                             <section class="step-card">
-                                <div class="step-header">
-                                    <span class="step-num">"3"</span>
-                                    <h2 class="section-title" style="margin:0;">"Pilih 1 atau Maksimal 2 Mata Pelajaran Referensi"</h2>
+                                <div class="step-header" style="justify-content:space-between; flex-wrap:wrap;">
+                                    <div style="display:flex; align-items:center; gap:10px;">
+                                        <span class="step-num">"3"</span>
+                                        <h2 class="section-title" style="margin:0;">"Pilih 1 atau Maksimal 2 Mata Pelajaran Referensi"</h2>
+                                    </div>
+                                    <span class="active-track-pill">
+                                        {move || active_jalur_key.get().map(|k| k.label()).unwrap_or_else(|| "Pilih jalur di Langkah 2 dulu".to_string())}
+                                    </span>
                                 </div>
                                 <div class="form-grid">
                                     <div class="form-field">
@@ -559,9 +966,12 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                         <select
                                             id="select-mapel-1"
                                             class="select"
+                                            disabled=move || active_jalur_key.get().is_none()
                                             prop:value=move || kode_mapel_1.get()
-                                            on:change=move |ev| kode_mapel_1.set(event_target_value(&ev))
-                                            required
+                                            on:change=move |ev| {
+                                                kode_mapel_1.set(event_target_value(&ev));
+                                                sinkron_ke_draf();
+                                            }
                                         >
                                             <option value="">"-- Pilih Mata Pelajaran 1 --"</option>
                                             <For
@@ -597,6 +1007,7 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                         <select
                                             id="select-mapel-2"
                                             class="select"
+                                            disabled=move || active_jalur_key.get().is_none()
                                             prop:value=move || kode_mapel_2.get()
                                             on:change=move |ev| {
                                                 let val = event_target_value(&ev);
@@ -604,6 +1015,7 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                 if val.trim().is_empty() {
                                                     bobot_2_str.set("0,00".to_string());
                                                 }
+                                                sinkron_ke_draf();
                                             }
                                         >
                                             <option value="">"-- Tidak ada (hanya 1 mata pelajaran) --"</option>
@@ -646,9 +1058,14 @@ pub fn PemetaanFormPage() -> impl IntoView {
                             </section>
 
                             <section class="step-card">
-                                <div class="step-header">
-                                    <span class="step-num">"4"</span>
-                                    <h2 class="section-title" style="margin:0;">"Atur Bobot Penilaian (Total Wajib 100,00%)"</h2>
+                                <div class="step-header" style="justify-content:space-between; flex-wrap:wrap;">
+                                    <div style="display:flex; align-items:center; gap:10px;">
+                                        <span class="step-num">"4"</span>
+                                        <h2 class="section-title" style="margin:0;">"Atur Bobot Penilaian (Total Wajib 100,00%)"</h2>
+                                    </div>
+                                    <span class="active-track-pill">
+                                        {move || active_jalur_key.get().map(|k| k.label()).unwrap_or_else(|| "Pilih jalur di Langkah 2 dulu".to_string())}
+                                    </span>
                                 </div>
                                 <div class="form-grid">
                                     <div class="form-field">
@@ -658,9 +1075,13 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                 id="input-bobot-1"
                                                 type="text"
                                                 inputmode="decimal"
+                                                disabled=move || active_jalur_key.get().is_none()
                                                 class=move || if parsed_1.get().is_err() { "input input-error" } else { "input" }
                                                 prop:value=move || bobot_1_str.get()
-                                                on:input=move |ev| bobot_1_str.set(event_target_value(&ev))
+                                                on:input=move |ev| {
+                                                    bobot_1_str.set(event_target_value(&ev));
+                                                    sinkron_ke_draf();
+                                                }
                                             />
                                             <span class="weight-suffix">"%"</span>
                                         </div>
@@ -674,10 +1095,13 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                 id="input-bobot-2"
                                                 type="text"
                                                 inputmode="decimal"
-                                                disabled=move || !mapel_2_aktif.get()
+                                                disabled=move || active_jalur_key.get().is_none() || !mapel_2_aktif.get()
                                                 class=move || if parsed_2.get().is_err() { "input input-error" } else { "input" }
                                                 prop:value=move || if mapel_2_aktif.get() { bobot_2_str.get() } else { "0,00".to_string() }
-                                                on:input=move |ev| bobot_2_str.set(event_target_value(&ev))
+                                                on:input=move |ev| {
+                                                    bobot_2_str.set(event_target_value(&ev));
+                                                    sinkron_ke_draf();
+                                                }
                                             />
                                             <span class="weight-suffix">"%"</span>
                                         </div>
@@ -694,9 +1118,13 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                 id="input-bobot-prestasi"
                                                 type="text"
                                                 inputmode="decimal"
+                                                disabled=move || active_jalur_key.get().is_none()
                                                 class=move || if parsed_p.get().is_err() { "input input-error" } else { "input" }
                                                 prop:value=move || bobot_p_str.get()
-                                                on:input=move |ev| bobot_p_str.set(event_target_value(&ev))
+                                                on:input=move |ev| {
+                                                    bobot_p_str.set(event_target_value(&ev));
+                                                    sinkron_ke_draf();
+                                                }
                                             />
                                             <span class="weight-suffix">"%"</span>
                                         </div>
@@ -708,10 +1136,12 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                         <select
                                             id="select-status"
                                             class="select"
+                                            disabled=move || active_jalur_key.get().is_none()
                                             prop:value=move || status.get().as_str().to_string()
                                             on:change=move |ev| {
                                                 if let Some(st) = StatusPemetaan::dari_str(&event_target_value(&ev)) {
                                                     status.set(st);
+                                                    sinkron_ke_draf();
                                                 }
                                             }
                                         >
@@ -725,9 +1155,13 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                         <textarea
                                             id="input-catatan"
                                             class="textarea"
-                                            placeholder="Catatan tambahan terkait persyaratan pemetaan program studi..."
+                                            disabled=move || active_jalur_key.get().is_none()
+                                            placeholder="Catatan tambahan terkait persyaratan pemetaan jalur ini..."
                                             prop:value=move || catatan.get()
-                                            on:input=move |ev| catatan.set(event_target_value(&ev))
+                                            on:input=move |ev| {
+                                                catatan.set(event_target_value(&ev));
+                                                sinkron_ke_draf();
+                                            }
                                         ></textarea>
                                     </div>
                                 </div>
@@ -781,7 +1215,7 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                 <h2 class="section-title" style="margin:0;">"Ringkasan Pemetaan"</h2>
                             </div>
                             <p class="field-hint" style="margin:0 0 12px;">
-                                "Periksa kembali program studi, jenis sekolah, mata pelajaran, dan pembagian bobot sebelum disimpan."
+                                "Periksa program studi dan seluruh jalur jenis sekolah & jurusan sebelum disimpan."
                             </p>
 
                             <div class="summary-list">
@@ -790,7 +1224,7 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                     <strong style="text-align:right;">{move || prodi_terpilih_label.get()}</strong>
                                 </div>
                                 <div class="summary-row">
-                                    <span class="field-hint">"Jenis Sekolah & Jurusan"</span>
+                                    <span class="field-hint">"Jalur Aktif Saat Ini"</span>
                                     <strong style="text-align:right;">{move || jalur_sekolah_label.get()}</strong>
                                 </div>
                                 <div class="summary-row">
@@ -820,11 +1254,11 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                     <strong class="mono">{move || format!("{}%", bobot_p_str.get())}</strong>
                                 </div>
                                 <div class="summary-row">
-                                    <span class="field-hint">"Status"</span>
-                                    <strong>{move || status.get().label_id()}</strong>
+                                    <span class="field-hint">"Jumlah Jalur Siap Simpan"</span>
+                                    <strong class="mono">{move || format!("{} jalur", draf_jalur.get().len())}</strong>
                                 </div>
                                 <div class="summary-row" style="border-bottom:none;">
-                                    <span class="field-hint">"Total Bobot"</span>
+                                    <span class="field-hint">"Total Bobot Jalur Aktif"</span>
                                     <strong class="mono">
                                         {move || live_total.get().map(|t| format!("{}%", format_bobot_id(t))).unwrap_or_else(|| "Tidak valid".to_string())}
                                     </strong>
@@ -852,46 +1286,45 @@ pub fn PemetaanFormPage() -> impl IntoView {
 
             <Show when=move || modal_ringkasan_terbuka.get()>
                 <div class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="judul-ringkasan-modal">
-                    <div class="modal-card">
+                    <div class="modal-card" style="max-width:640px; max-height:85vh; overflow-y:auto;">
                         <h2 id="judul-ringkasan-modal" class="section-title">"Ringkasan Pemetaan Sebelum Disimpan"</h2>
                         <p class="field-hint" style="margin:0 0 12px;">
-                            "Pastikan rincian pemetaan di bawah ini sudah benar:"
+                            {move || format!("Program Studi: {} ({} jalur jenis sekolah & jurusan)", prodi_terpilih_label.get(), draf_jalur.get().len())}
                         </p>
                         <div class="summary-list">
-                            <div class="summary-row">
-                                <span>"Program Studi"</span>
-                                <strong>{move || prodi_terpilih_label.get()}</strong>
-                            </div>
-                            <div class="summary-row">
-                                <span>"Jenis Sekolah & Jurusan"</span>
-                                <strong>{move || jalur_sekolah_label.get()}</strong>
-                            </div>
-                            <div class="summary-row">
-                                <span>"Mata Pelajaran 1"</span>
-                                <strong>{move || format!("{} ({}%)", mapel_label(kode_mapel_1.get()), bobot_1_str.get())}</strong>
-                            </div>
-                            <div class="summary-row">
-                                <span>"Mata Pelajaran 2"</span>
-                                <strong>
-                                    {move || if mapel_2_aktif.get() {
-                                        format!("{} ({}%)", mapel_label(kode_mapel_2.get()), bobot_2_str.get())
-                                    } else {
+                            <For
+                                each=move || draf_jalur.get()
+                                key=|d| d.jalur.id_str()
+                                children=move |d| {
+                                    let is_existing = d.existing_id.is_some();
+                                    let m1 = mapel_label(d.kode_mapel_1.clone());
+                                    let m2 = if d.kode_mapel_2.trim().is_empty() {
                                         "— (0,00%)".to_string()
-                                    }}
-                                </strong>
-                            </div>
-                            <div class="summary-row">
-                                <span>"Bobot Prestasi"</span>
-                                <strong class="mono">{move || format!("{}%", bobot_p_str.get())}</strong>
-                            </div>
-                            <div class="summary-row">
-                                <span>"Total Bobot"</span>
-                                <strong class="mono" style="color:var(--color-success);">"100,00%"</strong>
-                            </div>
-                            <div class="summary-row" style="border-bottom:none;">
-                                <span>"Status"</span>
-                                <strong>{move || status.get().label_id()}</strong>
-                            </div>
+                                    } else {
+                                        format!("{} ({}%)", mapel_label(d.kode_mapel_2.clone()), d.bobot_2_str)
+                                    };
+                                    view! {
+                                        <div style="border:1px solid var(--color-border-hairline); border-radius:var(--radius-md); padding:10px 12px; background:var(--color-surface-subtle);">
+                                            <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+                                                <strong>{d.jalur.label()}</strong>
+                                                <div style="display:flex; gap:6px; align-items:center;">
+                                                    <span class=if is_existing { "code-tag" } else { "badge badge-contoh" }>
+                                                        {if is_existing { "Tersimpan" } else { "Baru" }}
+                                                    </span>
+                                                    <span class=if d.status == StatusPemetaan::Aktif { "badge badge-aktif" } else { "badge badge-nonaktif" }>
+                                                        {d.status.label_id()}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                            <div style="font-size:0.8125rem; display:flex; flex-direction:column; gap:2px;">
+                                                <span>{format!("Mapel 1: {m1} ({}%)", d.bobot_1_str)}</span>
+                                                <span>{format!("Mapel 2: {m2}")}</span>
+                                                <span class="mono">{format!("Prestasi: {}% · Total: 100,00%", d.bobot_p_str)}</span>
+                                            </div>
+                                        </div>
+                                    }
+                                }
+                            />
                         </div>
                         <div class="modal-actions">
                             <button

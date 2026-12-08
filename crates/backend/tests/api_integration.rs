@@ -862,6 +862,267 @@ async fn test_pemetaan_jenis_sekolah_dan_jurusan_unik_per_jalur() {
 }
 
 #[tokio::test]
+async fn test_batch_upsert_pemetaan_multi_jalur_per_prodi() {
+    run_isolated(|app, pool| async move {
+        let login_req = Request::builder()
+            .method("POST")
+            .uri("/api/auth/login-nip")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "nip": "199005152018032002",
+                    "metode": "kata_sandi",
+                    "kredensial": "Pengelola#2026"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let cookie = extract_cookies(app.clone().oneshot(login_req).await.unwrap().headers());
+        let si_id: Uuid =
+            sqlx::query_scalar("SELECT id FROM program_studi WHERE kode_prodi = 'SI-S1'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+
+        // 1. Batch awal berisi 3 jalur berbeda pada 1 Prodi (SI-S1)
+        let batch_1 = json!({
+            "program_studi_id": si_id,
+            "daftar": [
+                {
+                    "program_studi_id": si_id,
+                    "jenis_sekolah": "SMA",
+                    "kurikulum_sma": "kurtilas",
+                    "jurusan_sma": "IPA",
+                    "kode_mapel_1": "MAT-L",
+                    "kode_mapel_2": "FIS",
+                    "bobot_mapel_1": "50,00",
+                    "bobot_mapel_2": "30,00",
+                    "bobot_prestasi": "20,00",
+                    "status": "aktif",
+                    "catatan": null
+                },
+                {
+                    "program_studi_id": si_id,
+                    "jenis_sekolah": "SMA",
+                    "kurikulum_sma": "km",
+                    "jurusan_sma": null,
+                    "kode_mapel_1": "MAT-L",
+                    "kode_mapel_2": null,
+                    "bobot_mapel_1": "80,00",
+                    "bobot_mapel_2": "0,00",
+                    "bobot_prestasi": "20,00",
+                    "status": "aktif",
+                    "catatan": null
+                },
+                {
+                    "program_studi_id": si_id,
+                    "jenis_sekolah": "SMK",
+                    "kurikulum_sma": null,
+                    "jurusan_sma": null,
+                    "jurusan_smk": "Pengembangan Perangkat Lunak dan Gim",
+                    "kode_mapel_1": "BING",
+                    "kode_mapel_2": null,
+                    "bobot_mapel_1": "70,00",
+                    "bobot_mapel_2": "0,00",
+                    "bobot_prestasi": "30,00",
+                    "status": "aktif",
+                    "catatan": null
+                }
+            ]
+        });
+        let r1 = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/pemetaan/batch")
+                    .header(header::COOKIE, &cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(batch_1.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r1.status(), StatusCode::OK);
+        let r1_json = body_json(r1).await;
+        assert_eq!(r1_json["jumlah_ditambah"], 3);
+        assert_eq!(r1_json["jumlah_diperbarui"], 0);
+
+        // 2. Batch kedua: SMA IPA tidak berubah, SMA KM diperbarui, +1 jalur SMK Teknik Mesin baru
+        let batch_2 = json!({
+            "program_studi_id": si_id,
+            "daftar": [
+                {
+                    "program_studi_id": si_id,
+                    "jenis_sekolah": "SMA",
+                    "kurikulum_sma": "kurtilas",
+                    "jurusan_sma": "IPA",
+                    "kode_mapel_1": "MAT-L",
+                    "kode_mapel_2": "FIS",
+                    "bobot_mapel_1": "50,00",
+                    "bobot_mapel_2": "30,00",
+                    "bobot_prestasi": "20,00",
+                    "status": "aktif",
+                    "catatan": null
+                },
+                {
+                    "program_studi_id": si_id,
+                    "jenis_sekolah": "SMA",
+                    "kurikulum_sma": "km",
+                    "jurusan_sma": null,
+                    "kode_mapel_1": "MAT-L",
+                    "kode_mapel_2": null,
+                    "bobot_mapel_1": "75,00",
+                    "bobot_mapel_2": "0,00",
+                    "bobot_prestasi": "25,00",
+                    "status": "aktif",
+                    "catatan": "Diperbarui lewat batch"
+                },
+                {
+                    "program_studi_id": si_id,
+                    "jenis_sekolah": "SMK",
+                    "kurikulum_sma": null,
+                    "jurusan_sma": null,
+                    "jurusan_smk": "Teknik Mesin",
+                    "kode_mapel_1": "FIS",
+                    "kode_mapel_2": null,
+                    "bobot_mapel_1": "80,00",
+                    "bobot_mapel_2": "0,00",
+                    "bobot_prestasi": "20,00",
+                    "status": "aktif",
+                    "catatan": null
+                }
+            ]
+        });
+        let r2 = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/pemetaan/batch")
+                    .header(header::COOKIE, &cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(batch_2.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r2.status(), StatusCode::OK);
+        let r2_json = body_json(r2).await;
+        assert_eq!(r2_json["jumlah_ditambah"], 1);
+        assert_eq!(r2_json["jumlah_diperbarui"], 1);
+        assert_eq!(r2_json["jumlah_tidak_berubah"], 1);
+
+        // 3. Batch dengan 1 jalur invalid -> 422 atomik (jalur baru pada batch gagal tidak tersimpan)
+        let batch_bad = json!({
+            "program_studi_id": si_id,
+            "daftar": [
+                {
+                    "program_studi_id": si_id,
+                    "jenis_sekolah": "SMK",
+                    "kurikulum_sma": null,
+                    "jurusan_sma": null,
+                    "jurusan_smk": "Animasi",
+                    "kode_mapel_1": "BING",
+                    "kode_mapel_2": null,
+                    "bobot_mapel_1": "80,00",
+                    "bobot_mapel_2": "0,00",
+                    "bobot_prestasi": "20,00",
+                    "status": "aktif",
+                    "catatan": null
+                },
+                {
+                    "program_studi_id": si_id,
+                    "jenis_sekolah": "SMA",
+                    "kurikulum_sma": "kurtilas",
+                    "jurusan_sma": "BAHASA",
+                    "kode_mapel_1": "BING",
+                    "kode_mapel_2": null,
+                    "bobot_mapel_1": "50,00",
+                    "bobot_mapel_2": "0,00",
+                    "bobot_prestasi": "40,00",
+                    "status": "aktif",
+                    "catatan": null
+                }
+            ]
+        });
+        let r_bad = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/pemetaan/batch")
+                    .header(header::COOKIE, &cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(batch_bad.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r_bad.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+        let count_animasi: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM pemetaan_mapel WHERE program_studi_id = $1 AND jurusan_smk = 'Animasi'",
+        )
+        .bind(si_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(count_animasi, 0);
+
+        // 4. Duplikat jalur di dalam satu payload batch -> 422
+        let batch_dup = json!({
+            "program_studi_id": si_id,
+            "daftar": [
+                {
+                    "program_studi_id": si_id,
+                    "jenis_sekolah": "SMK",
+                    "kurikulum_sma": null,
+                    "jurusan_sma": null,
+                    "jurusan_smk": "Animasi",
+                    "kode_mapel_1": "BING",
+                    "kode_mapel_2": null,
+                    "bobot_mapel_1": "80,00",
+                    "bobot_mapel_2": "0,00",
+                    "bobot_prestasi": "20,00",
+                    "status": "aktif",
+                    "catatan": null
+                },
+                {
+                    "program_studi_id": si_id,
+                    "jenis_sekolah": "SMK",
+                    "kurikulum_sma": null,
+                    "jurusan_sma": null,
+                    "jurusan_smk": "Animasi",
+                    "kode_mapel_1": "MAT-L",
+                    "kode_mapel_2": null,
+                    "bobot_mapel_1": "70,00",
+                    "bobot_mapel_2": "0,00",
+                    "bobot_prestasi": "30,00",
+                    "status": "aktif",
+                    "catatan": null
+                }
+            ]
+        });
+        let r_dup = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/pemetaan/batch")
+                    .header(header::COOKIE, &cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(batch_dup.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r_dup.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn test_impor_mapel_rollback_jika_satu_baris_duplikat() {
     run_isolated(|app, pool| async move {
         let login_req = Request::builder()

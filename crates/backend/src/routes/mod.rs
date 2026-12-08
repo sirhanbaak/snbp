@@ -19,6 +19,7 @@ pub fn build_api_router() -> Router<AppState> {
         .route("/auth/logout", post(auth::logout))
         .route("/auth/me", get(auth::me))
         // Pemetaan & Riwayat
+        .route("/pemetaan/batch", post(pemetaan::upsert_pemetaan_batch))
         .route(
             "/pemetaan",
             get(pemetaan::list_pemetaan).post(pemetaan::create_pemetaan),

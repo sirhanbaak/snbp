@@ -3,9 +3,9 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use shared::{
     ApiErrorResponse, HapusDataContohResponse, ImporReferensiRequest, ImporReferensiResponse,
-    LogPerubahanDto, LoginNipRequest, MataPelajaranDto, MataPelajaranInput, PemetaanDto,
-    PemetaanInput, PenggunaDto, PenggunaInput, PenggunaRingkas, ProgramStudiDto,
-    ProgramStudiInput, ToggleStatusRequest,
+    LogPerubahanDto, LoginNipRequest, MataPelajaranDto, MataPelajaranInput, PemetaanBatchRequest,
+    PemetaanBatchResponse, PemetaanDto, PemetaanInput, PenggunaDto, PenggunaInput, PenggunaRingkas,
+    ProgramStudiDto, ProgramStudiInput, ToggleStatusRequest,
 };
 use uuid::Uuid;
 use web_sys::RequestCredentials;
@@ -193,6 +193,12 @@ pub async fn create_pemetaan(input: &PemetaanInput) -> Result<PemetaanDto, Clien
 
 pub async fn update_pemetaan(id: Uuid, input: &PemetaanInput) -> Result<PemetaanDto, ClientError> {
     send_json(Method::PUT, &format!("/api/pemetaan/{id}"), Some(input)).await
+}
+
+pub async fn upsert_pemetaan_batch(
+    req: &PemetaanBatchRequest,
+) -> Result<PemetaanBatchResponse, ClientError> {
+    send_json(Method::POST, "/api/pemetaan/batch", Some(req)).await
 }
 
 pub async fn toggle_status_pemetaan(

@@ -490,3 +490,17 @@ pub struct HapusDataContohResponse {
     pub mapel_dihapus: u64,
     pub pengguna_dihapus: u64,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PemetaanBatchRequest {
+    pub program_studi_id: Uuid,
+    pub daftar: Vec<PemetaanInput>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PemetaanBatchResponse {
+    pub jumlah_ditambah: usize,
+    pub jumlah_diperbarui: usize,
+    pub jumlah_tidak_berubah: usize,
+    pub hasil: Vec<PemetaanDto>,
+}

@@ -208,16 +208,29 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await page.fill('#input-bobot-prestasi', '20,00');
     await expect(page.getByTestId('live-total-status')).toContainText('100,00% (Tepat & Valid)');
 
-    // Tampilkan Ringkasan Pemetaan sebelum simpan
+    // Tambahkan jalur ke-2 pada Prodi yang SAMA (SMK Pengembangan Perangkat Lunak dan Gim) dalam satu halaman
+    await page.locator('#pilih-sekolah-smk').click();
+    await page.fill('#cari-jurusan-smk', 'Perangkat Lunak');
+    await page.selectOption('#select-jurusan-smk', 'Pengembangan Perangkat Lunak dan Gim');
+    await page.selectOption('#select-mapel-1', 'MAT-L');
+    await page.fill('#input-bobot-1', '75,00');
+    await page.fill('#input-bobot-prestasi', '25,00');
+    await expect(page.getByTestId('live-total-status')).toContainText('100,00% (Tepat & Valid)');
+    await expect(page.getByTestId('daftar-jalur-terkonfigurasi')).toContainText(
+      'Jalur yang Dikonfigurasi untuk Prodi Ini (2)',
+    );
+
+    // Tampilkan Ringkasan Pemetaan sebelum simpan (memuat kedua jalur sekaligus)
     await page.getByRole('button', { name: 'Simpan Pemetaan' }).click();
     const modal = page.getByRole('dialog');
     await expect(modal).toContainText('Ringkasan Pemetaan Sebelum Disimpan');
     await expect(modal).toContainText(NAMA_PRODI_E2E);
     await expect(modal).toContainText('SMA · Jurusan (Kurtilas) · IPA');
+    await expect(modal).toContainText('SMK · Pengembangan Perangkat Lunak dan Gim');
     await modal.getByRole('button', { name: 'Konfirmasi & Simpan' }).click();
 
     await expect(page).toHaveURL('/');
-    await expect(page.locator('.toast-item')).toContainText('Pemetaan berhasil disimpan.');
+    await expect(page.locator('.toast-item')).toContainText('Pemetaan berhasil disimpan');
 
     // Pencarian & filter berdasarkan prodi / mapel
     await page.fill('#cari-pemetaan', NAMA_PRODI_E2E);
@@ -235,15 +248,18 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await expect(page.locator('.data-table')).toContainText('UBAH_STATUS');
     await expect(page.locator('.data-table')).toContainText('nonaktif');
 
-    // Kembali ke daftar & konfirmasi penghapusan
+    // Kembali ke daftar & konfirmasi penghapusan kedua baris jalur
     await page.goto('/');
     await page.fill('#cari-pemetaan', NAMA_PRODI_E2E);
-    const rowDel = page.locator('.data-table tbody tr', { hasText: NAMA_PRODI_E2E });
-    await rowDel.getByRole('button', { name: 'Hapus' }).click();
-    const delModal = page.getByRole('dialog');
-    await expect(delModal).toContainText('Konfirmasi Hapus Pemetaan');
-    await delModal.getByRole('button', { name: 'Ya, Hapus Pemetaan' }).click();
-    await expect(page.locator('.toast-item')).toContainText('Pemetaan berhasil dihapus.');
+    await expect(page.locator('.data-table tbody tr', { hasText: NAMA_PRODI_E2E })).toHaveCount(2);
+    for (let i = 0; i < 2; i++) {
+      const rowDel = page.locator('.data-table tbody tr', { hasText: NAMA_PRODI_E2E }).first();
+      await rowDel.getByRole('button', { name: 'Hapus' }).click();
+      const delModal = page.getByRole('dialog');
+      await expect(delModal).toContainText('Konfirmasi Hapus Pemetaan');
+      await delModal.getByRole('button', { name: 'Ya, Hapus Pemetaan' }).click();
+      await expect(page.locator('.toast-item')).toContainText('Pemetaan berhasil dihapus.');
+    }
     await expect(page.locator('.data-table tbody tr', { hasText: NAMA_PRODI_E2E })).toHaveCount(0);
   });
 
