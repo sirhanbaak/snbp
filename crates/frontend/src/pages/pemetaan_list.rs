@@ -37,25 +37,29 @@ pub fn PemetaanListPage() -> impl IntoView {
         let prodi = filter_prodi.get_untracked();
         let mapel = filter_mapel.get_untracked();
         let status = filter_status.get_untracked();
-        sedang_memuat.set(true);
-        galat_muat.set(None);
+        let _ = sedang_memuat.try_set(true);
+        let _ = galat_muat.try_set(None);
         spawn_local(async move {
             match api::list_pemetaan(&q, &prodi, &mapel, &status).await {
-                Ok(items) => daftar.set(items),
-                Err(e) => galat_muat.set(Some(e.ringkasan())),
+                Ok(items) => {
+                    let _ = daftar.try_set(items);
+                }
+                Err(e) => {
+                    let _ = galat_muat.try_set(Some(e.ringkasan()));
+                }
             }
-            sedang_memuat.set(false);
+            let _ = sedang_memuat.try_set(false);
         });
     });
 
     Effect::new(move |_| {
-        if ctx.user.get().is_some() {
+        if ctx.user.with(|u| u.is_some()) {
             spawn_local(async move {
                 if let Ok(p) = api::list_prodi(false).await {
-                    daftar_prodi.set(p);
+                    let _ = daftar_prodi.try_set(p);
                 }
                 if let Ok(m) = api::list_mapel(false).await {
-                    daftar_mapel.set(m);
+                    let _ = daftar_mapel.try_set(m);
                 }
             });
             muat_pemetaan.run(());

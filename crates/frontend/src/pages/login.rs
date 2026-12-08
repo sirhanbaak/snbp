@@ -45,19 +45,17 @@ pub fn LoginPage() -> impl IntoView {
             metode: metode.get_untracked(),
             kredensial: kredensial.get_untracked(),
         };
-        let nav = navigate.clone();
         spawn_local(async move {
             match api::login_nip(&req).await {
                 Ok(user) => {
                     ctx.user.set(Some(user));
                     ctx.push_toast(JenisToast::Sukses, "Berhasil masuk ke aplikasi.");
-                    nav("/", Default::default());
                 }
                 Err(err) => {
-                    error_msg.set(Some(err.ringkasan()));
+                    let _ = error_msg.try_set(Some(err.ringkasan()));
                 }
             }
-            sedang_kirim.set(false);
+            let _ = sedang_kirim.try_set(false);
         });
     };
 

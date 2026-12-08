@@ -15,6 +15,7 @@ pub fn AppShell(children: ChildrenFn) -> impl IntoView {
     let is_auth = move || ctx.user.get().is_some();
     let is_loading = move || ctx.auth_loading.get();
     let is_login_route = move || location.pathname.get() == "/masuk";
+    let show_chrome = move || !is_login_route() && (is_auth() || is_loading());
 
     Effect::new(move |_| {
         let loading = ctx.auth_loading.get();
@@ -69,11 +70,8 @@ pub fn AppShell(children: ChildrenFn) -> impl IntoView {
             />
         </div>
 
-        <Show
-            when=move || !is_login_route() && (is_auth() || is_loading())
-            fallback=move || view! { <main>{children_sv.with_value(|c| c())}</main> }
-        >
-            <div class="app-shell">
+        <div class=move || if show_chrome() { "app-shell" } else { "" }>
+            <Show when=show_chrome>
                 <header class="topbar">
                     <div class="topbar-left">
                         <button
@@ -104,8 +102,10 @@ pub fn AppShell(children: ChildrenFn) -> impl IntoView {
                         </button>
                     </div>
                 </header>
+            </Show>
 
-                <div class="shell-body">
+            <div class=move || if show_chrome() { "shell-body" } else { "" }>
+                <Show when=show_chrome>
                     <aside class=move || if ctx.menu_terbuka.get() { "sidebar open" } else { "sidebar" }>
                         <div class="nav-group-label">"Pemetaan"</div>
                         <A href="/" exact=true attr:class="nav-link" on:click=move |_| ctx.menu_terbuka.set(false)>
@@ -131,24 +131,14 @@ pub fn AppShell(children: ChildrenFn) -> impl IntoView {
                             </A>
                         </Show>
                     </aside>
+                </Show>
 
-                    <main class="main-content">
-                        <div class="page-container">
-                            <Show
-                                when=move || !is_loading()
-                                fallback=|| view! {
-                                    <div class="panel">
-                                        <div class="skeleton"></div>
-                                        <div class="skeleton"></div>
-                                    </div>
-                                }
-                            >
-                                {children_sv.with_value(|c| c())}
-                            </Show>
-                        </div>
-                    </main>
-                </div>
+                <main class=move || if show_chrome() { "main-content" } else { "" }>
+                    <div class=move || if show_chrome() { "page-container" } else { "" }>
+                        {children_sv.with_value(|c| c())}
+                    </div>
+                </main>
             </div>
-        </Show>
+        </div>
     }
 }

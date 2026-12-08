@@ -1,0 +1,240 @@
+import { expect, test } from '@playwright/test';
+
+const ADMIN_NIP = '198001012005011001';
+const ADMIN_PASS = 'AdminContoh#2026';
+const ADMIN_PIN = '123456';
+
+const PENGELOLA_NIP = '199005152018032002';
+const PENGELOLA_PASS = 'Pengelola#2026';
+
+const RUN_ID = Date.now().toString().slice(-5);
+const KODE_MAPEL_E2E = `E2E-INF-${RUN_ID}`;
+const NAMA_MAPEL_E2E = `Informatika E2E ${RUN_ID}`;
+const KODE_PRODI_E2E = `E2E-P-${RUN_ID}`;
+const NAMA_PRODI_E2E = `Teknik E2E ${RUN_ID}`;
+
+test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
+  test('1. Login NIP (Kata Sandi & PIN), penolakan gagal, tanpa pendaftaran mandiri, dan Google OAuth mock (@gmail.com)', async ({
+    page,
+  }) => {
+    await page.goto('/masuk');
+
+    // Tidak ada pendaftaran mandiri
+    await expect(page.getByText('Pendaftaran mandiri tidak tersedia')).toBeVisible();
+    await expect(page.getByRole('link', { name: /daftar|registrasi|sign up/i })).toHaveCount(0);
+
+    // Gagal login NIP + Kata Sandi
+    await page.fill('#input-nip', PENGELOLA_NIP);
+    await page.fill('#input-kredensial', 'SalahSandi');
+    await page.getByRole('button', { name: 'Masuk dengan NIP' }).click();
+    await expect(page.getByRole('alert')).toContainText('tidak valid');
+
+    // Berhasil login NIP + Kata Sandi (Pengelola)
+    await page.fill('#input-kredensial', PENGELOLA_PASS);
+    await page.getByRole('button', { name: 'Masuk dengan NIP' }).click();
+    await expect(page).toHaveURL('/');
+    await expect(page.locator('.role-pill').first()).toHaveText('Pengelola');
+    await page.getByRole('button', { name: 'Keluar' }).click();
+    await expect(page).toHaveURL('/masuk');
+
+    // Berhasil login NIP + PIN (Administrator)
+    await page.getByRole('tab', { name: 'NIP + PIN' }).click();
+    await page.fill('#input-nip', ADMIN_NIP);
+    await page.fill('#input-kredensial', ADMIN_PIN);
+    await page.getByRole('button', { name: 'Masuk dengan NIP' }).click();
+    await expect(page).toHaveURL('/');
+    await expect(page.locator('.role-pill').first()).toHaveText('Administrator');
+    await page.getByRole('button', { name: 'Keluar' }).click();
+    await expect(page).toHaveURL('/masuk');
+
+    // Pastikan tombol Masuk dengan Google mengarahkan ke Supabase -> Google Sign-In tanpa kunci Workspace
+    await expect(page.getByRole('link', { name: 'Masuk dengan Google' })).toHaveAttribute(
+      'href',
+      '/api/auth/google',
+    );
+
+    // Google OAuth mock: email @gmail.com yang belum terdaftar ditolak
+    const start1 = await page.request.get('/api/auth/google', { maxRedirects: 0 });
+    expect(start1.status()).toBe(307);
+    const authUrl1 = new URL(start1.headers()['location']);
+    expect(authUrl1.searchParams.get('query_params')).toBeNull();
+    const state1 = authUrl1.searchParams.get('state') ?? '';
+    await page.goto(
+      `/api/auth/google/callback?code=mock&state=${encodeURIComponent(
+        state1,
+      )}&mock_email=asing%40gmail.com&mock_verified=true&mock_sub=sub-asing`,
+    );
+    await expect(page).toHaveURL(/\/masuk\?error=/);
+    await expect(page.getByRole('alert')).toContainText('belum terdaftar');
+
+    // Google OAuth mock: email @gmail.com yang terdaftar & aktif berhasil masuk
+    const start2 = await page.request.get('/api/auth/google', { maxRedirects: 0 });
+    expect(start2.status()).toBe(307);
+    const authUrl2 = new URL(start2.headers()['location']);
+    const state2 = authUrl2.searchParams.get('state') ?? '';
+    await page.goto(
+      `/api/auth/google/callback?code=mock&state=${encodeURIComponent(
+        state2,
+      )}&mock_email=pengelola.contoh%40gmail.com&mock_verified=true&mock_sub=sub-pengelola-e2e`,
+    );
+    await expect(page).toHaveURL('/');
+    await expect(page.locator('.role-pill').first()).toHaveText('Pengelola');
+  });
+
+  test('2. Pembatasan akses peran: Pengelola ditolak mengakses halaman Admin', async ({ page }) => {
+    await page.goto('/masuk');
+    await page.fill('#input-nip', PENGELOLA_NIP);
+    await page.fill('#input-kredensial', PENGELOLA_PASS);
+    await page.getByRole('button', { name: 'Masuk dengan NIP' }).click();
+    await expect(page).toHaveURL('/');
+
+    await expect(page.locator('aside.sidebar').getByRole('link', { name: 'Pengguna' })).toHaveCount(0);
+    await page.goto('/admin/pengguna');
+    await expect(page.getByRole('heading', { name: 'Akses Ditolak' })).toBeVisible();
+  });
+
+  test('3. Administrator mengimpor CSV referensi Mata Pelajaran & Program Studi (valid & tolak error)', async ({
+    page,
+  }) => {
+    await page.goto('/masuk');
+    await page.fill('#input-nip', ADMIN_NIP);
+    await page.fill('#input-kredensial', ADMIN_PASS);
+    await page.getByRole('button', { name: 'Masuk dengan NIP' }).click();
+    await expect(page).toHaveURL('/');
+
+    // Impor Mata Pelajaran (error dulu, lalu valid)
+    await page.goto('/admin/mapel');
+    await page.fill('#csv-mapel-input', 'kode_mapel;nama_mapel;kelompok;aktif\nE2E-BAD;;MIPA;ya');
+    await expect(page.getByText('Pratinjau CSV menemukan kesalahan')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Konfirmasi Impor Mata Pelajaran' })).toBeDisabled();
+
+    await page.fill(
+      '#csv-mapel-input',
+      `kode_mapel;nama_mapel;kelompok;aktif\n${KODE_MAPEL_E2E};${NAMA_MAPEL_E2E};Kejuruan;ya`,
+    );
+    await expect(page.getByText('Pratinjau valid: 1 baris mata pelajaran siap diimpor.')).toBeVisible();
+    await page.getByRole('button', { name: 'Konfirmasi Impor Mata Pelajaran' }).click();
+    await expect(page.locator('.toast-item')).toContainText('berhasil diimpor');
+    await expect(page.locator('.data-table')).toContainText(KODE_MAPEL_E2E);
+
+    // Impor Program Studi
+    await page.goto('/admin/prodi');
+    await page.fill(
+      '#csv-prodi-input',
+      `kode_prodi,nama_prodi,jenjang,fakultas,aktif\n${KODE_PRODI_E2E},${NAMA_PRODI_E2E},S1,Fakultas Teknik,true`,
+    );
+    await expect(page.getByText('Pratinjau valid: 1 baris program studi siap diimpor.')).toBeVisible();
+    await page.getByRole('button', { name: 'Konfirmasi Impor Program Studi' }).click();
+    await expect(page.locator('.toast-item')).toContainText('berhasil diimpor');
+    await expect(page.locator('.data-table')).toContainText(KODE_PRODI_E2E);
+  });
+
+  test('4. Formulir Pemetaan 4 Langkah, validasi desimal 33,333, kunci 1 mapel 0,00, ringkasan, filter, toggle status, riwayat, & hapus', async ({
+    page,
+  }) => {
+    await page.goto('/masuk');
+    await page.fill('#input-nip', PENGELOLA_NIP);
+    await page.fill('#input-kredensial', PENGELOLA_PASS);
+    await page.getByRole('button', { name: 'Masuk dengan NIP' }).click();
+    await expect(page).toHaveURL('/');
+
+    // Pastikan penanda DATA CONTOH terlihat jelas pada data pratinjau
+    await expect(page.locator('.badge-contoh').first()).toBeVisible();
+
+    // Buka formulir pemetaan baru
+    await page.goto('/pemetaan/baru');
+    const prodiOption = page.locator('#select-prodi option', { hasText: KODE_PRODI_E2E });
+    const prodiVal = await prodiOption.getAttribute('value');
+    await page.selectOption('#select-prodi', prodiVal!);
+
+    await page.selectOption('#select-mapel-1', KODE_MAPEL_E2E);
+    // Cegah duplikasi: mapel yang dipilih di Mapel 1 harus disabled di Mapel 2
+    await expect(page.locator(`#select-mapel-2 option[value="${KODE_MAPEL_E2E}"]`)).toBeDisabled();
+
+    // Saat hanya 1 mapel dipilih, Bobot Mapel 2 harus disabled dan bernilai 0,00
+    await expect(page.locator('#input-bobot-2')).toBeDisabled();
+    await expect(page.locator('#input-bobot-2')).toHaveValue('0,00');
+
+    // Validasi >2 desimal ditolak tanpa pembulatan diam-diam
+    await page.fill('#input-bobot-1', '33,333');
+    await expect(
+      page.locator('.field-error', { hasText: /lebih dari 2 angka di belakang koma/i }),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Simpan Pemetaan' })).toBeDisabled();
+
+    // Pilih Mapel 2 dan uji live sum belum 100,00%
+    await page.selectOption('#select-mapel-2', 'MAT-L');
+    await expect(page.locator('#input-bobot-2')).toBeEnabled();
+    await page.fill('#input-bobot-1', '40,00');
+    await page.fill('#input-bobot-2', '40,00');
+    await page.fill('#input-bobot-prestasi', '19,99');
+    await expect(page.getByTestId('live-total-status')).toContainText('99,99%');
+    await expect(page.getByRole('button', { name: 'Simpan Pemetaan' })).toBeDisabled();
+
+    // Perbaiki menjadi tepat 100,00%
+    await page.fill('#input-bobot-prestasi', '20,00');
+    await expect(page.getByTestId('live-total-status')).toContainText('100,00% (Tepat & Valid)');
+
+    // Tampilkan Ringkasan Pemetaan sebelum simpan
+    await page.getByRole('button', { name: 'Simpan Pemetaan' }).click();
+    const modal = page.getByRole('dialog');
+    await expect(modal).toContainText('Ringkasan Pemetaan Sebelum Disimpan');
+    await expect(modal).toContainText(NAMA_PRODI_E2E);
+    await modal.getByRole('button', { name: 'Konfirmasi & Simpan' }).click();
+
+    await expect(page).toHaveURL('/');
+    await expect(page.locator('.toast-item')).toContainText('Pemetaan berhasil disimpan.');
+
+    // Pencarian & filter berdasarkan prodi / mapel
+    await page.fill('#cari-pemetaan', NAMA_PRODI_E2E);
+    await page.selectOption('#filter-mapel', KODE_MAPEL_E2E);
+    const row = page.locator('.data-table tbody tr', { hasText: NAMA_PRODI_E2E });
+    await expect(row).toHaveCount(1);
+
+    // Toggle status aktif -> nonaktif
+    await row.getByRole('button', { name: 'Nonaktifkan' }).click();
+    await expect(row.locator('.badge-nonaktif')).toHaveText('Nonaktif');
+
+    // Verifikasi Log Historis Perubahan mencatat data yang diubah & waktunya
+    await page.goto('/riwayat');
+    await expect(page.locator('.data-table')).toContainText('UBAH_STATUS');
+    await expect(page.locator('.data-table')).toContainText('nonaktif');
+
+    // Kembali ke daftar & konfirmasi penghapusan
+    await page.goto('/');
+    await page.fill('#cari-pemetaan', NAMA_PRODI_E2E);
+    const rowDel = page.locator('.data-table tbody tr', { hasText: NAMA_PRODI_E2E });
+    await rowDel.getByRole('button', { name: 'Hapus' }).click();
+    const delModal = page.getByRole('dialog');
+    await expect(delModal).toContainText('Konfirmasi Hapus Pemetaan');
+    await delModal.getByRole('button', { name: 'Ya, Hapus Pemetaan' }).click();
+    await expect(page.locator('.toast-item')).toContainText('Pemetaan berhasil dihapus.');
+    await expect(page.locator('.data-table tbody tr', { hasText: NAMA_PRODI_E2E })).toHaveCount(0);
+  });
+
+  test('5. Responsivitas tata letak desktop (1280x800) dan mobile (390x844)', async ({ page }) => {
+    await page.goto('/masuk');
+    await page.fill('#input-nip', PENGELOLA_NIP);
+    await page.fill('#input-kredensial', PENGELOLA_PASS);
+    await page.getByRole('button', { name: 'Masuk dengan NIP' }).click();
+    await expect(page).toHaveURL('/');
+
+    // Desktop
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(page.locator('.table-wrap')).toBeVisible();
+    await expect(page.locator('.mobile-card-list')).toBeHidden();
+    const desktopOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth,
+    );
+    expect(desktopOverflow).toBe(false);
+
+    // Mobile
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('.table-wrap')).toBeHidden();
+    await expect(page.locator('.mobile-card-list')).toBeVisible();
+    const mobileOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth,
+    );
+    expect(mobileOverflow).toBe(false);
+  });
+});
