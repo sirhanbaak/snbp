@@ -624,6 +624,35 @@ async fn test_pemetaan_jenis_sekolah_dan_jurusan_unik_per_jalur() {
             .unwrap();
         assert_eq!(r1.status(), StatusCode::CREATED);
 
+        // 1b. Buat pemetaan SI-S1 untuk SMA/MA Jurusan (Kurtilas) AGAMA -> 201
+        let sma_agama_payload = json!({
+            "program_studi_id": si_id,
+            "jenis_sekolah": "SMA",
+            "kurikulum_sma": "kurtilas",
+            "jurusan_sma": "AGAMA",
+            "kode_mapel_1": "BING",
+            "kode_mapel_2": null,
+            "bobot_mapel_1": "80,00",
+            "bobot_mapel_2": "0,00",
+            "bobot_prestasi": "20,00",
+            "status": "aktif",
+            "catatan": null
+        });
+        let r_agama = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/pemetaan")
+                    .header(header::COOKIE, &cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(sma_agama_payload.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r_agama.status(), StatusCode::CREATED);
+
         // 2. Prodi yang sama (SI-S1) dengan SMA Tanpa Jurusan (KM) -> 201
         let r2 = app
             .clone()

@@ -139,12 +139,15 @@ impl JenisSekolah {
     }
 
     pub fn label_id(&self) -> &'static str {
-        self.as_str()
+        match self {
+            JenisSekolah::Sma => "SMA/MA",
+            JenisSekolah::Smk => "SMK",
+        }
     }
 
     pub fn dari_str(s: &str) -> Option<Self> {
         match s.trim().to_ascii_uppercase().as_str() {
-            "SMA" => Some(JenisSekolah::Sma),
+            "SMA" | "SMA/MA" => Some(JenisSekolah::Sma),
             "SMK" => Some(JenisSekolah::Smk),
             _ => None,
         }
@@ -188,6 +191,7 @@ pub enum JurusanSma {
     Ipa,
     Ips,
     Bahasa,
+    Agama,
 }
 
 impl JurusanSma {
@@ -196,6 +200,7 @@ impl JurusanSma {
             JurusanSma::Ipa => "IPA",
             JurusanSma::Ips => "IPS",
             JurusanSma::Bahasa => "BAHASA",
+            JurusanSma::Agama => "AGAMA",
         }
     }
 
@@ -208,6 +213,7 @@ impl JurusanSma {
             "IPA" => Some(JurusanSma::Ipa),
             "IPS" => Some(JurusanSma::Ips),
             "BAHASA" => Some(JurusanSma::Bahasa),
+            "AGAMA" => Some(JurusanSma::Agama),
             _ => None,
         }
     }
@@ -282,10 +288,10 @@ pub fn format_jalur_sekolah(
 ) -> String {
     match (jenis, kurikulum, jurusan_sma) {
         (JenisSekolah::Sma, Some(KurikulumSma::Kurtilas), Some(j)) => {
-            format!("SMA · Jurusan (Kurtilas) · {}", j.label_id())
+            format!("SMA/MA · Jurusan (Kurtilas) · {}", j.label_id())
         }
         (JenisSekolah::Sma, Some(KurikulumSma::Km), None) => {
-            "SMA · Tanpa Jurusan (KM)".to_string()
+            "SMA/MA · Tanpa Jurusan (KM)".to_string()
         }
         (JenisSekolah::Smk, None, None) => match jurusan_smk.map(str::trim).filter(|s| !s.is_empty())
         {

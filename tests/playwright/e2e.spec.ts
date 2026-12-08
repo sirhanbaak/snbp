@@ -149,7 +149,8 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await expect(page.getByTestId('prodi-donut-chart')).toBeVisible();
     await expect(page.getByTestId('prodi-donut-pct')).toHaveText('0,00%');
 
-    // Langkah 2: Hierarki Jenis Sekolah & Jurusan (SMA -> Kurtilas/KM, SMK)
+    // Langkah 2: Hierarki Jenis Sekolah & Jurusan (SMA/MA -> Kurtilas/KM, SMK)
+    await expect(page.locator('#pilih-sekolah-sma')).toContainText('SMA/MA');
     await page.locator('#pilih-sekolah-sma').click();
     await expect(page.locator('#pilih-kurikulum-kurtilas')).toBeVisible();
     await expect(page.locator('#pilih-kurikulum-km')).toBeVisible();
@@ -158,6 +159,7 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await expect(page.locator('#pilih-jurusan-ipa')).toBeVisible();
     await expect(page.locator('#pilih-jurusan-ips')).toBeVisible();
     await expect(page.locator('#pilih-jurusan-bahasa')).toBeVisible();
+    await expect(page.locator('#pilih-jurusan-agama')).toBeVisible();
 
     await page.locator('#pilih-kurikulum-km').click();
     await expect(page.locator('#pilih-jurusan-ipa')).toBeHidden();
@@ -185,7 +187,7 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await page.locator('#pilih-kurikulum-kurtilas').click();
     await page.locator('#pilih-jurusan-ipa').click();
     await expect(page.getByTestId('jalur-sekolah-terpilih')).toContainText(
-      'SMA · Jurusan (Kurtilas) · IPA',
+      'SMA/MA · Jurusan (Kurtilas) · IPA',
     );
 
     await page.selectOption('#select-mapel-1', KODE_MAPEL_E2E);
@@ -215,7 +217,7 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     // Perbaiki menjadi tepat 100,00%
     await page.fill('#input-bobot-prestasi', '20,00');
     await expect(page.getByTestId('live-total-status')).toContainText('100,00% (Tepat & Valid)');
-    await expect(page.getByTestId('prodi-donut-pct')).toHaveText('1,85%');
+    await expect(page.getByTestId('prodi-donut-pct')).toHaveText('1,82%');
 
     // Tambahkan 2 jurusan SMK sekaligus dengan pemetaan mapel & bobot seragam pada Prodi yang sama
     await page.locator('#pilih-sekolah-smk').click();
@@ -231,7 +233,7 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await page.fill('#input-bobot-1', '75,00');
     await page.fill('#input-bobot-prestasi', '25,00');
     await expect(page.getByTestId('live-total-status')).toContainText('100,00% (Tepat & Valid)');
-    await expect(page.getByTestId('prodi-donut-pct')).toHaveText('5,56%');
+    await expect(page.getByTestId('prodi-donut-pct')).toHaveText('5,45%');
     await expect(page.getByTestId('daftar-jalur-terkonfigurasi')).toContainText(
       'Jalur yang Dikonfigurasi untuk Prodi Ini (3)',
     );
@@ -241,7 +243,7 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     const modal = page.getByRole('dialog');
     await expect(modal).toContainText('Ringkasan Pemetaan Sebelum Disimpan');
     await expect(modal).toContainText(NAMA_PRODI_E2E);
-    await expect(modal).toContainText('SMA · Jurusan (Kurtilas) · IPA');
+    await expect(modal).toContainText('SMA/MA · Jurusan (Kurtilas) · IPA');
     await expect(modal).toContainText('SMK · Pengembangan Perangkat Lunak dan Gim');
     await expect(modal).toContainText('SMK · Teknik Jaringan Komputer dan Telekomunikasi');
     await modal.getByRole('button', { name: 'Konfirmasi & Simpan' }).click();
@@ -255,7 +257,7 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await page.selectOption('#filter-mapel', KODE_MAPEL_E2E);
     const row = page.locator('.data-table tbody tr', { hasText: NAMA_PRODI_E2E });
     await expect(row).toHaveCount(1);
-    await expect(row).toContainText('SMA · Jurusan (Kurtilas) · IPA');
+    await expect(row).toContainText('SMA/MA · Jurusan (Kurtilas) · IPA');
 
     // Toggle status aktif -> nonaktif
     await row.getByRole('button', { name: 'Nonaktifkan' }).click();

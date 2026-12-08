@@ -74,17 +74,17 @@ pub fn validasi_pemetaan(input: &PemetaanInput) -> Result<PemetaanTervalidasi, V
     match input.jenis_sekolah {
         JenisSekolah::Sma => {
             if jurusan_smk_raw.is_some() {
-                errors.push("SMA tidak menggunakan pilihan jurusan SMK.".to_string());
+                errors.push("SMA/MA tidak menggunakan pilihan jurusan SMK.".to_string());
             }
             match input.kurikulum_sma {
                 None => errors.push(
-                    "Untuk SMA, wajib memilih Jurusan (Kurtilas) atau Tanpa Jurusan (KM)."
+                    "Untuk SMA/MA, wajib memilih Jurusan (Kurtilas) atau Tanpa Jurusan (KM)."
                         .to_string(),
                 ),
                 Some(KurikulumSma::Kurtilas) => {
                     if input.jurusan_sma.is_none() {
                         errors.push(
-                            "Untuk SMA Jurusan (Kurtilas), wajib memilih jurusan (IPA, IPS, atau BAHASA)."
+                            "Untuk SMA/MA Jurusan (Kurtilas), wajib memilih jurusan (IPA, IPS, BAHASA, atau AGAMA)."
                                 .to_string(),
                         );
                     }
@@ -92,7 +92,7 @@ pub fn validasi_pemetaan(input: &PemetaanInput) -> Result<PemetaanTervalidasi, V
                 Some(KurikulumSma::Km) => {
                     if input.jurusan_sma.is_some() {
                         errors.push(
-                            "SMA Tanpa Jurusan (KM) tidak boleh memiliki pilihan jurusan."
+                            "SMA/MA Tanpa Jurusan (KM) tidak boleh memiliki pilihan jurusan."
                                 .to_string(),
                         );
                     }
@@ -102,7 +102,7 @@ pub fn validasi_pemetaan(input: &PemetaanInput) -> Result<PemetaanTervalidasi, V
         JenisSekolah::Smk => {
             if input.kurikulum_sma.is_some() || input.jurusan_sma.is_some() {
                 errors.push(
-                    "SMK tidak menggunakan pilihan kurikulum atau jurusan SMA.".to_string(),
+                    "SMK tidak menggunakan pilihan kurikulum atau jurusan SMA/MA.".to_string(),
                 );
             }
             match jurusan_smk_raw {
@@ -300,7 +300,12 @@ mod tests {
     fn test_validasi_hierarki_jenis_sekolah_dan_jurusan() {
         assert_eq!(DAFTAR_JURUSAN_SMK.len(), 50);
 
-        for jurusan in [JurusanSma::Ipa, JurusanSma::Ips, JurusanSma::Bahasa] {
+        for jurusan in [
+            JurusanSma::Ipa,
+            JurusanSma::Ips,
+            JurusanSma::Bahasa,
+            JurusanSma::Agama,
+        ] {
             let ok = sample_input(JenisSekolah::Sma, Some(KurikulumSma::Kurtilas), Some(jurusan), None);
             assert!(validasi_pemetaan(&ok).is_ok());
         }

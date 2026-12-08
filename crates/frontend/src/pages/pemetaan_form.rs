@@ -13,7 +13,7 @@ use shared::{
 };
 use uuid::Uuid;
 
-const TOTAL_JALUR_PRODI: usize = 4 + DAFTAR_JURUSAN_SMK.len();
+const TOTAL_JALUR_PRODI: usize = 5 + DAFTAR_JURUSAN_SMK.len();
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct StatistikProdi {
@@ -463,13 +463,13 @@ pub fn PemetaanFormPage() -> impl IntoView {
                 format_jalur_sekolah(JenisSekolah::Sma, Some(KurikulumSma::Kurtilas), Some(j), None)
             }
             (Some(JenisSekolah::Sma), Some(KurikulumSma::Kurtilas), None) => {
-                "SMA · Jurusan (Kurtilas) · (Pilih IPA / IPS / BAHASA)".to_string()
+                "SMA/MA · Jurusan (Kurtilas) · (Pilih IPA / IPS / BAHASA / AGAMA)".to_string()
             }
             (Some(JenisSekolah::Sma), Some(KurikulumSma::Km), _) => {
                 format_jalur_sekolah(JenisSekolah::Sma, Some(KurikulumSma::Km), None, None)
             }
             (Some(JenisSekolah::Sma), None, _) => {
-                "SMA · (Pilih Jurusan Kurtilas atau Tanpa Jurusan KM)".to_string()
+                "SMA/MA · (Pilih Jurusan Kurtilas atau Tanpa Jurusan KM)".to_string()
             }
             (Some(JenisSekolah::Smk), _, _) => match smk_list.len() {
                 0 => "SMK · (Pilih minimal 1 jurusan SMK)".to_string(),
@@ -509,7 +509,7 @@ pub fn PemetaanFormPage() -> impl IntoView {
                 if cur_keys.is_empty() {
                     match js {
                         JenisSekolah::Sma => errs.push(
-                            "Lengkapi pilihan kurikulum dan jurusan SMA pada Langkah 2."
+                            "Lengkapi pilihan kurikulum dan jurusan SMA/MA pada Langkah 2."
                                 .to_string(),
                         ),
                         JenisSekolah::Smk => {
@@ -770,7 +770,7 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                     }
                                                 }
                                             >
-                                                "SMA"
+                                                "SMA/MA"
                                                 {move || {
                                                     let cnt = draf_jalur.get().iter().filter(|d| d.jalur.jenis_sekolah == JenisSekolah::Sma).count();
                                                     (cnt > 0).then(|| view! { <span class="pill-count">{cnt}</span> })
@@ -801,8 +801,8 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                     <Show when=move || jenis_sekolah.get() == Some(JenisSekolah::Sma)>
                                         <div class="tree-branch">
                                             <div>
-                                                <span class="tree-level-label">"Pilihan Kurikulum SMA"</span>
-                                                <div class="choice-row" role="group" aria-label="Pilih Kurikulum SMA">
+                                                <span class="tree-level-label">"Pilihan Kurikulum SMA/MA"</span>
+                                                <div class="choice-row" role="group" aria-label="Pilih Kurikulum SMA/MA">
                                                     <button
                                                         id="pilih-kurikulum-kurtilas"
                                                         type="button"
@@ -862,6 +862,7 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                                 ("pilih-jurusan-ipa", JurusanSma::Ipa),
                                                                 ("pilih-jurusan-ips", JurusanSma::Ips),
                                                                 ("pilih-jurusan-bahasa", JurusanSma::Bahasa),
+                                                                ("pilih-jurusan-agama", JurusanSma::Agama),
                                                             ] )
                                                             .into_iter()
                                                             .map(|(btn_id, jur)| {
@@ -1609,14 +1610,14 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                     <div class="donut-legend-row">
                                         <span class="donut-legend-left">
                                             <span class="donut-swatch swatch-kurtilas"></span>
-                                            "SMA Kurtilas"
+                                            "SMA/MA Kurtilas"
                                         </span>
-                                        <strong class="mono">{move || format!("{}/3", statistik_prodi.get().valid_kurtilas)}</strong>
+                                        <strong class="mono">{move || format!("{}/4", statistik_prodi.get().valid_kurtilas)}</strong>
                                     </div>
                                     <div class="donut-legend-row">
                                         <span class="donut-legend-left">
                                             <span class="donut-swatch swatch-km"></span>
-                                            "SMA Tanpa Jurusan (KM)"
+                                            "SMA/MA Tanpa Jurusan (KM)"
                                         </span>
                                         <strong class="mono">{move || format!("{}/1", statistik_prodi.get().valid_km)}</strong>
                                     </div>

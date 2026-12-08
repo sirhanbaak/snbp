@@ -123,7 +123,7 @@ pub fn PemetaanListPage() -> impl IntoView {
                 <div>
                     <h1 class="page-title">"Daftar Pemetaan Mata Pelajaran"</h1>
                     <p class="page-subtitle">
-                        "Kelola pemetaan program studi dengan 1 atau maksimal 2 mata pelajaran rapor SMA/SMK dan bobot penilaian (total wajib 100,00%)."
+                        "Kelola pemetaan program studi dengan 1 atau maksimal 2 mata pelajaran rapor SMA/MA/SMK dan bobot penilaian (total wajib 100,00%)."
                     </p>
                 </div>
                 <A href="/pemetaan/baru" attr:class="btn btn-primary">
@@ -213,7 +213,7 @@ pub fn PemetaanListPage() -> impl IntoView {
                             }
                         >
                             <option value="semua">"Semua Jenis Sekolah"</option>
-                            <option value="SMA">"SMA"</option>
+                            <option value="SMA">"SMA/MA"</option>
                             <option value="SMK">"SMK"</option>
                         </select>
                     </div>

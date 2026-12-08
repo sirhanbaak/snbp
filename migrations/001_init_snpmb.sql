@@ -81,7 +81,7 @@ CREATE TABLE IF NOT EXISTS pemetaan_mapel (
     CONSTRAINT pemetaan_jalur_sekolah_chk CHECK (
         (jenis_sekolah = 'SMK' AND kurikulum_sma IS NULL AND jurusan_sma IS NULL AND jurusan_smk IS NOT NULL AND LENGTH(TRIM(jurusan_smk)) > 0)
         OR (jenis_sekolah = 'SMA' AND kurikulum_sma = 'km' AND jurusan_sma IS NULL AND jurusan_smk IS NULL)
-        OR (jenis_sekolah = 'SMA' AND kurikulum_sma = 'kurtilas' AND jurusan_sma IN ('IPA', 'IPS', 'BAHASA') AND jurusan_smk IS NULL)
+        OR (jenis_sekolah = 'SMA' AND kurikulum_sma = 'kurtilas' AND jurusan_sma IN ('IPA', 'IPS', 'BAHASA', 'AGAMA') AND jurusan_smk IS NULL)
     ),
     CONSTRAINT pemetaan_mapel_tidak_duplikat_chk CHECK (
         kode_mapel_2 IS NULL OR kode_mapel_2 <> kode_mapel_1
@@ -151,7 +151,7 @@ BEGIN
       AND t.relname = 'pemetaan_mapel'
       AND c.conname = 'pemetaan_jalur_sekolah_chk';
 
-    IF chk_def IS NOT NULL AND POSITION('jurusan_smk' IN chk_def) = 0 THEN
+    IF chk_def IS NOT NULL AND (POSITION('jurusan_smk' IN chk_def) = 0 OR POSITION('AGAMA' IN chk_def) = 0) THEN
         ALTER TABLE pemetaan_mapel DROP CONSTRAINT pemetaan_jalur_sekolah_chk;
         chk_def := NULL;
     END IF;
@@ -161,7 +161,7 @@ BEGIN
             ADD CONSTRAINT pemetaan_jalur_sekolah_chk CHECK (
                 (jenis_sekolah = 'SMK' AND kurikulum_sma IS NULL AND jurusan_sma IS NULL AND jurusan_smk IS NOT NULL AND LENGTH(TRIM(jurusan_smk)) > 0)
                 OR (jenis_sekolah = 'SMA' AND kurikulum_sma = 'km' AND jurusan_sma IS NULL AND jurusan_smk IS NULL)
-                OR (jenis_sekolah = 'SMA' AND kurikulum_sma = 'kurtilas' AND jurusan_sma IN ('IPA', 'IPS', 'BAHASA') AND jurusan_smk IS NULL)
+                OR (jenis_sekolah = 'SMA' AND kurikulum_sma = 'kurtilas' AND jurusan_sma IN ('IPA', 'IPS', 'BAHASA', 'AGAMA') AND jurusan_smk IS NULL)
             );
     END IF;
 

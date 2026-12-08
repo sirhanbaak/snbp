@@ -20,8 +20,8 @@ use uuid::Uuid;
 const PEMETAAN_LABEL_MAP: &[(&str, &str)] = &[
     ("program_studi_id", "Program Studi"),
     ("jenis_sekolah", "Jenis Sekolah"),
-    ("kurikulum_sma", "Kurikulum SMA"),
-    ("jurusan_sma", "Jurusan SMA"),
+    ("kurikulum_sma", "Kurikulum SMA/MA"),
+    ("jurusan_sma", "Jurusan SMA/MA"),
     ("jurusan_smk", "Jurusan SMK"),
     ("kode_mapel_1", "Mata Pelajaran 1"),
     ("kode_mapel_2", "Mata Pelajaran 2"),
@@ -271,7 +271,7 @@ pub async fn list_pemetaan(
         .map(|s| {
             JenisSekolah::dari_str(s)
                 .map(|js| js.as_str().to_string())
-                .ok_or_else(|| AppError::bad_request("Filter jenis sekolah harus 'SMA' atau 'SMK'."))
+                .ok_or_else(|| AppError::bad_request("Filter jenis sekolah harus 'SMA' (SMA/MA) atau 'SMK'."))
         })
         .transpose()?;
 
