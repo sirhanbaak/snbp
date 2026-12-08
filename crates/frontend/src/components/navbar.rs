@@ -120,6 +120,9 @@ pub fn AppShell(children: ChildrenFn) -> impl IntoView {
 
                         <Show when=move || ctx.user.get().is_some_and(|u| u.peran == Peran::Administrator)>
                             <div class="nav-group-label">"Administrasi"</div>
+                            <A href="/admin/fakultas" attr:class="nav-link" on:click=move |_| ctx.menu_terbuka.set(false)>
+                                "Fakultas"
+                            </A>
                             <A href="/admin/prodi" attr:class="nav-link" on:click=move |_| ctx.menu_terbuka.set(false)>
                                 "Program Studi"
                             </A>

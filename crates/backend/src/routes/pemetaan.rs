@@ -134,7 +134,7 @@ const SELECT_PEMETAAN_BASE: &str = "
         ps.kode_prodi,
         ps.nama_prodi,
         ps.jenjang,
-        ps.fakultas,
+        COALESCE(f.nama_fakultas, ps.fakultas) AS fakultas,
         pm.kode_mapel_1,
         m1.nama_mapel AS nama_mapel_1,
         pm.kode_mapel_2,
@@ -153,6 +153,7 @@ const SELECT_PEMETAAN_BASE: &str = "
         pm.diubah_pada
     FROM pemetaan_mapel pm
     JOIN program_studi ps ON ps.id = pm.program_studi_id
+    LEFT JOIN fakultas f ON f.fakultas_id = ps.fakultas_id
     JOIN mata_pelajaran m1 ON m1.kode_mapel = pm.kode_mapel_1
     LEFT JOIN mata_pelajaran m2 ON m2.kode_mapel = pm.kode_mapel_2
     JOIN pengguna u1 ON u1.id = pm.dibuat_oleh

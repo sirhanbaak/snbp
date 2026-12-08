@@ -10,10 +10,11 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use shared::{
     parse_csv_mata_pelajaran, parse_csv_program_studi, templat_csv_mata_pelajaran,
-    templat_csv_program_studi, AksiLog, ImporReferensiRequest, ImporReferensiResponse,
-    MataPelajaranDto, MataPelajaranInput, ProgramStudiDto, ProgramStudiInput,
+    templat_csv_program_studi, AksiLog, FakultasDto, FakultasInput, ImporReferensiRequest,
+    ImporReferensiResponse, MataPelajaranDto, MataPelajaranInput, ProgramStudiDto,
+    ProgramStudiInput,
 };
-use sqlx::Row;
+use sqlx::{Postgres, Row, Transaction};
 use uuid::Uuid;
 
 #[derive(Debug, Deserialize)]
@@ -21,20 +22,41 @@ pub struct ReferensiQuery {
     pub aktif_only: Option<bool>,
 }
 
+const FAKULTAS_LABEL_MAP: &[(&str, &str)] = &[
+    ("fakultas_id", "ID Fakultas"),
+    ("nama_fakultas", "Nama Fakultas"),
+    ("kode_fakultas", "Kode Fakultas"),
+    ("aktif", "Status Aktif"),
+];
+
 const PRODI_LABEL_MAP: &[(&str, &str)] = &[
     ("kode_prodi", "Kode Program Studi"),
     ("nama_prodi", "Nama Program Studi"),
     ("jenjang", "Jenjang"),
+    ("fakultas_id", "ID Fakultas"),
     ("fakultas", "Fakultas"),
     ("aktif", "Status Aktif"),
 ];
 
-const MAPEL_LABEL_MAP: &[(&str, &str)] = &[
-    ("kode_mapel", "Kode Mata Pelajaran"),
-    ("nama_mapel", "Nama Mata Pelajaran"),
-    ("kelompok", "Kelompok"),
-    ("aktif", "Status Aktif"),
-];
+const SELECT_PRODI_BASE: &str = "
+    SELECT ps.id, ps.kode_prodi, ps.nama_prodi, ps.jenjang,
+           COALESCE(f.nama_fakultas, ps.fakultas) AS fakultas,
+           ps.fakultas_id, f.kode_fakultas, ps.aktif, ps.is_contoh,
+           ps.dibuat_pada, ps.diubah_pada
+    FROM program_studi ps
+    LEFT JOIN fakultas f ON f.fakultas_id = ps.fakultas_id
+";
+
+fn row_to_fakultas_dto(row: &sqlx::postgres::PgRow) -> Result<FakultasDto, AppError> {
+    Ok(FakultasDto {
+        fakultas_id: row.try_get("fakultas_id")?,
+        nama_fakultas: row.try_get("nama_fakultas")?,
+        kode_fakultas: row.try_get("kode_fakultas")?,
+        aktif: row.try_get("aktif")?,
+        dibuat_pada: row.try_get("dibuat_pada")?,
+        diubah_pada: row.try_get("diubah_pada")?,
+    })
+}
 
 fn row_to_prodi_dto(row: &sqlx::postgres::PgRow) -> Result<ProgramStudiDto, AppError> {
     Ok(ProgramStudiDto {
@@ -43,11 +65,139 @@ fn row_to_prodi_dto(row: &sqlx::postgres::PgRow) -> Result<ProgramStudiDto, AppE
         nama_prodi: row.try_get("nama_prodi")?,
         jenjang: row.try_get("jenjang")?,
         fakultas: row.try_get("fakultas")?,
+        fakultas_id: row.try_get("fakultas_id")?,
+        kode_fakultas: row.try_get("kode_fakultas")?,
         aktif: row.try_get("aktif")?,
         is_contoh: row.try_get("is_contoh")?,
         dibuat_pada: row.try_get("dibuat_pada")?,
         diubah_pada: row.try_get("diubah_pada")?,
     })
+}
+
+fn validasi_fakultas_input(input: &FakultasInput) -> Result<FakultasInput, Vec<String>> {
+    let mut err = Vec::new();
+    let nama = input.nama_fakultas.trim().to_string();
+    let kode = input.kode_fakultas.trim().to_string();
+    if input.fakultas_id <= 0 {
+        err.push("ID fakultas (fakultas_id) wajib bilangan bulat positif.".to_string());
+    }
+    if nama.is_empty() || nama.len() > 150 {
+        err.push("Nama fakultas wajib diisi (maksimal 150 karakter).".to_string());
+    }
+    if kode.is_empty() || kode.len() > 16 {
+        err.push("Kode fakultas wajib diisi (maksimal 16 karakter).".to_string());
+    }
+    if err.is_empty() {
+        Ok(FakultasInput {
+            fakultas_id: input.fakultas_id,
+            nama_fakultas: nama,
+            kode_fakultas: kode,
+            aktif: input.aktif,
+        })
+    } else {
+        Err(err)
+    }
+}
+
+async fn resolve_fakultas_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    fakultas_id: Option<i32>,
+    fakultas_text: &str,
+) -> Result<(Option<i32>, String), AppError> {
+    if let Some(fid) = fakultas_id {
+        let row = sqlx::query(
+            "SELECT fakultas_id, nama_fakultas FROM fakultas WHERE fakultas_id = $1",
+        )
+        .bind(fid)
+        .fetch_optional(&mut **tx)
+        .await?;
+        let Some(row) = row else {
+            return Err(AppError::validation(
+                "Referensi fakultas tidak ditemukan.",
+                vec![format!("Fakultas dengan ID {fid} tidak terdaftar pada tabel referensi.")],
+            ));
+        };
+        let nama: String = row.try_get("nama_fakultas")?;
+        return Ok((Some(fid), nama));
+    }
+
+    let trimmed = fakultas_text.trim();
+    if trimmed.is_empty() {
+        return Err(AppError::validation(
+            "Data program studi tidak valid.",
+            vec!["Fakultas wajib dipilih atau diisi.".to_string()],
+        ));
+    }
+
+    if let Ok(fid_num) = trimmed.parse::<i32>() {
+        if let Some(row) = sqlx::query(
+            "SELECT fakultas_id, nama_fakultas FROM fakultas WHERE fakultas_id = $1",
+        )
+        .bind(fid_num)
+        .fetch_optional(&mut **tx)
+        .await?
+        {
+            let fid: i32 = row.try_get("fakultas_id")?;
+            let nama: String = row.try_get("nama_fakultas")?;
+            return Ok((Some(fid), nama));
+        }
+    }
+
+    let tanpa_awalan = trimmed
+        .strip_prefix("Fakultas ")
+        .or_else(|| trimmed.strip_prefix("fakultas "))
+        .or_else(|| trimmed.strip_prefix("FAKULTAS "))
+        .unwrap_or(trimmed)
+        .trim();
+
+    let alias_id = match tanpa_awalan.to_ascii_uppercase().as_str() {
+        "FH" => Some(1),
+        "FEB" => Some(2),
+        "FAPERTA" => Some(3),
+        "FT" => Some(4),
+        "FISIP" => Some(5),
+        "FKIP" => Some(6),
+        "FAHUTAN" => Some(7),
+        "FMIPA" | "MIPA" => Some(8),
+        "FK" => Some(9),
+        _ => None,
+    };
+
+    let matched = if let Some(aid) = alias_id {
+        sqlx::query("SELECT fakultas_id, nama_fakultas FROM fakultas WHERE fakultas_id = $1")
+            .bind(aid)
+            .fetch_optional(&mut **tx)
+            .await?
+    } else {
+        sqlx::query(
+            "SELECT fakultas_id, nama_fakultas
+             FROM fakultas
+             WHERE LOWER(TRIM(nama_fakultas)) = LOWER($1)
+                OR LOWER(TRIM(kode_fakultas)) = LOWER($2)
+             LIMIT 1",
+        )
+        .bind(tanpa_awalan)
+        .bind(trimmed)
+        .fetch_optional(&mut **tx)
+        .await?
+    };
+
+    if let Some(row) = matched {
+        let fid: i32 = row.try_get("fakultas_id")?;
+        let nama: String = row.try_get("nama_fakultas")?;
+        Ok((Some(fid), nama))
+    } else {
+        Ok((None, trimmed.to_string()))
+    }
+}
+
+async fn fetch_prodi_by_id_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+) -> Result<Option<ProgramStudiDto>, AppError> {
+    let sql = format!("{SELECT_PRODI_BASE} WHERE ps.id = $1");
+    let row = sqlx::query(&sql).bind(id).fetch_optional(&mut **tx).await?;
+    row.as_ref().map(row_to_prodi_dto).transpose()
 }
 
 fn row_to_mapel_dto(row: &sqlx::postgres::PgRow) -> Result<MataPelajaranDto, AppError> {
@@ -61,6 +211,13 @@ fn row_to_mapel_dto(row: &sqlx::postgres::PgRow) -> Result<MataPelajaranDto, App
         diubah_pada: row.try_get("diubah_pada")?,
     })
 }
+
+const MAPEL_LABEL_MAP: &[(&str, &str)] = &[
+    ("kode_mapel", "Kode Mata Pelajaran"),
+    ("nama_mapel", "Nama Mata Pelajaran"),
+    ("kelompok", "Kelompok"),
+    ("aktif", "Status Aktif"),
+];
 
 fn validasi_prodi_input(input: &ProgramStudiInput) -> Result<ProgramStudiInput, Vec<String>> {
     let mut err = Vec::new();
@@ -77,7 +234,7 @@ fn validasi_prodi_input(input: &ProgramStudiInput) -> Result<ProgramStudiInput, 
     if jenjang.is_empty() || jenjang.len() > 20 {
         err.push("Jenjang wajib diisi (maksimal 20 karakter).".to_string());
     }
-    if fakultas.is_empty() || fakultas.len() > 150 {
+    if (fakultas.is_empty() && input.fakultas_id.is_none()) || fakultas.len() > 150 {
         err.push("Fakultas wajib diisi (maksimal 150 karakter).".to_string());
     }
     if err.is_empty() {
@@ -86,6 +243,7 @@ fn validasi_prodi_input(input: &ProgramStudiInput) -> Result<ProgramStudiInput, 
             nama_prodi: nama,
             jenjang,
             fakultas,
+            fakultas_id: input.fakultas_id,
             aktif: input.aktif,
         })
     } else {
@@ -121,21 +279,210 @@ fn validasi_mapel_input(input: &MataPelajaranInput) -> Result<MataPelajaranInput
     }
 }
 
+pub async fn list_fakultas(
+    PenggunaTerautentikasi(_user): PenggunaTerautentikasi,
+    State(state): State<AppState>,
+    Query(q): Query<ReferensiQuery>,
+) -> Result<Json<Vec<FakultasDto>>, AppError> {
+    let aktif_only = q.aktif_only.unwrap_or(false);
+    let rows = sqlx::query(
+        "SELECT fakultas_id, nama_fakultas, kode_fakultas, aktif, dibuat_pada, diubah_pada
+         FROM fakultas
+         WHERE ($1 = FALSE OR aktif = TRUE)
+         ORDER BY fakultas_id ASC",
+    )
+    .bind(aktif_only)
+    .fetch_all(&state.pool)
+    .await?;
+
+    rows.iter()
+        .map(row_to_fakultas_dto)
+        .collect::<Result<Vec<_>, _>>()
+        .map(Json)
+}
+
+pub async fn create_fakultas(
+    HanyaAdmin(admin): HanyaAdmin,
+    State(state): State<AppState>,
+    Json(input): Json<FakultasInput>,
+) -> Result<(StatusCode, Json<FakultasDto>), AppError> {
+    let valid = validasi_fakultas_input(&input)
+        .map_err(|r| AppError::validation("Data fakultas tidak valid.", r))?;
+
+    let mut tx = state.pool.begin().await?;
+    let row = sqlx::query(
+        "INSERT INTO fakultas (fakultas_id, nama_fakultas, kode_fakultas, aktif)
+         VALUES ($1, $2, $3, $4)
+         RETURNING fakultas_id, nama_fakultas, kode_fakultas, aktif, dibuat_pada, diubah_pada",
+    )
+    .bind(valid.fakultas_id)
+    .bind(&valid.nama_fakultas)
+    .bind(&valid.kode_fakultas)
+    .bind(valid.aktif)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    let dto = row_to_fakultas_dto(&row)?;
+    let sesudah = serde_json::to_value(&valid).unwrap_or(Value::Null);
+    let perubahan = hitung_perubahan(&json!({}), &sesudah, FAKULTAS_LABEL_MAP);
+    catat_log_perubahan(
+        &mut tx,
+        CatatLogParams {
+            tabel_target: "fakultas",
+            record_id: &dto.fakultas_id.to_string(),
+            aksi: AksiLog::Tambah,
+            pelaku: &admin,
+            data_sebelum: None,
+            data_sesudah: Some(&sesudah),
+            daftar_perubahan: &perubahan,
+        },
+    )
+    .await?;
+
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(dto)))
+}
+
+pub async fn update_fakultas(
+    HanyaAdmin(admin): HanyaAdmin,
+    State(state): State<AppState>,
+    Path(fakultas_id): Path<i32>,
+    Json(input): Json<FakultasInput>,
+) -> Result<Json<FakultasDto>, AppError> {
+    let valid = validasi_fakultas_input(&FakultasInput {
+        fakultas_id,
+        nama_fakultas: input.nama_fakultas,
+        kode_fakultas: input.kode_fakultas,
+        aktif: input.aktif,
+    })
+    .map_err(|r| AppError::validation("Data fakultas tidak valid.", r))?;
+
+    let mut tx = state.pool.begin().await?;
+    let before_row = sqlx::query(
+        "SELECT fakultas_id, nama_fakultas, kode_fakultas, aktif, dibuat_pada, diubah_pada
+         FROM fakultas WHERE fakultas_id = $1",
+    )
+    .bind(fakultas_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(before_row) = before_row else {
+        return Err(AppError::not_found("Fakultas tidak ditemukan."));
+    };
+    let sebelum_dto = row_to_fakultas_dto(&before_row)?;
+
+    let row = sqlx::query(
+        "UPDATE fakultas
+         SET nama_fakultas = $1, kode_fakultas = $2, aktif = $3, diubah_pada = now()
+         WHERE fakultas_id = $4
+         RETURNING fakultas_id, nama_fakultas, kode_fakultas, aktif, dibuat_pada, diubah_pada",
+    )
+    .bind(&valid.nama_fakultas)
+    .bind(&valid.kode_fakultas)
+    .bind(valid.aktif)
+    .bind(fakultas_id)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    sqlx::query(
+        "UPDATE program_studi
+         SET fakultas = $1, diubah_pada = now()
+         WHERE fakultas_id = $2",
+    )
+    .bind(&valid.nama_fakultas)
+    .bind(fakultas_id)
+    .execute(&mut *tx)
+    .await?;
+
+    let dto = row_to_fakultas_dto(&row)?;
+    let sebelum_val = json!({
+        "fakultas_id": sebelum_dto.fakultas_id,
+        "nama_fakultas": sebelum_dto.nama_fakultas,
+        "kode_fakultas": sebelum_dto.kode_fakultas,
+        "aktif": sebelum_dto.aktif,
+    });
+    let sesudah_val = serde_json::to_value(&valid).unwrap_or(Value::Null);
+    let perubahan = hitung_perubahan(&sebelum_val, &sesudah_val, FAKULTAS_LABEL_MAP);
+
+    catat_log_perubahan(
+        &mut tx,
+        CatatLogParams {
+            tabel_target: "fakultas",
+            record_id: &fakultas_id.to_string(),
+            aksi: AksiLog::Ubah,
+            pelaku: &admin,
+            data_sebelum: Some(&sebelum_val),
+            data_sesudah: Some(&sesudah_val),
+            daftar_perubahan: &perubahan,
+        },
+    )
+    .await?;
+
+    tx.commit().await?;
+    Ok(Json(dto))
+}
+
+pub async fn delete_fakultas(
+    HanyaAdmin(admin): HanyaAdmin,
+    State(state): State<AppState>,
+    Path(fakultas_id): Path<i32>,
+) -> Result<StatusCode, AppError> {
+    let mut tx = state.pool.begin().await?;
+    let before_row = sqlx::query(
+        "SELECT fakultas_id, nama_fakultas, kode_fakultas, aktif, dibuat_pada, diubah_pada
+         FROM fakultas WHERE fakultas_id = $1",
+    )
+    .bind(fakultas_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(before_row) = before_row else {
+        return Err(AppError::not_found("Fakultas tidak ditemukan."));
+    };
+    let sebelum_dto = row_to_fakultas_dto(&before_row)?;
+
+    sqlx::query("DELETE FROM fakultas WHERE fakultas_id = $1")
+        .bind(fakultas_id)
+        .execute(&mut *tx)
+        .await?;
+
+    let sebelum_val = json!({
+        "fakultas_id": sebelum_dto.fakultas_id,
+        "nama_fakultas": sebelum_dto.nama_fakultas,
+        "kode_fakultas": sebelum_dto.kode_fakultas,
+        "aktif": sebelum_dto.aktif,
+    });
+    catat_log_perubahan(
+        &mut tx,
+        CatatLogParams {
+            tabel_target: "fakultas",
+            record_id: &fakultas_id.to_string(),
+            aksi: AksiLog::Hapus,
+            pelaku: &admin,
+            data_sebelum: Some(&sebelum_val),
+            data_sesudah: None,
+            daftar_perubahan: &[],
+        },
+    )
+    .await?;
+
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn list_prodi(
     PenggunaTerautentikasi(_user): PenggunaTerautentikasi,
     State(state): State<AppState>,
     Query(q): Query<ReferensiQuery>,
 ) -> Result<Json<Vec<ProgramStudiDto>>, AppError> {
     let aktif_only = q.aktif_only.unwrap_or(false);
-    let rows = sqlx::query(
-        "SELECT id, kode_prodi, nama_prodi, jenjang, fakultas, aktif, is_contoh, dibuat_pada, diubah_pada
-         FROM program_studi
-         WHERE ($1 = FALSE OR aktif = TRUE)
-         ORDER BY nama_prodi ASC, kode_prodi ASC",
-    )
-    .bind(aktif_only)
-    .fetch_all(&state.pool)
-    .await?;
+    let sql = format!(
+        "{SELECT_PRODI_BASE}
+         WHERE ($1 = FALSE OR ps.aktif = TRUE)
+         ORDER BY ps.nama_prodi ASC, ps.kode_prodi ASC"
+    );
+    let rows = sqlx::query(&sql)
+        .bind(aktif_only)
+        .fetch_all(&state.pool)
+        .await?;
 
     rows.iter()
         .map(row_to_prodi_dto)
@@ -174,21 +521,34 @@ pub async fn create_prodi(
         .map_err(|r| AppError::validation("Data program studi tidak valid.", r))?;
 
     let mut tx = state.pool.begin().await?;
-    let row = sqlx::query(
-        "INSERT INTO program_studi (kode_prodi, nama_prodi, jenjang, fakultas, aktif, is_contoh)
-         VALUES ($1, $2, $3, $4, $5, FALSE)
-         RETURNING id, kode_prodi, nama_prodi, jenjang, fakultas, aktif, is_contoh, dibuat_pada, diubah_pada",
+    let (resolved_fakultas_id, resolved_fakultas_nama) =
+        resolve_fakultas_tx(&mut tx, valid.fakultas_id, &valid.fakultas).await?;
+
+    let inserted_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO program_studi (kode_prodi, nama_prodi, jenjang, fakultas, fakultas_id, aktif, is_contoh)
+         VALUES ($1, $2, $3, $4, $5, $6, FALSE)
+         RETURNING id",
     )
     .bind(&valid.kode_prodi)
     .bind(&valid.nama_prodi)
     .bind(&valid.jenjang)
-    .bind(&valid.fakultas)
+    .bind(&resolved_fakultas_nama)
+    .bind(resolved_fakultas_id)
     .bind(valid.aktif)
     .fetch_one(&mut *tx)
     .await?;
 
-    let dto = row_to_prodi_dto(&row)?;
-    let sesudah = serde_json::to_value(&valid).unwrap_or(Value::Null);
+    let dto = fetch_prodi_by_id_tx(&mut tx, inserted_id)
+        .await?
+        .ok_or_else(|| AppError::internal("Gagal memuat program studi yang baru dibuat."))?;
+    let sesudah = json!({
+        "kode_prodi": dto.kode_prodi,
+        "nama_prodi": dto.nama_prodi,
+        "jenjang": dto.jenjang,
+        "fakultas_id": dto.fakultas_id,
+        "fakultas": dto.fakultas,
+        "aktif": dto.aktif,
+    });
     let perubahan = hitung_perubahan(&json!({}), &sesudah, PRODI_LABEL_MAP);
     catat_log_perubahan(
         &mut tx,
@@ -218,42 +578,47 @@ pub async fn update_prodi(
         .map_err(|r| AppError::validation("Data program studi tidak valid.", r))?;
 
     let mut tx = state.pool.begin().await?;
-    let before_row = sqlx::query(
-        "SELECT id, kode_prodi, nama_prodi, jenjang, fakultas, aktif, is_contoh, dibuat_pada, diubah_pada
-         FROM program_studi WHERE id = $1",
-    )
-    .bind(id)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some(before_row) = before_row else {
+    let Some(sebelum_dto) = fetch_prodi_by_id_tx(&mut tx, id).await? else {
         return Err(AppError::not_found("Program studi tidak ditemukan."));
     };
-    let sebelum_dto = row_to_prodi_dto(&before_row)?;
 
-    let row = sqlx::query(
+    let (resolved_fakultas_id, resolved_fakultas_nama) =
+        resolve_fakultas_tx(&mut tx, valid.fakultas_id, &valid.fakultas).await?;
+
+    sqlx::query(
         "UPDATE program_studi
-         SET kode_prodi = $1, nama_prodi = $2, jenjang = $3, fakultas = $4, aktif = $5, diubah_pada = now()
-         WHERE id = $6
-         RETURNING id, kode_prodi, nama_prodi, jenjang, fakultas, aktif, is_contoh, dibuat_pada, diubah_pada",
+         SET kode_prodi = $1, nama_prodi = $2, jenjang = $3, fakultas = $4, fakultas_id = $5, aktif = $6, diubah_pada = now()
+         WHERE id = $7",
     )
     .bind(&valid.kode_prodi)
     .bind(&valid.nama_prodi)
     .bind(&valid.jenjang)
-    .bind(&valid.fakultas)
+    .bind(&resolved_fakultas_nama)
+    .bind(resolved_fakultas_id)
     .bind(valid.aktif)
     .bind(id)
-    .fetch_one(&mut *tx)
+    .execute(&mut *tx)
     .await?;
 
-    let dto = row_to_prodi_dto(&row)?;
+    let dto = fetch_prodi_by_id_tx(&mut tx, id)
+        .await?
+        .ok_or_else(|| AppError::internal("Gagal memuat program studi setelah pembaruan."))?;
     let sebelum_val = json!({
         "kode_prodi": sebelum_dto.kode_prodi,
         "nama_prodi": sebelum_dto.nama_prodi,
         "jenjang": sebelum_dto.jenjang,
+        "fakultas_id": sebelum_dto.fakultas_id,
         "fakultas": sebelum_dto.fakultas,
         "aktif": sebelum_dto.aktif,
     });
-    let sesudah_val = serde_json::to_value(&valid).unwrap_or(Value::Null);
+    let sesudah_val = json!({
+        "kode_prodi": dto.kode_prodi,
+        "nama_prodi": dto.nama_prodi,
+        "jenjang": dto.jenjang,
+        "fakultas_id": dto.fakultas_id,
+        "fakultas": dto.fakultas,
+        "aktif": dto.aktif,
+    });
     let perubahan = hitung_perubahan(&sebelum_val, &sesudah_val, PRODI_LABEL_MAP);
 
     catat_log_perubahan(
@@ -280,17 +645,9 @@ pub async fn delete_prodi(
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, AppError> {
     let mut tx = state.pool.begin().await?;
-    let before_row = sqlx::query(
-        "SELECT id, kode_prodi, nama_prodi, jenjang, fakultas, aktif, is_contoh, dibuat_pada, diubah_pada
-         FROM program_studi WHERE id = $1",
-    )
-    .bind(id)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some(before_row) = before_row else {
+    let Some(sebelum_dto) = fetch_prodi_by_id_tx(&mut tx, id).await? else {
         return Err(AppError::not_found("Program studi tidak ditemukan."));
     };
-    let sebelum_dto = row_to_prodi_dto(&before_row)?;
 
     sqlx::query("DELETE FROM program_studi WHERE id = $1")
         .bind(id)
@@ -301,6 +658,7 @@ pub async fn delete_prodi(
         "kode_prodi": sebelum_dto.kode_prodi,
         "nama_prodi": sebelum_dto.nama_prodi,
         "jenjang": sebelum_dto.jenjang,
+        "fakultas_id": sebelum_dto.fakultas_id,
         "fakultas": sebelum_dto.fakultas,
         "aktif": sebelum_dto.aktif,
     });
@@ -581,14 +939,18 @@ pub async fn import_prodi(
 
     for (idx, item) in parsed.valid.iter().enumerate() {
         let nomor_baris = idx + 2;
+        let (resolved_fakultas_id, resolved_fakultas_nama) =
+            resolve_fakultas_tx(&mut tx, item.fakultas_id, &item.fakultas).await?;
+
         let res = sqlx::query(
-            "INSERT INTO program_studi (kode_prodi, nama_prodi, jenjang, fakultas, aktif, is_contoh)
-             VALUES ($1, $2, $3, $4, $5, FALSE)",
+            "INSERT INTO program_studi (kode_prodi, nama_prodi, jenjang, fakultas, fakultas_id, aktif, is_contoh)
+             VALUES ($1, $2, $3, $4, $5, $6, FALSE)",
         )
         .bind(&item.kode_prodi)
         .bind(&item.nama_prodi)
         .bind(&item.jenjang)
-        .bind(&item.fakultas)
+        .bind(&resolved_fakultas_nama)
+        .bind(resolved_fakultas_id)
         .bind(item.aktif)
         .execute(&mut *tx)
         .await;

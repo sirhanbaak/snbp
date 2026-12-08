@@ -1695,3 +1695,88 @@ async fn test_upsert_pemetaan_batch_50_smk_cepat_dan_idempoten() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn test_referensi_fakultas_dan_relasi_prodi() {
+    run_isolated(|app, _pool| async move {
+        let login_req = Request::builder()
+            .method("POST")
+            .uri("/api/auth/login-nip")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "nip": "198001012005011001",
+                    "metode": "kata_sandi",
+                    "kredensial": "AdminContoh#2026"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let login_resp = app.clone().oneshot(login_req).await.unwrap();
+        let cookie = extract_cookies(login_resp.headers());
+
+        // 1. Cek GET /api/referensi/fakultas memuat 9 fakultas resmi dari fakultas.csv (ID 1..9)
+        let list_req = Request::builder()
+            .method("GET")
+            .uri("/api/referensi/fakultas")
+            .header(header::COOKIE, &cookie)
+            .body(Body::empty())
+            .unwrap();
+        let list_resp = app.clone().oneshot(list_req).await.unwrap();
+        assert_eq!(list_resp.status(), StatusCode::OK);
+        let list_json = body_json(list_resp).await;
+        let arr = list_json.as_array().unwrap();
+        assert_eq!(arr.len(), 9);
+        assert_eq!(arr[0]["fakultas_id"], 1);
+        assert_eq!(arr[0]["nama_fakultas"], "HUKUM");
+        assert_eq!(arr[0]["kode_fakultas"], "A");
+        assert_eq!(arr[8]["fakultas_id"], 9);
+        assert_eq!(arr[8]["nama_fakultas"], "KEDOKTERAN");
+        assert_eq!(arr[8]["kode_fakultas"], "I");
+
+        // 2. Tambah & ubah fakultas baru lewat /api/admin/fakultas
+        let create_fak = Request::builder()
+            .method("POST")
+            .uri("/api/admin/fakultas")
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "fakultas_id": 10,
+                    "nama_fakultas": "PASCASARJANA",
+                    "kode_fakultas": "J",
+                    "aktif": true
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let create_fak_resp = app.clone().oneshot(create_fak).await.unwrap();
+        assert_eq!(create_fak_resp.status(), StatusCode::CREATED);
+
+        // 3. Buat Program Studi dengan fakultas_id = 4 (TEKNIK) tanpa perlu ketik manual nama fakultas
+        let create_prodi = Request::builder()
+            .method("POST")
+            .uri("/api/admin/prodi")
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "kode_prodi": "TS-S1",
+                    "nama_prodi": "Teknik Sipil",
+                    "jenjang": "S1",
+                    "fakultas": "",
+                    "fakultas_id": 4,
+                    "aktif": true
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let create_prodi_resp = app.clone().oneshot(create_prodi).await.unwrap();
+        assert_eq!(create_prodi_resp.status(), StatusCode::CREATED);
+        let prodi_json = body_json(create_prodi_resp).await;
+        assert_eq!(prodi_json["fakultas_id"], 4);
+        assert_eq!(prodi_json["kode_fakultas"], "D");
+        assert_eq!(prodi_json["fakultas"], "TEKNIK");
+    })
+    .await;
+}

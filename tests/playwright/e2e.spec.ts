@@ -117,8 +117,16 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await expect(page.locator('.toast-item')).toContainText('berhasil diimpor');
     await expect(page.locator('.data-table')).toContainText(KODE_MAPEL_E2E);
 
-    // Impor Program Studi
+    // Cek halaman Referensi Fakultas memuat 9 fakultas resmi (HUKUM..KEDOKTERAN, kode A..I)
+    await page.goto('/admin/fakultas');
+    await expect(page.locator('.data-table tbody tr')).toHaveCount(9);
+    await expect(page.locator('.data-table')).toContainText('HUKUM');
+    await expect(page.locator('.data-table')).toContainText('KEDOKTERAN');
+
+    // Impor Program Studi (dan verifikasi dropdown referensi fakultas)
     await page.goto('/admin/prodi');
+    await expect(page.locator('#prodi-fakultas option')).toHaveCount(10);
+    await expect(page.locator('#prodi-fakultas')).toContainText('4 — [D] TEKNIK');
     await page.fill(
       '#csv-prodi-input',
       `kode_prodi,nama_prodi,jenjang,fakultas,aktif\n${KODE_PRODI_E2E},${NAMA_PRODI_E2E},S1,Fakultas Teknik,true`,
@@ -127,6 +135,7 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await page.getByRole('button', { name: 'Konfirmasi Impor Program Studi' }).click();
     await expect(page.locator('.toast-item')).toContainText('berhasil diimpor');
     await expect(page.locator('.data-table')).toContainText(KODE_PRODI_E2E);
+    await expect(page.locator('.data-table')).toContainText('TEKNIK');
   });
 
   test('4. Formulir Pemetaan 4 Langkah, validasi desimal 33,333, kunci 1 mapel 0,00, ringkasan, filter, toggle status, riwayat, & hapus', async ({

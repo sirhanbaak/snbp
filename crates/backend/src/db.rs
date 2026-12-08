@@ -132,21 +132,22 @@ pub async fn seed_data_contoh(pool: &PgPool) -> Result<(), anyhow::Error> {
     }
 
     let prodi_contoh = [
-        ("TI-S1", "Teknik Informatika", "S1", "Fakultas Teknik"),
-        ("SI-S1", "Sistem Informasi", "S1", "Fakultas MIPA"),
-        ("MAN-S1", "Manajemen", "S1", "Fakultas Ekonomi dan Bisnis"),
-        ("KED-S1", "Kedokteran", "S1", "Fakultas Kedokteran"),
+        ("TI-S1", "Teknik Informatika", "S1", "TEKNIK", 4i32),
+        ("SI-S1", "Sistem Informasi", "S1", "MATEMATIKA DAN ILMU PENGETAHUAN ALAM", 8i32),
+        ("MAN-S1", "Manajemen", "S1", "EKONOMI DAN BISNIS", 2i32),
+        ("KED-S1", "Kedokteran", "S1", "KEDOKTERAN", 9i32),
     ];
-    for (kode, nama, jenjang, fakultas) in prodi_contoh {
+    for (kode, nama, jenjang, fakultas, fakultas_id) in prodi_contoh {
         sqlx::query(
-            "INSERT INTO program_studi (kode_prodi, nama_prodi, jenjang, fakultas, aktif, is_contoh)
-             VALUES ($1, $2, $3, $4, TRUE, TRUE)
+            "INSERT INTO program_studi (kode_prodi, nama_prodi, jenjang, fakultas, fakultas_id, aktif, is_contoh)
+             VALUES ($1, $2, $3, $4, $5, TRUE, TRUE)
              ON CONFLICT (kode_prodi) DO NOTHING",
         )
         .bind(kode)
         .bind(nama)
         .bind(jenjang)
         .bind(fakultas)
+        .bind(fakultas_id)
         .execute(&mut *tx)
         .await?;
     }

@@ -94,6 +94,7 @@ pub fn RiwayatPage() -> impl IntoView {
                                 <option value="semua">"Semua Tabel"</option>
                                 <option value="pemetaan_mapel">"Pemetaan Mapel"</option>
                                 <option value="program_studi">"Program Studi"</option>
+                                <option value="fakultas">"Fakultas"</option>
                                 <option value="mata_pelajaran">"Mata Pelajaran"</option>
                                 <option value="pengguna">"Pengguna"</option>
                             </select>

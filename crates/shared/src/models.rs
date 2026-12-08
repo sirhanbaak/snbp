@@ -378,11 +378,32 @@ pub struct PemetaanDto {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FakultasInput {
+    pub fakultas_id: i32,
+    pub nama_fakultas: String,
+    pub kode_fakultas: String,
+    pub aktif: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FakultasDto {
+    pub fakultas_id: i32,
+    pub nama_fakultas: String,
+    pub kode_fakultas: String,
+    pub aktif: bool,
+    pub dibuat_pada: DateTime<Utc>,
+    pub diubah_pada: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProgramStudiInput {
     pub kode_prodi: String,
     pub nama_prodi: String,
     pub jenjang: String,
+    #[serde(default)]
     pub fakultas: String,
+    #[serde(default)]
+    pub fakultas_id: Option<i32>,
     pub aktif: bool,
 }
 
@@ -393,6 +414,10 @@ pub struct ProgramStudiDto {
     pub nama_prodi: String,
     pub jenjang: String,
     pub fakultas: String,
+    #[serde(default)]
+    pub fakultas_id: Option<i32>,
+    #[serde(default)]
+    pub kode_fakultas: Option<String>,
     pub aktif: bool,
     pub is_contoh: bool,
     pub dibuat_pada: DateTime<Utc>,

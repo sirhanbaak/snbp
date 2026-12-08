@@ -20,7 +20,7 @@ pub fn templat_csv_mata_pelajaran() -> &'static str {
 }
 
 pub fn templat_csv_program_studi() -> &'static str {
-    "kode_prodi,nama_prodi,jenjang,fakultas,aktif\nTI-S1,Teknik Informatika,S1,Fakultas Teknik,true\nSI-S1,Sistem Informasi,S1,Fakultas MIPA,true\n"
+    "kode_prodi,nama_prodi,jenjang,fakultas_id,fakultas,aktif\nTI-S1,Teknik Informatika,S1,4,TEKNIK,true\nSI-S1,Sistem Informasi,S1,8,MATEMATIKA DAN ILMU PENGETAHUAN ALAM,true\n"
 }
 
 fn bersihkan_bom_dan_deteksi_pemisah(isi: &str) -> (&str, u8) {
@@ -229,7 +229,7 @@ pub fn parse_csv_program_studi(isi: &str) -> HasilParseCsv<ProgramStudiInput> {
     };
 
     let indeks = parse_indeks_header(&headers);
-    for wajib in ["kode_prodi", "nama_prodi", "jenjang", "fakultas"] {
+    for wajib in ["kode_prodi", "nama_prodi", "jenjang"] {
         if !indeks.contains_key(wajib) {
             return HasilParseCsv {
                 valid: Vec::new(),
@@ -239,6 +239,15 @@ pub fn parse_csv_program_studi(isi: &str) -> HasilParseCsv<ProgramStudiInput> {
                 }],
             };
         }
+    }
+    if !indeks.contains_key("fakultas") && !indeks.contains_key("fakultas_id") {
+        return HasilParseCsv {
+            valid: Vec::new(),
+            galat: vec![GalatBarisCsv {
+                nomor_baris: 1,
+                pesan: "Header wajib 'fakultas' atau 'fakultas_id' tidak ditemukan pada baris 1.".to_string(),
+            }],
+        };
     }
 
     let mut valid = Vec::new();
@@ -266,7 +275,23 @@ pub fn parse_csv_program_studi(isi: &str) -> HasilParseCsv<ProgramStudiInput> {
         let nama = ambil_kolom(&record, &indeks, "nama_prodi").to_string();
         let jenjang = ambil_kolom(&record, &indeks, "jenjang").to_string();
         let fakultas = ambil_kolom(&record, &indeks, "fakultas").to_string();
+        let fakultas_id_raw = ambil_kolom(&record, &indeks, "fakultas_id");
         let aktif_raw = ambil_kolom(&record, &indeks, "aktif");
+
+        let fakultas_id = if fakultas_id_raw.is_empty() {
+            None
+        } else {
+            match fakultas_id_raw.parse::<i32>() {
+                Ok(v) if v > 0 => Some(v),
+                _ => {
+                    galat.push(GalatBarisCsv {
+                        nomor_baris,
+                        pesan: format!("Kolom 'fakultas_id' (\"{fakultas_id_raw}\") harus berupa bilangan bulat positif."),
+                    });
+                    continue;
+                }
+            }
+        };
 
         if kode.is_empty() || kode.len() > 32 {
             galat.push(GalatBarisCsv {
@@ -289,10 +314,10 @@ pub fn parse_csv_program_studi(isi: &str) -> HasilParseCsv<ProgramStudiInput> {
             });
             continue;
         }
-        if fakultas.is_empty() || fakultas.len() > 150 {
+        if (fakultas.is_empty() && fakultas_id.is_none()) || fakultas.len() > 150 {
             galat.push(GalatBarisCsv {
                 nomor_baris,
-                pesan: "Kolom 'fakultas' wajib diisi (maksimal 150 karakter).".to_string(),
+                pesan: "Kolom 'fakultas' atau 'fakultas_id' wajib diisi (maksimal 150 karakter).".to_string(),
             });
             continue;
         }
@@ -319,6 +344,7 @@ pub fn parse_csv_program_studi(isi: &str) -> HasilParseCsv<ProgramStudiInput> {
             nama_prodi: nama,
             jenjang,
             fakultas,
+            fakultas_id,
             aktif,
         });
     }

@@ -42,13 +42,44 @@ CREATE UNIQUE INDEX IF NOT EXISTS mata_pelajaran_nama_unik_idx
 CREATE UNIQUE INDEX IF NOT EXISTS mata_pelajaran_kode_ci_idx
     ON mata_pelajaran (LOWER(TRIM(kode_mapel)));
 
--- 3. Tabel Program Studi
+-- 3. Tabel Referensi Fakultas (data acuan dari fakultas.csv)
+CREATE TABLE IF NOT EXISTS fakultas (
+    fakultas_id INTEGER PRIMARY KEY,
+    nama_fakultas VARCHAR(150) NOT NULL,
+    kode_fakultas VARCHAR(16) NOT NULL,
+    aktif BOOLEAN NOT NULL DEFAULT TRUE,
+    dibuat_pada TIMESTAMPTZ NOT NULL DEFAULT now(),
+    diubah_pada TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS fakultas_kode_ci_idx
+    ON fakultas (LOWER(TRIM(kode_fakultas)));
+CREATE UNIQUE INDEX IF NOT EXISTS fakultas_nama_ci_idx
+    ON fakultas (LOWER(TRIM(nama_fakultas)));
+
+INSERT INTO fakultas (fakultas_id, nama_fakultas, kode_fakultas, aktif)
+VALUES
+    (1, 'HUKUM', 'A', TRUE),
+    (2, 'EKONOMI DAN BISNIS', 'B', TRUE),
+    (3, 'PERTANIAN', 'C', TRUE),
+    (4, 'TEKNIK', 'D', TRUE),
+    (5, 'ILMU SOSIAL DAN ILMU POLITIK', 'E', TRUE),
+    (6, 'KEGURUAN DAN ILMU PENDIDIKAN', 'F', TRUE),
+    (7, 'KEHUTANAN', 'G', TRUE),
+    (8, 'MATEMATIKA DAN ILMU PENGETAHUAN ALAM', 'H', TRUE),
+    (9, 'KEDOKTERAN', 'I', TRUE)
+ON CONFLICT (fakultas_id) DO UPDATE SET
+    nama_fakultas = EXCLUDED.nama_fakultas,
+    kode_fakultas = EXCLUDED.kode_fakultas;
+
+-- 4. Tabel Program Studi
 CREATE TABLE IF NOT EXISTS program_studi (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     kode_prodi VARCHAR(32) UNIQUE NOT NULL,
     nama_prodi VARCHAR(150) NOT NULL,
     jenjang VARCHAR(20) NOT NULL,
     fakultas VARCHAR(150) NOT NULL,
+    fakultas_id INTEGER NULL REFERENCES fakultas(fakultas_id) ON DELETE RESTRICT,
     aktif BOOLEAN NOT NULL DEFAULT TRUE,
     is_contoh BOOLEAN NOT NULL DEFAULT FALSE,
     dibuat_pada TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -57,6 +88,57 @@ CREATE TABLE IF NOT EXISTS program_studi (
 
 CREATE UNIQUE INDEX IF NOT EXISTS program_studi_kode_ci_idx
     ON program_studi (LOWER(TRIM(kode_prodi)));
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema()
+          AND table_name = 'program_studi'
+          AND column_name = 'fakultas_id'
+    ) THEN
+        ALTER TABLE program_studi
+            ADD COLUMN fakultas_id INTEGER NULL REFERENCES fakultas(fakultas_id) ON DELETE RESTRICT;
+    END IF;
+
+    UPDATE program_studi ps
+    SET fakultas_id = COALESCE(
+            (
+                SELECT f.fakultas_id
+                FROM fakultas f
+                WHERE LOWER(TRIM(ps.fakultas)) IN (
+                    LOWER(f.nama_fakultas),
+                    'fakultas ' || LOWER(f.nama_fakultas),
+                    LOWER(f.kode_fakultas)
+                )
+                LIMIT 1
+            ),
+            CASE UPPER(TRIM(ps.fakultas))
+                WHEN 'FH' THEN 1
+                WHEN 'FEB' THEN 2
+                WHEN 'FAPERTA' THEN 3
+                WHEN 'FT' THEN 4
+                WHEN 'FISIP' THEN 5
+                WHEN 'FKIP' THEN 6
+                WHEN 'FAHUTAN' THEN 7
+                WHEN 'FMIPA' THEN 8
+                WHEN 'MIPA' THEN 8
+                WHEN 'FAKULTAS MIPA' THEN 8
+                WHEN 'FK' THEN 9
+                ELSE NULL
+            END
+        )
+    WHERE ps.fakultas_id IS NULL;
+
+    UPDATE program_studi ps
+    SET fakultas = f.nama_fakultas
+    FROM fakultas f
+    WHERE ps.fakultas_id = f.fakultas_id
+      AND ps.fakultas <> f.nama_fakultas;
+END $$;
+
+CREATE INDEX IF NOT EXISTS program_studi_fakultas_id_idx
+    ON program_studi (fakultas_id);
 
 -- 4. Tabel Pemetaan Program Studi & Bobot Penilaian
 CREATE TABLE IF NOT EXISTS pemetaan_mapel (
@@ -210,7 +292,7 @@ CREATE INDEX IF NOT EXISTS sesi_pengguna_pengguna_idx ON sesi_pengguna (pengguna
 CREATE TABLE IF NOT EXISTS log_perubahan (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tabel_target VARCHAR(50) NOT NULL CHECK (
-        tabel_target IN ('pemetaan_mapel', 'program_studi', 'mata_pelajaran', 'pengguna')
+        tabel_target IN ('pemetaan_mapel', 'program_studi', 'mata_pelajaran', 'pengguna', 'fakultas')
     ),
     record_id TEXT NOT NULL,
     aksi VARCHAR(20) NOT NULL CHECK (
@@ -226,6 +308,8 @@ CREATE TABLE IF NOT EXISTS log_perubahan (
 );
 
 DO $$
+DECLARE
+    tbl_chk RECORD;
 BEGIN
     IF EXISTS (
         SELECT 1 FROM information_schema.columns
@@ -240,6 +324,23 @@ BEGIN
             ADD CONSTRAINT log_perubahan_pengguna_id_fkey
             FOREIGN KEY (pengguna_id) REFERENCES pengguna(id) ON DELETE SET NULL;
     END IF;
+
+    FOR tbl_chk IN
+        SELECT c.conname, pg_get_constraintdef(c.oid) AS def
+        FROM pg_constraint c
+        JOIN pg_class t ON t.oid = c.conrelid
+        JOIN pg_namespace n ON n.oid = t.relnamespace
+        WHERE n.nspname = current_schema()
+          AND t.relname = 'log_perubahan'
+          AND c.contype = 'c'
+          AND POSITION('tabel_target' IN pg_get_constraintdef(c.oid)) > 0
+          AND POSITION('fakultas' IN pg_get_constraintdef(c.oid)) = 0
+    LOOP
+        EXECUTE format('ALTER TABLE log_perubahan DROP CONSTRAINT %I', tbl_chk.conname);
+        ALTER TABLE log_perubahan
+            ADD CONSTRAINT log_perubahan_tabel_target_check
+            CHECK (tabel_target IN ('pemetaan_mapel', 'program_studi', 'mata_pelajaran', 'pengguna', 'fakultas'));
+    END LOOP;
 END $$;
 
 CREATE INDEX IF NOT EXISTS log_perubahan_waktu_idx ON log_perubahan (waktu_perubahan DESC);

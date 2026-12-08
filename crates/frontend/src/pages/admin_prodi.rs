@@ -3,7 +3,7 @@ use crate::components::{BadgeContoh, BannerDataContoh, ModalKonfirmasi};
 use crate::state::{AppContext, JenisToast};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use shared::{parse_csv_program_studi, Peran, ProgramStudiDto, ProgramStudiInput};
+use shared::{parse_csv_program_studi, FakultasDto, Peran, ProgramStudiDto, ProgramStudiInput};
 use uuid::Uuid;
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
@@ -14,12 +14,14 @@ pub fn AdminProdiPage() -> impl IntoView {
     let is_admin = move || ctx.user.get().is_some_and(|u| u.peran == Peran::Administrator);
 
     let daftar = RwSignal::new(Vec::<ProgramStudiDto>::new());
+    let daftar_fakultas = RwSignal::new(Vec::<FakultasDto>::new());
     let sedang_memuat = RwSignal::new(true);
 
     let edit_id = RwSignal::new(Option::<Uuid>::None);
     let kode = RwSignal::new(String::new());
     let nama = RwSignal::new(String::new());
     let jenjang = RwSignal::new("S1".to_string());
+    let fakultas_id_str = RwSignal::new(String::new());
     let fakultas = RwSignal::new(String::new());
     let aktif = RwSignal::new(true);
     let sedang_simpan = RwSignal::new(false);
@@ -33,6 +35,10 @@ pub fn AdminProdiPage() -> impl IntoView {
     let muat_data = Callback::new(move |_: ()| {
         sedang_memuat.set(true);
         spawn_local(async move {
+            match api::list_fakultas(false).await {
+                Ok(faks) => daftar_fakultas.set(faks),
+                Err(e) => ctx.push_toast(JenisToast::Galat, e.ringkasan()),
+            }
             match api::list_prodi(false).await {
                 Ok(items) => daftar.set(items),
                 Err(e) => ctx.push_toast(JenisToast::Galat, e.ringkasan()),
@@ -54,6 +60,7 @@ pub fn AdminProdiPage() -> impl IntoView {
         kode.set(String::new());
         nama.set(String::new());
         jenjang.set("S1".to_string());
+        fakultas_id_str.set(String::new());
         fakultas.set(String::new());
         aktif.set(true);
     });
@@ -63,13 +70,28 @@ pub fn AdminProdiPage() -> impl IntoView {
         if sedang_simpan.get_untracked() {
             return;
         }
+        let fid_opt = fakultas_id_str.get_untracked().trim().parse::<i32>().ok();
+        let nama_fak = fid_opt
+            .and_then(|fid| {
+                daftar_fakultas
+                    .get_untracked()
+                    .into_iter()
+                    .find(|f| f.fakultas_id == fid)
+                    .map(|f| f.nama_fakultas)
+            })
+            .unwrap_or_else(|| fakultas.get_untracked());
+        if fid_opt.is_none() && nama_fak.trim().is_empty() {
+            ctx.push_toast(JenisToast::Galat, "Fakultas wajib dipilih.");
+            return;
+        }
         sedang_simpan.set(true);
         let id_opt = edit_id.get_untracked();
         let input = ProgramStudiInput {
             kode_prodi: kode.get_untracked(),
             nama_prodi: nama.get_untracked(),
             jenjang: jenjang.get_untracked(),
-            fakultas: fakultas.get_untracked(),
+            fakultas: nama_fak,
+            fakultas_id: fid_opt,
             aktif: aktif.get_untracked(),
         };
         spawn_local(async move {
@@ -204,8 +226,49 @@ pub fn AdminProdiPage() -> impl IntoView {
                                 <input id="prodi-nama" class="input" required prop:value=move || nama.get() on:input=move |ev| nama.set(event_target_value(&ev)) />
                             </div>
                             <div class="form-field">
-                                <label class="field-label" for="prodi-fakultas">"Fakultas"</label>
-                                <input id="prodi-fakultas" class="input" required prop:value=move || fakultas.get() on:input=move |ev| fakultas.set(event_target_value(&ev)) />
+                                <label class="field-label" for="prodi-fakultas">"Fakultas (Referensi)"</label>
+                                <select
+                                    id="prodi-fakultas"
+                                    class="select"
+                                    required
+                                    prop:value=move || fakultas_id_str.get()
+                                    on:change=move |ev| {
+                                        let val = event_target_value(&ev);
+                                        fakultas_id_str.set(val.clone());
+                                        if let Ok(fid) = val.parse::<i32>() {
+                                            if let Some(found) = daftar_fakultas.get_untracked().into_iter().find(|f| f.fakultas_id == fid) {
+                                                fakultas.set(found.nama_fakultas);
+                                            }
+                                        }
+                                    }
+                                >
+                                    <option value="" prop:selected=move || fakultas_id_str.get().is_empty()>"-- Pilih Fakultas --"</option>
+                                    <For
+                                        each=move || {
+                                            let cur = fakultas_id_str.get();
+                                            daftar_fakultas
+                                                .get()
+                                                .into_iter()
+                                                .filter(move |f| f.aktif || f.fakultas_id.to_string() == cur)
+                                        }
+                                        key=|f| f.fakultas_id
+                                        children=move |f| {
+                                            let val = f.fakultas_id.to_string();
+                                            let val_attr = val.clone();
+                                            let val_prop = val.clone();
+                                            let label = format!("{} — [{}] {}", f.fakultas_id, f.kode_fakultas, f.nama_fakultas);
+                                            view! {
+                                                <option
+                                                    value=val
+                                                    selected=move || fakultas_id_str.get() == val_attr
+                                                    prop:selected=move || fakultas_id_str.get() == val_prop
+                                                >
+                                                    {label}
+                                                </option>
+                                            }
+                                        }
+                                    />
+                                </select>
                             </div>
                             <div class="form-field">
                                 <label class="field-label" for="prodi-aktif">"Status"</label>
@@ -316,7 +379,15 @@ pub fn AdminProdiPage() -> impl IntoView {
                                                 " "
                                                 <BadgeContoh show=p.is_contoh />
                                             </td>
-                                            <td>{p.fakultas.clone()}</td>
+                                            <td>
+                                                {p.kode_fakultas.as_ref().map(|kf| view! {
+                                                    <span>
+                                                        <span class="code-tag">{kf.clone()}</span>
+                                                        " "
+                                                    </span>
+                                                })}
+                                                {p.fakultas.clone()}
+                                            </td>
                                             <td>
                                                 <span class=if p.aktif { "badge badge-aktif" } else { "badge badge-nonaktif" }>
                                                     {if p.aktif { "Aktif" } else { "Nonaktif" }}
@@ -329,6 +400,7 @@ pub fn AdminProdiPage() -> impl IntoView {
                                                         kode.set(p_edit.kode_prodi.clone());
                                                         nama.set(p_edit.nama_prodi.clone());
                                                         jenjang.set(p_edit.jenjang.clone());
+                                                        fakultas_id_str.set(p_edit.fakultas_id.map(|id| id.to_string()).unwrap_or_default());
                                                         fakultas.set(p_edit.fakultas.clone());
                                                         aktif.set(p_edit.aktif);
                                                     }>"Ubah"</button>
@@ -370,6 +442,7 @@ pub fn AdminProdiPage() -> impl IntoView {
                                             kode.set(p_edit.kode_prodi.clone());
                                             nama.set(p_edit.nama_prodi.clone());
                                             jenjang.set(p_edit.jenjang.clone());
+                                            fakultas_id_str.set(p_edit.fakultas_id.map(|id| id.to_string()).unwrap_or_default());
                                             fakultas.set(p_edit.fakultas.clone());
                                             aktif.set(p_edit.aktif);
                                         }>"Ubah"</button>

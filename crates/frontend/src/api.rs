@@ -2,10 +2,11 @@ use gloo_net::http::{Method, Request};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use shared::{
-    ApiErrorResponse, HapusDataContohResponse, ImporReferensiRequest, ImporReferensiResponse,
-    LogPerubahanDto, LoginNipRequest, MataPelajaranDto, MataPelajaranInput, PemetaanBatchRequest,
-    PemetaanBatchResponse, PemetaanDto, PemetaanInput, PenggunaDto, PenggunaInput, PenggunaRingkas,
-    ProgramStudiDto, ProgramStudiInput, ToggleStatusRequest,
+    ApiErrorResponse, FakultasDto, FakultasInput, HapusDataContohResponse, ImporReferensiRequest,
+    ImporReferensiResponse, LogPerubahanDto, LoginNipRequest, MataPelajaranDto,
+    MataPelajaranInput, PemetaanBatchRequest, PemetaanBatchResponse, PemetaanDto, PemetaanInput,
+    PenggunaDto, PenggunaInput, PenggunaRingkas, ProgramStudiDto, ProgramStudiInput,
+    ToggleStatusRequest,
 };
 use uuid::Uuid;
 use web_sys::RequestCredentials;
@@ -210,6 +211,35 @@ pub async fn toggle_status_pemetaan(
 
 pub async fn delete_pemetaan(id: Uuid) -> Result<(), ClientError> {
     send_empty(Method::DELETE, &format!("/api/pemetaan/{id}")).await
+}
+
+pub async fn list_fakultas(aktif_only: bool) -> Result<Vec<FakultasDto>, ClientError> {
+    let url = if aktif_only {
+        "/api/referensi/fakultas?aktif_only=true"
+    } else {
+        "/api/referensi/fakultas"
+    };
+    send_json::<(), Vec<FakultasDto>>(Method::GET, url, None).await
+}
+
+pub async fn create_fakultas(input: &FakultasInput) -> Result<FakultasDto, ClientError> {
+    send_json(Method::POST, "/api/admin/fakultas", Some(input)).await
+}
+
+pub async fn update_fakultas(
+    fakultas_id: i32,
+    input: &FakultasInput,
+) -> Result<FakultasDto, ClientError> {
+    send_json(
+        Method::PUT,
+        &format!("/api/admin/fakultas/{fakultas_id}"),
+        Some(input),
+    )
+    .await
+}
+
+pub async fn delete_fakultas(fakultas_id: i32) -> Result<(), ClientError> {
+    send_empty(Method::DELETE, &format!("/api/admin/fakultas/{fakultas_id}")).await
 }
 
 pub async fn list_prodi(aktif_only: bool) -> Result<Vec<ProgramStudiDto>, ClientError> {
