@@ -298,7 +298,7 @@ mod tests {
 
     #[test]
     fn test_validasi_hierarki_jenis_sekolah_dan_jurusan() {
-        assert_eq!(DAFTAR_JURUSAN_SMK.len(), 51);
+        assert_eq!(DAFTAR_JURUSAN_SMK.len(), 50);
 
         for jurusan in [JurusanSma::Ipa, JurusanSma::Ips, JurusanSma::Bahasa] {
             let ok = sample_input(JenisSekolah::Sma, Some(KurikulumSma::Kurtilas), Some(jurusan), None);
@@ -352,6 +352,13 @@ mod tests {
             None,
             None,
             Some("Jurusan Tidak Terdaftar"),
+        ))
+        .is_err());
+        assert!(validasi_pemetaan(&sample_input(
+            JenisSekolah::Smk,
+            None,
+            None,
+            Some("Produk atau Projek Kreatif dan Kewirausahaan"),
         ))
         .is_err());
         assert!(validasi_pemetaan(&sample_input(

@@ -136,7 +136,7 @@ BEGIN
         ALTER TABLE pemetaan_mapel
             ADD COLUMN jurusan_smk VARCHAR(120) NULL;
         UPDATE pemetaan_mapel
-        SET jurusan_smk = 'Produk atau Projek Kreatif dan Kewirausahaan'
+        SET jurusan_smk = 'Teknik Perawatan Gedung'
         WHERE jenis_sekolah = 'SMK' AND (jurusan_smk IS NULL OR LENGTH(TRIM(jurusan_smk)) = 0);
     END IF;
 
@@ -177,6 +177,9 @@ BEGIN
         EXECUTE 'DROP INDEX IF EXISTS pemetaan_mapel_prodi_jalur_unik_idx';
         EXECUTE 'DROP INDEX IF EXISTS pemetaan_mapel_jalur_idx';
     END IF;
+
+    DELETE FROM pemetaan_mapel
+    WHERE LOWER(TRIM(COALESCE(jurusan_smk, ''))) = LOWER('Produk atau Projek Kreatif dan Kewirausahaan');
 END $$;
 
 CREATE UNIQUE INDEX IF NOT EXISTS pemetaan_mapel_prodi_jalur_unik_idx

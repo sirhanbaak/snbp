@@ -163,8 +163,12 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await page.locator('#pilih-sekolah-smk').click();
     await expect(page.locator('#pilih-kurikulum-kurtilas')).toBeHidden();
     await expect(page.locator('#select-jurusan-smk')).toBeVisible();
+    await expect(page.locator('#select-jurusan-smk option')).toHaveCount(51);
     await expect(
       page.locator('#select-jurusan-smk option[value="Produk atau Projek Kreatif dan Kewirausahaan"]'),
+    ).toHaveCount(0);
+    await expect(
+      page.locator('#select-jurusan-smk option[value="Teknik Perawatan Gedung"]'),
     ).toHaveCount(1);
     await expect(page.locator('#select-jurusan-smk option[value="Busana"]')).toHaveCount(1);
     await page.fill('#cari-jurusan-smk', 'Perangkat Lunak');

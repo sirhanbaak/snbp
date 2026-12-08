@@ -843,7 +843,7 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                             muat_editor_untuk_jalur(key_opt);
                                                         }
                                                     >
-                                                        <option value="">"-- Pilih Jurusan SMK (51 jurusan) --"</option>
+                                                        <option value="">"-- Pilih Jurusan SMK (50 jurusan) --"</option>
                                                         <For
                                                             each=move || {
                                                                 let q = cari_jurusan_smk.get().trim().to_ascii_lowercase();

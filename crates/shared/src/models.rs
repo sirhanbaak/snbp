@@ -214,7 +214,6 @@ impl JurusanSma {
 }
 
 pub const DAFTAR_JURUSAN_SMK: &[&str] = &[
-    "Produk atau Projek Kreatif dan Kewirausahaan",
     "Teknik Perawatan Gedung",
     "Konstruksi dan Perawatan Bangunan Sipil",
     "Teknik Konstruksi dan Perumahan",
