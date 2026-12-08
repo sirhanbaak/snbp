@@ -837,6 +837,63 @@ textarea {
   gap: 8px;
 }
 
+.track-matrix-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-hairline);
+  background: var(--color-surface-subtle);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.track-matrix-toggle:hover,
+.track-matrix-toggle:focus-visible {
+  border-color: var(--color-primary);
+  background: var(--color-primary-tint);
+  outline: none;
+}
+
+.track-matrix-toggle-meta {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.track-matrix-toggle-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-primary);
+}
+
+.track-chevron {
+  transition: transform 180ms ease;
+  flex-shrink: 0;
+}
+
+.track-chevron.open {
+  transform: rotate(180deg);
+}
+
+.track-matrix-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 420px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
 .track-row {
   display: flex;
   justify-content: space-between;

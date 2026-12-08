@@ -237,6 +237,15 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await expect(page.getByTestId('daftar-jalur-terkonfigurasi')).toContainText(
       'Jalur yang Dikonfigurasi untuk Prodi Ini (3)',
     );
+    const toggleJalurBtn = page.locator('#btn-toggle-jalur-terkonfigurasi');
+    await expect(toggleJalurBtn).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('#panel-jalur-terkonfigurasi')).toBeHidden();
+    await toggleJalurBtn.click();
+    await expect(toggleJalurBtn).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator('#panel-jalur-terkonfigurasi .track-row')).toHaveCount(3);
+    await toggleJalurBtn.click();
+    await expect(toggleJalurBtn).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('#panel-jalur-terkonfigurasi')).toBeHidden();
 
     // Tampilkan Ringkasan Pemetaan sebelum simpan (memuat ketiga jalur sekaligus)
     await page.getByRole('button', { name: 'Simpan Pemetaan' }).click();

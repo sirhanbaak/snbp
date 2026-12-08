@@ -180,6 +180,7 @@ pub fn PemetaanFormPage() -> impl IntoView {
     let catatan = RwSignal::new(String::new());
 
     let draf_jalur = RwSignal::new(Vec::<DrafJalur>::new());
+    let jalur_terkonfigurasi_terbuka = RwSignal::new(false);
     let modal_ringkasan_terbuka = RwSignal::new(false);
     let sedang_simpan = RwSignal::new(false);
     let galat_server = RwSignal::new(Vec::<String>::new());
@@ -717,6 +718,7 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                         on:change=move |ev| {
                                             let val = event_target_value(&ev);
                                             prodi_id_str.set(val.clone());
+                                            jalur_terkonfigurasi_terbuka.set(false);
                                             muat_pemetaan_prodi(val, None);
                                         }
                                         required
@@ -1077,78 +1079,119 @@ pub fn PemetaanFormPage() -> impl IntoView {
 
                                     <Show when=move || !draf_jalur.get().is_empty()>
                                         <div class="track-matrix" data-testid="daftar-jalur-terkonfigurasi">
-                                            <span class="tree-level-label" style="margin-bottom:0;">
-                                                {move || format!("Jalur yang Dikonfigurasi untuk Prodi Ini ({})", draf_jalur.get().len())}
-                                            </span>
-                                            <For
-                                                each=move || draf_jalur.get()
-                                                key=|d| (d.jalur.id_str(), d.kode_mapel_1.clone(), d.bobot_1_str.clone(), d.bobot_2_str.clone(), d.bobot_p_str.clone(), d.status.as_str())
-                                                children=move |d| {
-                                                    let key_row = d.jalur.clone();
-                                                    let key_click = d.jalur.clone();
-                                                    let key_del = d.jalur.clone();
-                                                    let errs = d.validasi();
-                                                    let valid = errs.is_empty();
-                                                    let sudah_tersimpan = d.existing_id.is_some();
-                                                    let ringkas_mapel = if d.kode_mapel_1.trim().is_empty() {
-                                                        "Mapel belum dipilih".to_string()
-                                                    } else if d.kode_mapel_2.trim().is_empty() {
-                                                        format!("{} ({}%), Prestasi {}%", d.kode_mapel_1, d.bobot_1_str, d.bobot_p_str)
-                                                    } else {
-                                                        format!("{} ({}%) + {} ({}%), Prestasi {}%", d.kode_mapel_1, d.bobot_1_str, d.kode_mapel_2, d.bobot_2_str, d.bobot_p_str)
-                                                    };
-                                                    view! {
-                                                        <div class=move || {
-                                                            if active_jalur_keys.get().contains(&key_row) {
-                                                                "track-row active"
+                                            <button
+                                                id="btn-toggle-jalur-terkonfigurasi"
+                                                type="button"
+                                                class="track-matrix-toggle"
+                                                aria-expanded=move || if jalur_terkonfigurasi_terbuka.get() { "true" } else { "false" }
+                                                aria-controls="panel-jalur-terkonfigurasi"
+                                                on:click=move |_| jalur_terkonfigurasi_terbuka.update(|open| *open = !*open)
+                                            >
+                                                <span class="track-matrix-toggle-meta">
+                                                    <span class="tree-level-label" style="margin-bottom:0;">
+                                                        {move || format!("Jalur yang Dikonfigurasi untuk Prodi Ini ({})", draf_jalur.get().len())}
+                                                    </span>
+                                                    {move || {
+                                                        let st = statistik_prodi.get();
+                                                        view! {
+                                                            <span class="badge badge-aktif mono">{format!("{} valid", st.total_valid)}</span>
+                                                            {(st.belum_valid > 0).then(|| view! {
+                                                                <span class="badge badge-nonaktif mono">{format!("{} belum valid", st.belum_valid)}</span>
+                                                            })}
+                                                        }
+                                                    }}
+                                                </span>
+                                                <span class="track-matrix-toggle-action">
+                                                    <span>{move || if jalur_terkonfigurasi_terbuka.get() { "Tutup" } else { "Tampilkan" }}</span>
+                                                    <svg
+                                                        class=move || if jalur_terkonfigurasi_terbuka.get() { "track-chevron open" } else { "track-chevron" }
+                                                        width="16"
+                                                        height="16"
+                                                        viewBox="0 0 24 24"
+                                                        fill="none"
+                                                        stroke="currentColor"
+                                                        stroke-width="2.2"
+                                                        stroke-linecap="round"
+                                                        stroke-linejoin="round"
+                                                        aria-hidden="true"
+                                                    >
+                                                        <polyline points="6 9 12 15 18 9"></polyline>
+                                                    </svg>
+                                                </span>
+                                            </button>
+                                            <Show when=move || jalur_terkonfigurasi_terbuka.get()>
+                                                <div id="panel-jalur-terkonfigurasi" class="track-matrix-body">
+                                                    <For
+                                                        each=move || draf_jalur.get()
+                                                        key=|d| (d.jalur.id_str(), d.kode_mapel_1.clone(), d.bobot_1_str.clone(), d.bobot_2_str.clone(), d.bobot_p_str.clone(), d.status.as_str())
+                                                        children=move |d| {
+                                                            let key_row = d.jalur.clone();
+                                                            let key_click = d.jalur.clone();
+                                                            let key_del = d.jalur.clone();
+                                                            let errs = d.validasi();
+                                                            let valid = errs.is_empty();
+                                                            let sudah_tersimpan = d.existing_id.is_some();
+                                                            let ringkas_mapel = if d.kode_mapel_1.trim().is_empty() {
+                                                                "Mapel belum dipilih".to_string()
+                                                            } else if d.kode_mapel_2.trim().is_empty() {
+                                                                format!("{} ({}%), Prestasi {}%", d.kode_mapel_1, d.bobot_1_str, d.bobot_p_str)
                                                             } else {
-                                                                "track-row"
-                                                            }
-                                                        }>
-                                                            <div style="min-width:0;">
-                                                                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                                                                    <strong>{d.jalur.label()}</strong>
-                                                                    <span class=if sudah_tersimpan { "code-tag" } else { "badge badge-contoh" }>
-                                                                        {if sudah_tersimpan { "Tersimpan" } else { "Draf Baru" }}
-                                                                    </span>
-                                                                    <span class=if valid { "badge badge-aktif" } else { "badge badge-nonaktif" }>
-                                                                        {if valid { "Valid 100,00%" } else { "Perlu dilengkapi" }}
-                                                                    </span>
-                                                                </div>
-                                                                <div class="field-hint mono" style="margin-top:4px;">{ringkas_mapel}</div>
-                                                            </div>
-                                                            <div class="table-actions">
-                                                                <button
-                                                                    type="button"
-                                                                    class="btn btn-secondary btn-sm"
-                                                                    on:click=move |_| fokus_ke_jalur(key_click.clone())
-                                                                >
-                                                                    "Sunting"
-                                                                </button>
-                                                                {(!sudah_tersimpan).then(|| {
-                                                                    view! {
+                                                                format!("{} ({}%) + {} ({}%), Prestasi {}%", d.kode_mapel_1, d.bobot_1_str, d.kode_mapel_2, d.bobot_2_str, d.bobot_p_str)
+                                                            };
+                                                            view! {
+                                                                <div class=move || {
+                                                                    if active_jalur_keys.get().contains(&key_row) {
+                                                                        "track-row active"
+                                                                    } else {
+                                                                        "track-row"
+                                                                    }
+                                                                }>
+                                                                    <div style="min-width:0;">
+                                                                        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                                                            <strong>{d.jalur.label()}</strong>
+                                                                            <span class=if sudah_tersimpan { "code-tag" } else { "badge badge-contoh" }>
+                                                                                {if sudah_tersimpan { "Tersimpan" } else { "Draf Baru" }}
+                                                                            </span>
+                                                                            <span class=if valid { "badge badge-aktif" } else { "badge badge-nonaktif" }>
+                                                                                {if valid { "Valid 100,00%" } else { "Perlu dilengkapi" }}
+                                                                            </span>
+                                                                        </div>
+                                                                        <div class="field-hint mono" style="margin-top:4px;">{ringkas_mapel}</div>
+                                                                    </div>
+                                                                    <div class="table-actions">
                                                                         <button
                                                                             type="button"
-                                                                            class="btn btn-ghost-danger btn-sm"
-                                                                            on:click=move |_| {
-                                                                                draf_jalur.update(|list| list.retain(|item| item.jalur != key_del));
-                                                                                if let Some(ref smk_name) = key_del.jurusan_smk {
-                                                                                    jurusan_smk_terpilih.update(|sel| sel.retain(|s| s != smk_name));
-                                                                                }
-                                                                                if active_jalur_keys.get_untracked().is_empty() {
-                                                                                    reset_editor_kosong();
-                                                                                }
-                                                                            }
+                                                                            class="btn btn-secondary btn-sm"
+                                                                            on:click=move |_| fokus_ke_jalur(key_click.clone())
                                                                         >
-                                                                            "Hapus Draf"
+                                                                            "Sunting"
                                                                         </button>
-                                                                    }
-                                                                })}
-                                                            </div>
-                                                        </div>
-                                                    }
-                                                }
-                                            />
+                                                                        {(!sudah_tersimpan).then(|| {
+                                                                            view! {
+                                                                                <button
+                                                                                    type="button"
+                                                                                    class="btn btn-ghost-danger btn-sm"
+                                                                                    on:click=move |_| {
+                                                                                        draf_jalur.update(|list| list.retain(|item| item.jalur != key_del));
+                                                                                        if let Some(ref smk_name) = key_del.jurusan_smk {
+                                                                                            jurusan_smk_terpilih.update(|sel| sel.retain(|s| s != smk_name));
+                                                                                        }
+                                                                                        if active_jalur_keys.get_untracked().is_empty() {
+                                                                                            reset_editor_kosong();
+                                                                                        }
+                                                                                    }
+                                                                                >
+                                                                                    "Hapus Draf"
+                                                                                </button>
+                                                                            }
+                                                                        })}
+                                                                    </div>
+                                                                </div>
+                                                            }
+                                                        }
+                                                    />
+                                                </div>
+                                            </Show>
                                         </div>
                                     </Show>
                                 </div>
