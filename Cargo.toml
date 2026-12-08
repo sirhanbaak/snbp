@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/shared",
     "crates/backend",
+    "crates/frontend",
 ]
 default-members = [
     "crates/shared",
