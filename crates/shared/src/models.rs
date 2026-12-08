@@ -213,19 +213,86 @@ impl JurusanSma {
     }
 }
 
+pub const DAFTAR_JURUSAN_SMK: &[&str] = &[
+    "Produk atau Projek Kreatif dan Kewirausahaan",
+    "Teknik Perawatan Gedung",
+    "Konstruksi dan Perawatan Bangunan Sipil",
+    "Teknik Konstruksi dan Perumahan",
+    "Desain Pemodelan dan Informasi Bangunan",
+    "Teknik Furnitur",
+    "Teknik Mesin",
+    "Teknik Otomotif",
+    "Teknik Pengelasan dan Fabrikasi Logam",
+    "Teknik Logistik",
+    "Teknik Elektronika",
+    "Teknik Pesawat Udara",
+    "Teknik Konstruksi Kapal",
+    "Kimia Analisis",
+    "Teknik Kimia Industri",
+    "Teknik Tekstil",
+    "Teknik Ketenagalistrikan",
+    "Teknik Energi Terbarukan",
+    "Teknik Geospasial",
+    "Teknik Geologi Pertambangan",
+    "Teknik Perminyakan",
+    "Pengembangan Perangkat Lunak dan Gim",
+    "Teknik Jaringan Komputer dan Telekomunikasi",
+    "Layanan Kesehatan",
+    "Teknik Laboratorium Medik",
+    "Teknologi Farmasi",
+    "Pekerjaan Sosial",
+    "Agribisnis Tanaman",
+    "Agribisnis Ternak",
+    "Agribisnis Perikanan",
+    "Usaha Pertanian Terpadu",
+    "Agriteknologi Pengolahan Hasil Pertanian",
+    "Kehutanan",
+    "Teknika Kapal Penangkap Ikan",
+    "Nautika Kapal Penangkap Ikan",
+    "Teknika Kapal Niaga",
+    "Nautika Kapal Niaga",
+    "Pemasaran",
+    "Manajemen Perkantoran dan Layanan Bisnis",
+    "Akuntansi dan Keuangan Lembaga",
+    "Usaha Layanan Pariwisata",
+    "Perhotelan",
+    "Kuliner",
+    "Kecantikan dan Spa",
+    "Seni Rupa",
+    "Desain Komunikasi Visual",
+    "Desain dan Produksi Kriya",
+    "Seni Pertunjukan",
+    "Broadcasting dan Perfilman",
+    "Animasi",
+    "Busana",
+];
+
+pub fn normalisasi_jurusan_smk(raw: &str) -> Option<&'static str> {
+    let trimmed = raw.trim();
+    DAFTAR_JURUSAN_SMK
+        .iter()
+        .copied()
+        .find(|item| item.eq_ignore_ascii_case(trimmed))
+}
+
 pub fn format_jalur_sekolah(
     jenis: JenisSekolah,
     kurikulum: Option<KurikulumSma>,
-    jurusan: Option<JurusanSma>,
+    jurusan_sma: Option<JurusanSma>,
+    jurusan_smk: Option<&str>,
 ) -> String {
-    match (jenis, kurikulum, jurusan) {
+    match (jenis, kurikulum, jurusan_sma) {
         (JenisSekolah::Sma, Some(KurikulumSma::Kurtilas), Some(j)) => {
             format!("SMA · Jurusan (Kurtilas) · {}", j.label_id())
         }
         (JenisSekolah::Sma, Some(KurikulumSma::Km), None) => {
             "SMA · Tanpa Jurusan (KM)".to_string()
         }
-        (JenisSekolah::Smk, None, None) => "SMK".to_string(),
+        (JenisSekolah::Smk, None, None) => match jurusan_smk.map(str::trim).filter(|s| !s.is_empty())
+        {
+            Some(smk) => format!("SMK · {smk}"),
+            None => "SMK".to_string(),
+        },
         _ => jenis.label_id().to_string(),
     }
 }
@@ -243,6 +310,8 @@ pub struct PemetaanInput {
     pub jenis_sekolah: JenisSekolah,
     pub kurikulum_sma: Option<KurikulumSma>,
     pub jurusan_sma: Option<JurusanSma>,
+    #[serde(default)]
+    pub jurusan_smk: Option<String>,
     pub kode_mapel_1: String,
     pub kode_mapel_2: Option<String>,
     pub bobot_mapel_1: String,
@@ -258,6 +327,7 @@ pub struct PemetaanTervalidasi {
     pub jenis_sekolah: JenisSekolah,
     pub kurikulum_sma: Option<KurikulumSma>,
     pub jurusan_sma: Option<JurusanSma>,
+    pub jurusan_smk: Option<String>,
     pub kode_mapel_1: String,
     pub kode_mapel_2: Option<String>,
     pub bobot_mapel_1: Decimal,
@@ -279,6 +349,7 @@ pub struct PemetaanDto {
     pub jenis_sekolah: JenisSekolah,
     pub kurikulum_sma: Option<KurikulumSma>,
     pub jurusan_sma: Option<JurusanSma>,
+    pub jurusan_smk: Option<String>,
     pub kode_prodi: String,
     pub nama_prodi: String,
     pub jenjang: String,

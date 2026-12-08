@@ -20,6 +20,7 @@ const PEMETAAN_LABEL_MAP: &[(&str, &str)] = &[
     ("jenis_sekolah", "Jenis Sekolah"),
     ("kurikulum_sma", "Kurikulum SMA"),
     ("jurusan_sma", "Jurusan SMA"),
+    ("jurusan_smk", "Jurusan SMK"),
     ("kode_mapel_1", "Mata Pelajaran 1"),
     ("kode_mapel_2", "Mata Pelajaran 2"),
     ("bobot_mapel_1", "Bobot Mapel 1 (%)"),
@@ -68,6 +69,7 @@ fn row_to_pemetaan_dto(row: &sqlx::postgres::PgRow) -> Result<PemetaanDto, AppEr
         jenis_sekolah,
         kurikulum_sma,
         jurusan_sma,
+        jurusan_smk: row.try_get("jurusan_smk")?,
         kode_prodi: row.try_get("kode_prodi")?,
         nama_prodi: row.try_get("nama_prodi")?,
         jenjang: row.try_get("jenjang")?,
@@ -103,6 +105,7 @@ fn snapshot_pemetaan(dto: &PemetaanDto) -> Value {
         "jenis_sekolah": dto.jenis_sekolah.as_str(),
         "kurikulum_sma": dto.kurikulum_sma.map(|k| k.as_str()),
         "jurusan_sma": dto.jurusan_sma.map(|j| j.as_str()),
+        "jurusan_smk": dto.jurusan_smk,
         "kode_prodi": dto.kode_prodi,
         "nama_prodi": dto.nama_prodi,
         "kode_mapel_1": dto.kode_mapel_1,
@@ -122,6 +125,7 @@ const SELECT_PEMETAAN_BASE: &str = "
         pm.jenis_sekolah,
         pm.kurikulum_sma,
         pm.jurusan_sma,
+        pm.jurusan_smk,
         ps.kode_prodi,
         ps.nama_prodi,
         ps.jenjang,
@@ -290,6 +294,7 @@ pub async fn list_pemetaan(
              OR pm.jenis_sekolah ILIKE $1
              OR COALESCE(pm.kurikulum_sma, '') ILIKE $1
              OR COALESCE(pm.jurusan_sma, '') ILIKE $1
+             OR COALESCE(pm.jurusan_smk, '') ILIKE $1
              OR m1.nama_mapel ILIKE $1
              OR m1.kode_mapel ILIKE $1
              OR COALESCE(m2.nama_mapel, '') ILIKE $1
@@ -356,6 +361,7 @@ pub async fn create_pemetaan(
 
     let kurikulum_str = valid.kurikulum_sma.map(|k| k.as_str());
     let jurusan_str = valid.jurusan_sma.map(|j| j.as_str());
+    let jurusan_smk_str = valid.jurusan_smk.as_deref();
 
     let sudah_ada: bool = sqlx::query_scalar(
         "SELECT EXISTS(
@@ -364,12 +370,14 @@ pub async fn create_pemetaan(
               AND jenis_sekolah = $2
               AND COALESCE(kurikulum_sma, '') = COALESCE($3, '')
               AND COALESCE(jurusan_sma, '') = COALESCE($4, '')
+              AND COALESCE(jurusan_smk, '') = COALESCE($5, '')
         )",
     )
     .bind(valid.program_studi_id)
     .bind(valid.jenis_sekolah.as_str())
     .bind(kurikulum_str)
     .bind(jurusan_str)
+    .bind(jurusan_smk_str)
     .fetch_one(&mut *tx)
     .await?;
     if sudah_ada {
@@ -380,14 +388,15 @@ pub async fn create_pemetaan(
 
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO pemetaan_mapel
-            (program_studi_id, jenis_sekolah, kurikulum_sma, jurusan_sma, kode_mapel_1, kode_mapel_2, bobot_mapel_1, bobot_mapel_2, bobot_prestasi, status, catatan, is_contoh, dibuat_oleh, diubah_oleh)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, FALSE, $12, $12)
+            (program_studi_id, jenis_sekolah, kurikulum_sma, jurusan_sma, jurusan_smk, kode_mapel_1, kode_mapel_2, bobot_mapel_1, bobot_mapel_2, bobot_prestasi, status, catatan, is_contoh, dibuat_oleh, diubah_oleh)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, FALSE, $13, $13)
          RETURNING id",
     )
     .bind(valid.program_studi_id)
     .bind(valid.jenis_sekolah.as_str())
     .bind(kurikulum_str)
     .bind(jurusan_str)
+    .bind(jurusan_smk_str)
     .bind(&kode_1)
     .bind(kode_2_opt.as_deref())
     .bind(valid.bobot_mapel_1)
@@ -452,6 +461,7 @@ pub async fn update_pemetaan(
 
     let kurikulum_str = valid.kurikulum_sma.map(|k| k.as_str());
     let jurusan_str = valid.jurusan_sma.map(|j| j.as_str());
+    let jurusan_smk_str = valid.jurusan_smk.as_deref();
 
     let bentrok: bool = sqlx::query_scalar(
         "SELECT EXISTS(
@@ -460,13 +470,15 @@ pub async fn update_pemetaan(
               AND jenis_sekolah = $2
               AND COALESCE(kurikulum_sma, '') = COALESCE($3, '')
               AND COALESCE(jurusan_sma, '') = COALESCE($4, '')
-              AND id <> $5
+              AND COALESCE(jurusan_smk, '') = COALESCE($5, '')
+              AND id <> $6
         )",
     )
     .bind(valid.program_studi_id)
     .bind(valid.jenis_sekolah.as_str())
     .bind(kurikulum_str)
     .bind(jurusan_str)
+    .bind(jurusan_smk_str)
     .bind(id)
     .fetch_one(&mut *tx)
     .await?;
@@ -482,21 +494,23 @@ pub async fn update_pemetaan(
              jenis_sekolah = $2,
              kurikulum_sma = $3,
              jurusan_sma = $4,
-             kode_mapel_1 = $5,
-             kode_mapel_2 = $6,
-             bobot_mapel_1 = $7,
-             bobot_mapel_2 = $8,
-             bobot_prestasi = $9,
-             status = $10,
-             catatan = $11,
-             diubah_oleh = $12,
+             jurusan_smk = $5,
+             kode_mapel_1 = $6,
+             kode_mapel_2 = $7,
+             bobot_mapel_1 = $8,
+             bobot_mapel_2 = $9,
+             bobot_prestasi = $10,
+             status = $11,
+             catatan = $12,
+             diubah_oleh = $13,
              diubah_pada = now()
-         WHERE id = $13",
+         WHERE id = $14",
     )
     .bind(valid.program_studi_id)
     .bind(valid.jenis_sekolah.as_str())
     .bind(kurikulum_str)
     .bind(jurusan_str)
+    .bind(jurusan_smk_str)
     .bind(&kode_1)
     .bind(kode_2_opt.as_deref())
     .bind(valid.bobot_mapel_1)

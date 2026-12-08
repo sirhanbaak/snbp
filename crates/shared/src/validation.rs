@@ -1,4 +1,6 @@
-use crate::models::{JenisSekolah, KurikulumSma, PemetaanInput, PemetaanTervalidasi};
+use crate::models::{
+    normalisasi_jurusan_smk, JenisSekolah, KurikulumSma, PemetaanInput, PemetaanTervalidasi,
+};
 use rust_decimal::Decimal;
 use std::str::FromStr;
 
@@ -62,33 +64,58 @@ pub fn hitung_total_bobot(b1: Decimal, b2: Decimal, bp: Decimal) -> Decimal {
 
 pub fn validasi_pemetaan(input: &PemetaanInput) -> Result<PemetaanTervalidasi, Vec<String>> {
     let mut errors = Vec::new();
+    let jurusan_smk_raw = input
+        .jurusan_smk
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let mut jurusan_smk_valid: Option<String> = None;
 
     match input.jenis_sekolah {
-        JenisSekolah::Sma => match input.kurikulum_sma {
-            None => errors.push(
-                "Untuk SMA, wajib memilih Jurusan (Kurtilas) atau Tanpa Jurusan (KM).".to_string(),
-            ),
-            Some(KurikulumSma::Kurtilas) => {
-                if input.jurusan_sma.is_none() {
-                    errors.push(
-                        "Untuk SMA Jurusan (Kurtilas), wajib memilih jurusan (IPA, IPS, atau BAHASA)."
-                            .to_string(),
-                    );
+        JenisSekolah::Sma => {
+            if jurusan_smk_raw.is_some() {
+                errors.push("SMA tidak menggunakan pilihan jurusan SMK.".to_string());
+            }
+            match input.kurikulum_sma {
+                None => errors.push(
+                    "Untuk SMA, wajib memilih Jurusan (Kurtilas) atau Tanpa Jurusan (KM)."
+                        .to_string(),
+                ),
+                Some(KurikulumSma::Kurtilas) => {
+                    if input.jurusan_sma.is_none() {
+                        errors.push(
+                            "Untuk SMA Jurusan (Kurtilas), wajib memilih jurusan (IPA, IPS, atau BAHASA)."
+                                .to_string(),
+                        );
+                    }
+                }
+                Some(KurikulumSma::Km) => {
+                    if input.jurusan_sma.is_some() {
+                        errors.push(
+                            "SMA Tanpa Jurusan (KM) tidak boleh memiliki pilihan jurusan."
+                                .to_string(),
+                        );
+                    }
                 }
             }
-            Some(KurikulumSma::Km) => {
-                if input.jurusan_sma.is_some() {
-                    errors.push(
-                        "SMA Tanpa Jurusan (KM) tidak boleh memiliki pilihan jurusan.".to_string(),
-                    );
-                }
-            }
-        },
+        }
         JenisSekolah::Smk => {
             if input.kurikulum_sma.is_some() || input.jurusan_sma.is_some() {
                 errors.push(
                     "SMK tidak menggunakan pilihan kurikulum atau jurusan SMA.".to_string(),
                 );
+            }
+            match jurusan_smk_raw {
+                None => {
+                    errors.push("Untuk SMK, wajib memilih salah satu jurusan SMK.".to_string());
+                }
+                Some(raw) => match normalisasi_jurusan_smk(raw) {
+                    Some(kanonik) => jurusan_smk_valid = Some(kanonik.to_string()),
+                    None => errors.push(
+                        "Jurusan SMK yang dipilih tidak terdaftar pada daftar jurusan SMK resmi."
+                            .to_string(),
+                    ),
+                },
             }
         }
     }
@@ -175,6 +202,7 @@ pub fn validasi_pemetaan(input: &PemetaanInput) -> Result<PemetaanTervalidasi, V
                 jenis_sekolah: input.jenis_sekolah,
                 kurikulum_sma: input.kurikulum_sma,
                 jurusan_sma: input.jurusan_sma,
+                jurusan_smk: jurusan_smk_valid,
                 kode_mapel_1: kode_1,
                 kode_mapel_2: kode_2,
                 bobot_mapel_1: v1,
@@ -241,7 +269,7 @@ pub fn validasi_pin(pin: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::{JenisSekolah, JurusanSma, KurikulumSma, StatusPemetaan};
+    use crate::models::{JenisSekolah, JurusanSma, KurikulumSma, StatusPemetaan, DAFTAR_JURUSAN_SMK};
     use rust_decimal::Decimal;
     use std::str::FromStr;
     use uuid::Uuid;
@@ -249,13 +277,15 @@ mod tests {
     fn sample_input(
         jenis: JenisSekolah,
         kurikulum: Option<KurikulumSma>,
-        jurusan: Option<JurusanSma>,
+        jurusan_sma: Option<JurusanSma>,
+        jurusan_smk: Option<&str>,
     ) -> PemetaanInput {
         PemetaanInput {
             program_studi_id: Uuid::nil(),
             jenis_sekolah: jenis,
             kurikulum_sma: kurikulum,
-            jurusan_sma: jurusan,
+            jurusan_sma,
+            jurusan_smk: jurusan_smk.map(str::to_string),
             kode_mapel_1: "MAT-L".to_string(),
             kode_mapel_2: None,
             bobot_mapel_1: "70,00".to_string(),
@@ -268,42 +298,74 @@ mod tests {
 
     #[test]
     fn test_validasi_hierarki_jenis_sekolah_dan_jurusan() {
+        assert_eq!(DAFTAR_JURUSAN_SMK.len(), 51);
+
         for jurusan in [JurusanSma::Ipa, JurusanSma::Ips, JurusanSma::Bahasa] {
-            let ok = sample_input(JenisSekolah::Sma, Some(KurikulumSma::Kurtilas), Some(jurusan));
+            let ok = sample_input(JenisSekolah::Sma, Some(KurikulumSma::Kurtilas), Some(jurusan), None);
             assert!(validasi_pemetaan(&ok).is_ok());
         }
         assert!(validasi_pemetaan(&sample_input(
             JenisSekolah::Sma,
             Some(KurikulumSma::Km),
-            None
+            None,
+            None,
         ))
         .is_ok());
-        assert!(validasi_pemetaan(&sample_input(JenisSekolah::Smk, None, None)).is_ok());
 
-        // 4 kombinasi tidak valid
-        assert!(validasi_pemetaan(&sample_input(JenisSekolah::Sma, None, None)).is_err());
+        for smk in DAFTAR_JURUSAN_SMK {
+            let ok_smk = validasi_pemetaan(&sample_input(
+                JenisSekolah::Smk,
+                None,
+                None,
+                Some(smk),
+            ))
+            .expect("setiap jurusan SMK resmi harus valid");
+            assert_eq!(ok_smk.jurusan_smk.as_deref(), Some(*smk));
+        }
+
+        // Kombinasi tidak valid
+        assert!(validasi_pemetaan(&sample_input(JenisSekolah::Sma, None, None, None)).is_err());
         assert!(validasi_pemetaan(&sample_input(
             JenisSekolah::Sma,
             Some(KurikulumSma::Kurtilas),
-            None
+            None,
+            None,
         ))
         .is_err());
         assert!(validasi_pemetaan(&sample_input(
             JenisSekolah::Sma,
             Some(KurikulumSma::Km),
-            Some(JurusanSma::Ipa)
+            Some(JurusanSma::Ipa),
+            None,
+        ))
+        .is_err());
+        assert!(validasi_pemetaan(&sample_input(
+            JenisSekolah::Sma,
+            Some(KurikulumSma::Km),
+            None,
+            Some("Teknik Mesin"),
+        ))
+        .is_err());
+        assert!(validasi_pemetaan(&sample_input(JenisSekolah::Smk, None, None, None)).is_err());
+        assert!(validasi_pemetaan(&sample_input(
+            JenisSekolah::Smk,
+            None,
+            None,
+            Some("Jurusan Tidak Terdaftar"),
         ))
         .is_err());
         assert!(validasi_pemetaan(&sample_input(
             JenisSekolah::Smk,
             Some(KurikulumSma::Km),
-            None
+            None,
+            Some("Teknik Mesin"),
         ))
         .is_err());
         assert!(validasi_pemetaan(&sample_input(
             JenisSekolah::Smk,
             None,
-            Some(JurusanSma::Ipa)
+            Some(JurusanSma::Ipa),
+            Some("Teknik Mesin"),
         ))
         .is_err());
     }
@@ -334,6 +396,7 @@ mod tests {
             jenis_sekolah: JenisSekolah::Sma,
             kurikulum_sma: Some(KurikulumSma::Kurtilas),
             jurusan_sma: Some(JurusanSma::Ipa),
+            jurusan_smk: None,
             kode_mapel_1: "MAT-L".to_string(),
             kode_mapel_2: None,
             bobot_mapel_1: "60.00".to_string(),
@@ -350,6 +413,7 @@ mod tests {
             jenis_sekolah: JenisSekolah::Sma,
             kurikulum_sma: Some(KurikulumSma::Km),
             jurusan_sma: None,
+            jurusan_smk: None,
             kode_mapel_1: "MAT-L".to_string(),
             kode_mapel_2: Some("   ".to_string()),
             bobot_mapel_1: "70,00".to_string(),
@@ -372,6 +436,7 @@ mod tests {
             jenis_sekolah: JenisSekolah::Smk,
             kurikulum_sma: None,
             jurusan_sma: None,
+            jurusan_smk: Some("Teknik Mesin".to_string()),
             kode_mapel_1: "FIS".to_string(),
             kode_mapel_2: Some("fis".to_string()),
             bobot_mapel_1: "40.00".to_string(),
@@ -388,6 +453,7 @@ mod tests {
             jenis_sekolah: JenisSekolah::Sma,
             kurikulum_sma: Some(KurikulumSma::Kurtilas),
             jurusan_sma: Some(JurusanSma::Ipa),
+            jurusan_smk: None,
             kode_mapel_1: "MAT-L".to_string(),
             kode_mapel_2: Some("FIS".to_string()),
             bobot_mapel_1: "40.00".to_string(),
@@ -411,6 +477,7 @@ mod tests {
             jenis_sekolah: JenisSekolah::Sma,
             kurikulum_sma: Some(KurikulumSma::Kurtilas),
             jurusan_sma: Some(JurusanSma::Bahasa),
+            jurusan_smk: None,
             kode_mapel_1: "MAT-L".to_string(),
             kode_mapel_2: Some("FIS".to_string()),
             bobot_mapel_1: "45,50".to_string(),

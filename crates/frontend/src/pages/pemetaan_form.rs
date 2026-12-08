@@ -8,7 +8,7 @@ use rust_decimal::Decimal;
 use shared::{
     format_bobot_id, format_jalur_sekolah, hitung_total_bobot, parse_bobot_desimal,
     validasi_pemetaan, JenisSekolah, JurusanSma, KurikulumSma, MataPelajaranDto, PemetaanInput,
-    ProgramStudiDto, StatusPemetaan,
+    ProgramStudiDto, StatusPemetaan, DAFTAR_JURUSAN_SMK,
 };
 use uuid::Uuid;
 
@@ -41,6 +41,8 @@ pub fn PemetaanFormPage() -> impl IntoView {
     let jenis_sekolah = RwSignal::new(Option::<JenisSekolah>::None);
     let kurikulum_sma = RwSignal::new(Option::<KurikulumSma>::None);
     let jurusan_sma = RwSignal::new(Option::<JurusanSma>::None);
+    let jurusan_smk = RwSignal::new(String::new());
+    let cari_jurusan_smk = RwSignal::new(String::new());
     let kode_mapel_1 = RwSignal::new(String::new());
     let kode_mapel_2 = RwSignal::new(String::new());
     let bobot_1_str = RwSignal::new("50,00".to_string());
@@ -73,6 +75,7 @@ pub fn PemetaanFormPage() -> impl IntoView {
                         jenis_sekolah.set(Some(existing.jenis_sekolah));
                         kurikulum_sma.set(existing.kurikulum_sma);
                         jurusan_sma.set(existing.jurusan_sma);
+                        jurusan_smk.set(existing.jurusan_smk.unwrap_or_default());
                         kode_mapel_1.set(existing.kode_mapel_1);
                         kode_mapel_2.set(existing.kode_mapel_2.unwrap_or_default());
                         bobot_1_str.set(format_bobot_id(existing.bobot_mapel_1));
@@ -115,6 +118,12 @@ pub fn PemetaanFormPage() -> impl IntoView {
         let js = jenis_sekolah.get_untracked()?;
         let kur = kurikulum_sma.get_untracked();
         let jur = jurusan_sma.get_untracked();
+        let smk_raw = jurusan_smk.get_untracked();
+        let smk = if smk_raw.trim().is_empty() {
+            None
+        } else {
+            Some(smk_raw)
+        };
         let k2_raw = kode_mapel_2.get_untracked();
         let k2 = if k2_raw.trim().is_empty() {
             None
@@ -131,6 +140,7 @@ pub fn PemetaanFormPage() -> impl IntoView {
             jenis_sekolah: js,
             kurikulum_sma: kur,
             jurusan_sma: jur,
+            jurusan_smk: smk,
             kode_mapel_1: kode_mapel_1.get_untracked(),
             kode_mapel_2: k2,
             bobot_mapel_1: bobot_1_str.get_untracked(),
@@ -157,15 +167,27 @@ pub fn PemetaanFormPage() -> impl IntoView {
         let k2_raw = kode_mapel_2.get();
         let k2 = if k2_raw.trim().is_empty() { None } else { Some(k2_raw) };
         let b2 = if k2.is_none() { "0,00".to_string() } else { bobot_2_str.get() };
-        let (js, kur, jur) = match js_opt {
-            Some(js) => (js, kurikulum_sma.get(), jurusan_sma.get()),
-            None => (JenisSekolah::Smk, None, None),
+        let smk_raw = jurusan_smk.get();
+        let (js, kur, jur, smk) = match js_opt {
+            Some(js) => (
+                js,
+                kurikulum_sma.get(),
+                jurusan_sma.get(),
+                if smk_raw.trim().is_empty() { None } else { Some(smk_raw) },
+            ),
+            None => (
+                JenisSekolah::Smk,
+                None,
+                None,
+                Some(DAFTAR_JURUSAN_SMK[0].to_string()),
+            ),
         };
         let dummy = PemetaanInput {
             program_studi_id: Uuid::nil(),
             jenis_sekolah: js,
             kurikulum_sma: kur,
             jurusan_sma: jur,
+            jurusan_smk: smk,
             kode_mapel_1: kode_mapel_1.get(),
             kode_mapel_2: k2,
             bobot_mapel_1: bobot_1_str.get(),
@@ -181,20 +203,27 @@ pub fn PemetaanFormPage() -> impl IntoView {
     });
 
     let jalur_sekolah_label = Memo::new(move |_| {
+        let smk = jurusan_smk.get();
         match (jenis_sekolah.get(), kurikulum_sma.get(), jurusan_sma.get()) {
             (Some(JenisSekolah::Sma), Some(KurikulumSma::Kurtilas), Some(j)) => {
-                format_jalur_sekolah(JenisSekolah::Sma, Some(KurikulumSma::Kurtilas), Some(j))
+                format_jalur_sekolah(JenisSekolah::Sma, Some(KurikulumSma::Kurtilas), Some(j), None)
             }
             (Some(JenisSekolah::Sma), Some(KurikulumSma::Kurtilas), None) => {
                 "SMA · Jurusan (Kurtilas) · (Pilih IPA / IPS / BAHASA)".to_string()
             }
             (Some(JenisSekolah::Sma), Some(KurikulumSma::Km), _) => {
-                format_jalur_sekolah(JenisSekolah::Sma, Some(KurikulumSma::Km), None)
+                format_jalur_sekolah(JenisSekolah::Sma, Some(KurikulumSma::Km), None, None)
             }
             (Some(JenisSekolah::Sma), None, _) => {
                 "SMA · (Pilih Jurusan Kurtilas atau Tanpa Jurusan KM)".to_string()
             }
-            (Some(JenisSekolah::Smk), _, _) => format_jalur_sekolah(JenisSekolah::Smk, None, None),
+            (Some(JenisSekolah::Smk), _, _) => {
+                if smk.trim().is_empty() {
+                    "SMK · (Pilih Jurusan SMK)".to_string()
+                } else {
+                    format_jalur_sekolah(JenisSekolah::Smk, None, None, Some(&smk))
+                }
+            }
             (None, _, _) => "Belum dipilih".to_string(),
         }
     });
@@ -373,6 +402,8 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                         jenis_sekolah.set(Some(JenisSekolah::Sma));
                                                         kurikulum_sma.set(None);
                                                         jurusan_sma.set(None);
+                                                        jurusan_smk.set(String::new());
+                                                        cari_jurusan_smk.set(String::new());
                                                     }
                                                 }
                                             >
@@ -461,6 +492,52 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                     </div>
                                                 </div>
                                             </Show>
+                                        </div>
+                                    </Show>
+
+                                    <Show when=move || jenis_sekolah.get() == Some(JenisSekolah::Smk)>
+                                        <div class="tree-branch">
+                                            <div>
+                                                <label class="tree-level-label" for="select-jurusan-smk">"Pilih Jurusan SMK"</label>
+                                                <div style="display:flex; flex-direction:column; gap:8px;">
+                                                    <input
+                                                        id="cari-jurusan-smk"
+                                                        type="search"
+                                                        class="input"
+                                                        placeholder="Cari jurusan SMK (mis. Perangkat Lunak, Otomotif, Farmasi)..."
+                                                        prop:value=move || cari_jurusan_smk.get()
+                                                        on:input=move |ev| cari_jurusan_smk.set(event_target_value(&ev))
+                                                    />
+                                                    <select
+                                                        id="select-jurusan-smk"
+                                                        class="select"
+                                                        prop:value=move || jurusan_smk.get()
+                                                        on:change=move |ev| jurusan_smk.set(event_target_value(&ev))
+                                                        required
+                                                    >
+                                                        <option value="">"-- Pilih Jurusan SMK (51 jurusan) --"</option>
+                                                        <For
+                                                            each=move || {
+                                                                let q = cari_jurusan_smk.get().trim().to_ascii_lowercase();
+                                                                let sel = jurusan_smk.get();
+                                                                DAFTAR_JURUSAN_SMK
+                                                                    .iter()
+                                                                    .copied()
+                                                                    .filter(move |j| {
+                                                                        q.is_empty()
+                                                                            || j.to_ascii_lowercase().contains(&q)
+                                                                            || j.eq_ignore_ascii_case(&sel)
+                                                                    })
+                                                                    .collect::<Vec<_>>()
+                                                            }
+                                                            key=|j| *j
+                                                            children=move |j| {
+                                                                view! { <option value=j>{j}</option> }
+                                                            }
+                                                        />
+                                                    </select>
+                                                </div>
+                                            </div>
                                         </div>
                                     </Show>
 

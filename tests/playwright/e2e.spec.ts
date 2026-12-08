@@ -162,6 +162,16 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
 
     await page.locator('#pilih-sekolah-smk').click();
     await expect(page.locator('#pilih-kurikulum-kurtilas')).toBeHidden();
+    await expect(page.locator('#select-jurusan-smk')).toBeVisible();
+    await expect(
+      page.locator('#select-jurusan-smk option[value="Produk atau Projek Kreatif dan Kewirausahaan"]'),
+    ).toHaveCount(1);
+    await expect(page.locator('#select-jurusan-smk option[value="Busana"]')).toHaveCount(1);
+    await page.fill('#cari-jurusan-smk', 'Perangkat Lunak');
+    await page.selectOption('#select-jurusan-smk', 'Pengembangan Perangkat Lunak dan Gim');
+    await expect(page.getByTestId('jalur-sekolah-terpilih')).toContainText(
+      'SMK · Pengembangan Perangkat Lunak dan Gim',
+    );
 
     await page.locator('#pilih-sekolah-sma').click();
     await page.locator('#pilih-kurikulum-kurtilas').click();

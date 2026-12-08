@@ -97,7 +97,7 @@ pub fn PemetaanListPage() -> impl IntoView {
             "Apakah Anda yakin ingin menghapus pemetaan untuk program studi {} ({}) — jalur {}? Riwayat perubahan tetap tersimpan di log audit.",
             item.nama_prodi,
             item.kode_prodi,
-            format_jalur_sekolah(item.jenis_sekolah, item.kurikulum_sma, item.jurusan_sma)
+            format_jalur_sekolah(item.jenis_sekolah, item.kurikulum_sma, item.jurusan_sma, item.jurusan_smk.as_deref())
         ),
         None => String::new(),
     });
@@ -323,7 +323,7 @@ pub fn PemetaanListPage() -> impl IntoView {
                                                 </td>
                                                 <td>
                                                     <span class="code-tag">
-                                                        {format_jalur_sekolah(item.jenis_sekolah, item.kurikulum_sma, item.jurusan_sma)}
+                                                        {format_jalur_sekolah(item.jenis_sekolah, item.kurikulum_sma, item.jurusan_sma, item.jurusan_smk.as_deref())}
                                                     </span>
                                                 </td>
                                                 <td>
@@ -440,7 +440,7 @@ pub fn PemetaanListPage() -> impl IntoView {
                                             <div style="margin-bottom:4px;">
                                                 "Jalur: "
                                                 <span class="code-tag">
-                                                    {format_jalur_sekolah(item.jenis_sekolah, item.kurikulum_sma, item.jurusan_sma)}
+                                                    {format_jalur_sekolah(item.jenis_sekolah, item.kurikulum_sma, item.jurusan_sma, item.jurusan_smk.as_deref())}
                                                 </span>
                                             </div>
                                             <div>

@@ -65,6 +65,7 @@ CREATE TABLE IF NOT EXISTS pemetaan_mapel (
     jenis_sekolah VARCHAR(10) NOT NULL DEFAULT 'SMA',
     kurikulum_sma VARCHAR(20) NULL,
     jurusan_sma VARCHAR(20) NULL,
+    jurusan_smk VARCHAR(120) NULL,
     kode_mapel_1 VARCHAR(32) NOT NULL REFERENCES mata_pelajaran(kode_mapel) ON DELETE RESTRICT,
     kode_mapel_2 VARCHAR(32) NULL REFERENCES mata_pelajaran(kode_mapel) ON DELETE RESTRICT,
     bobot_mapel_1 NUMERIC(5,2) NOT NULL,
@@ -78,9 +79,9 @@ CREATE TABLE IF NOT EXISTS pemetaan_mapel (
     diubah_oleh UUID NOT NULL REFERENCES pengguna(id) ON DELETE RESTRICT,
     diubah_pada TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT pemetaan_jalur_sekolah_chk CHECK (
-        (jenis_sekolah = 'SMK' AND kurikulum_sma IS NULL AND jurusan_sma IS NULL)
-        OR (jenis_sekolah = 'SMA' AND kurikulum_sma = 'km' AND jurusan_sma IS NULL)
-        OR (jenis_sekolah = 'SMA' AND kurikulum_sma = 'kurtilas' AND jurusan_sma IN ('IPA', 'IPS', 'BAHASA'))
+        (jenis_sekolah = 'SMK' AND kurikulum_sma IS NULL AND jurusan_sma IS NULL AND jurusan_smk IS NOT NULL AND LENGTH(TRIM(jurusan_smk)) > 0)
+        OR (jenis_sekolah = 'SMA' AND kurikulum_sma = 'km' AND jurusan_sma IS NULL AND jurusan_smk IS NULL)
+        OR (jenis_sekolah = 'SMA' AND kurikulum_sma = 'kurtilas' AND jurusan_sma IN ('IPA', 'IPS', 'BAHASA') AND jurusan_smk IS NULL)
     ),
     CONSTRAINT pemetaan_mapel_tidak_duplikat_chk CHECK (
         kode_mapel_2 IS NULL OR kode_mapel_2 <> kode_mapel_1
@@ -107,6 +108,9 @@ CREATE INDEX IF NOT EXISTS pemetaan_mapel_kode1_idx ON pemetaan_mapel (kode_mape
 CREATE INDEX IF NOT EXISTS pemetaan_mapel_kode2_idx ON pemetaan_mapel (kode_mapel_2);
 
 DO $$
+DECLARE
+    chk_def TEXT;
+    idx_def TEXT;
 BEGIN
     IF NOT EXISTS (
         SELECT 1 FROM information_schema.columns
@@ -117,30 +121,61 @@ BEGIN
         ALTER TABLE pemetaan_mapel
             ADD COLUMN jenis_sekolah VARCHAR(10) NOT NULL DEFAULT 'SMA',
             ADD COLUMN kurikulum_sma VARCHAR(20) NULL,
-            ADD COLUMN jurusan_sma VARCHAR(20) NULL;
+            ADD COLUMN jurusan_sma VARCHAR(20) NULL,
+            ADD COLUMN jurusan_smk VARCHAR(120) NULL;
         UPDATE pemetaan_mapel
         SET kurikulum_sma = 'kurtilas',
             jurusan_sma = CASE WHEN kode_mapel_1 = 'EKO' THEN 'IPS' ELSE 'IPA' END
         WHERE jenis_sekolah = 'SMA' AND kurikulum_sma IS NULL;
+    ELSIF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema()
+          AND table_name = 'pemetaan_mapel'
+          AND column_name = 'jurusan_smk'
+    ) THEN
+        ALTER TABLE pemetaan_mapel
+            ADD COLUMN jurusan_smk VARCHAR(120) NULL;
+        UPDATE pemetaan_mapel
+        SET jurusan_smk = 'Produk atau Projek Kreatif dan Kewirausahaan'
+        WHERE jenis_sekolah = 'SMK' AND (jurusan_smk IS NULL OR LENGTH(TRIM(jurusan_smk)) = 0);
     END IF;
 
     ALTER TABLE pemetaan_mapel DROP CONSTRAINT IF EXISTS pemetaan_mapel_program_studi_id_key;
 
-    IF NOT EXISTS (
-        SELECT 1
-        FROM pg_constraint c
-        JOIN pg_class t ON t.oid = c.conrelid
-        JOIN pg_namespace n ON n.oid = t.relnamespace
-        WHERE n.nspname = current_schema()
-          AND t.relname = 'pemetaan_mapel'
-          AND c.conname = 'pemetaan_jalur_sekolah_chk'
-    ) THEN
+    SELECT pg_get_constraintdef(c.oid)
+    INTO chk_def
+    FROM pg_constraint c
+    JOIN pg_class t ON t.oid = c.conrelid
+    JOIN pg_namespace n ON n.oid = t.relnamespace
+    WHERE n.nspname = current_schema()
+      AND t.relname = 'pemetaan_mapel'
+      AND c.conname = 'pemetaan_jalur_sekolah_chk';
+
+    IF chk_def IS NOT NULL AND POSITION('jurusan_smk' IN chk_def) = 0 THEN
+        ALTER TABLE pemetaan_mapel DROP CONSTRAINT pemetaan_jalur_sekolah_chk;
+        chk_def := NULL;
+    END IF;
+
+    IF chk_def IS NULL THEN
         ALTER TABLE pemetaan_mapel
             ADD CONSTRAINT pemetaan_jalur_sekolah_chk CHECK (
-                (jenis_sekolah = 'SMK' AND kurikulum_sma IS NULL AND jurusan_sma IS NULL)
-                OR (jenis_sekolah = 'SMA' AND kurikulum_sma = 'km' AND jurusan_sma IS NULL)
-                OR (jenis_sekolah = 'SMA' AND kurikulum_sma = 'kurtilas' AND jurusan_sma IN ('IPA', 'IPS', 'BAHASA'))
+                (jenis_sekolah = 'SMK' AND kurikulum_sma IS NULL AND jurusan_sma IS NULL AND jurusan_smk IS NOT NULL AND LENGTH(TRIM(jurusan_smk)) > 0)
+                OR (jenis_sekolah = 'SMA' AND kurikulum_sma = 'km' AND jurusan_sma IS NULL AND jurusan_smk IS NULL)
+                OR (jenis_sekolah = 'SMA' AND kurikulum_sma = 'kurtilas' AND jurusan_sma IN ('IPA', 'IPS', 'BAHASA') AND jurusan_smk IS NULL)
             );
+    END IF;
+
+    SELECT pg_get_indexdef(idx.oid)
+    INTO idx_def
+    FROM pg_class idx
+    JOIN pg_namespace n ON n.oid = idx.relnamespace
+    WHERE n.nspname = current_schema()
+      AND idx.relname = 'pemetaan_mapel_prodi_jalur_unik_idx'
+      AND idx.relkind = 'i';
+
+    IF idx_def IS NOT NULL AND POSITION('jurusan_smk' IN idx_def) = 0 THEN
+        EXECUTE 'DROP INDEX IF EXISTS pemetaan_mapel_prodi_jalur_unik_idx';
+        EXECUTE 'DROP INDEX IF EXISTS pemetaan_mapel_jalur_idx';
     END IF;
 END $$;
 
@@ -149,10 +184,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS pemetaan_mapel_prodi_jalur_unik_idx
         program_studi_id,
         jenis_sekolah,
         COALESCE(kurikulum_sma, ''),
-        COALESCE(jurusan_sma, '')
+        COALESCE(jurusan_sma, ''),
+        COALESCE(jurusan_smk, '')
     );
 CREATE INDEX IF NOT EXISTS pemetaan_mapel_jalur_idx
-    ON pemetaan_mapel (jenis_sekolah, kurikulum_sma, jurusan_sma);
+    ON pemetaan_mapel (jenis_sekolah, kurikulum_sma, jurusan_sma, jurusan_smk);
 
 -- 5. Tabel Sesi Pengguna Terproteksi
 CREATE TABLE IF NOT EXISTS sesi_pengguna (
