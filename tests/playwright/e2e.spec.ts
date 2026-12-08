@@ -164,17 +164,19 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
 
     await page.locator('#pilih-sekolah-smk').click();
     await expect(page.locator('#pilih-kurikulum-kurtilas')).toBeHidden();
-    await expect(page.locator('#select-jurusan-smk')).toBeVisible();
-    await expect(page.locator('#select-jurusan-smk option')).toHaveCount(51);
+    await expect(page.locator('#daftar-jurusan-smk')).toBeVisible();
+    await expect(page.locator('#daftar-jurusan-smk input[type="checkbox"]')).toHaveCount(50);
     await expect(
-      page.locator('#select-jurusan-smk option[value="Produk atau Projek Kreatif dan Kewirausahaan"]'),
+      page.locator('#daftar-jurusan-smk input[value="Produk atau Projek Kreatif dan Kewirausahaan"]'),
     ).toHaveCount(0);
     await expect(
-      page.locator('#select-jurusan-smk option[value="Teknik Perawatan Gedung"]'),
+      page.locator('#daftar-jurusan-smk input[value="Teknik Perawatan Gedung"]'),
     ).toHaveCount(1);
-    await expect(page.locator('#select-jurusan-smk option[value="Busana"]')).toHaveCount(1);
+    await expect(page.locator('#daftar-jurusan-smk input[value="Busana"]')).toHaveCount(1);
     await page.fill('#cari-jurusan-smk', 'Perangkat Lunak');
-    await page.selectOption('#select-jurusan-smk', 'Pengembangan Perangkat Lunak dan Gim');
+    await page
+      .locator('#daftar-jurusan-smk input[value="Pengembangan Perangkat Lunak dan Gim"]')
+      .check();
     await expect(page.getByTestId('jalur-sekolah-terpilih')).toContainText(
       'SMK · Pengembangan Perangkat Lunak dan Gim',
     );
@@ -215,26 +217,33 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await expect(page.getByTestId('live-total-status')).toContainText('100,00% (Tepat & Valid)');
     await expect(page.getByTestId('prodi-donut-pct')).toHaveText('1,85%');
 
-    // Tambahkan jalur ke-2 pada Prodi yang SAMA (SMK Pengembangan Perangkat Lunak dan Gim) dalam satu halaman
+    // Tambahkan 2 jurusan SMK sekaligus dengan pemetaan mapel & bobot seragam pada Prodi yang sama
     await page.locator('#pilih-sekolah-smk').click();
-    await page.fill('#cari-jurusan-smk', 'Perangkat Lunak');
-    await page.selectOption('#select-jurusan-smk', 'Pengembangan Perangkat Lunak dan Gim');
+    await page.fill('#cari-jurusan-smk', '');
+    await page
+      .locator('#daftar-jurusan-smk input[value="Pengembangan Perangkat Lunak dan Gim"]')
+      .check();
+    await page
+      .locator('#daftar-jurusan-smk input[value="Teknik Jaringan Komputer dan Telekomunikasi"]')
+      .check();
+    await expect(page.getByTestId('jalur-sekolah-terpilih')).toContainText('2 jurusan dipilih');
     await page.selectOption('#select-mapel-1', 'MAT-L');
     await page.fill('#input-bobot-1', '75,00');
     await page.fill('#input-bobot-prestasi', '25,00');
     await expect(page.getByTestId('live-total-status')).toContainText('100,00% (Tepat & Valid)');
-    await expect(page.getByTestId('prodi-donut-pct')).toHaveText('3,70%');
+    await expect(page.getByTestId('prodi-donut-pct')).toHaveText('5,56%');
     await expect(page.getByTestId('daftar-jalur-terkonfigurasi')).toContainText(
-      'Jalur yang Dikonfigurasi untuk Prodi Ini (2)',
+      'Jalur yang Dikonfigurasi untuk Prodi Ini (3)',
     );
 
-    // Tampilkan Ringkasan Pemetaan sebelum simpan (memuat kedua jalur sekaligus)
+    // Tampilkan Ringkasan Pemetaan sebelum simpan (memuat ketiga jalur sekaligus)
     await page.getByRole('button', { name: 'Simpan Pemetaan' }).click();
     const modal = page.getByRole('dialog');
     await expect(modal).toContainText('Ringkasan Pemetaan Sebelum Disimpan');
     await expect(modal).toContainText(NAMA_PRODI_E2E);
     await expect(modal).toContainText('SMA · Jurusan (Kurtilas) · IPA');
     await expect(modal).toContainText('SMK · Pengembangan Perangkat Lunak dan Gim');
+    await expect(modal).toContainText('SMK · Teknik Jaringan Komputer dan Telekomunikasi');
     await modal.getByRole('button', { name: 'Konfirmasi & Simpan' }).click();
 
     await expect(page).toHaveURL('/');
@@ -242,6 +251,7 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
 
     // Pencarian & filter berdasarkan prodi / mapel
     await page.fill('#cari-pemetaan', NAMA_PRODI_E2E);
+    await expect(page.locator('.data-table tbody tr', { hasText: NAMA_PRODI_E2E })).toHaveCount(3);
     await page.selectOption('#filter-mapel', KODE_MAPEL_E2E);
     const row = page.locator('.data-table tbody tr', { hasText: NAMA_PRODI_E2E });
     await expect(row).toHaveCount(1);
@@ -256,19 +266,21 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await expect(page.locator('.data-table')).toContainText('UBAH_STATUS');
     await expect(page.locator('.data-table')).toContainText('nonaktif');
 
-    // Kembali ke daftar & konfirmasi penghapusan kedua baris jalur
+    // Kembali ke daftar & konfirmasi penghapusan ketiga baris jalur
     await page.goto('/');
     await page.fill('#cari-pemetaan', NAMA_PRODI_E2E);
-    await expect(page.locator('.data-table tbody tr', { hasText: NAMA_PRODI_E2E })).toHaveCount(2);
-    for (let i = 0; i < 2; i++) {
+    await expect(page.locator('.data-table tbody tr', { hasText: NAMA_PRODI_E2E })).toHaveCount(3);
+    for (let remaining = 2; remaining >= 0; remaining--) {
       const rowDel = page.locator('.data-table tbody tr', { hasText: NAMA_PRODI_E2E }).first();
       await rowDel.getByRole('button', { name: 'Hapus' }).click();
       const delModal = page.getByRole('dialog');
       await expect(delModal).toContainText('Konfirmasi Hapus Pemetaan');
       await delModal.getByRole('button', { name: 'Ya, Hapus Pemetaan' }).click();
-      await expect(page.locator('.toast-item')).toContainText('Pemetaan berhasil dihapus.');
+      await expect(page.locator('.data-table tbody tr', { hasText: NAMA_PRODI_E2E })).toHaveCount(
+        remaining,
+      );
+      await expect(page.locator('.toast-item').last()).toContainText('Pemetaan berhasil dihapus.');
     }
-    await expect(page.locator('.data-table tbody tr', { hasText: NAMA_PRODI_E2E })).toHaveCount(0);
   });
 
   test('5. Responsivitas tata letak desktop (1280x800) dan mobile (390x844)', async ({ page }) => {
