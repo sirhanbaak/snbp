@@ -581,16 +581,21 @@ pub fn PemetaanFormPage() -> impl IntoView {
             .unwrap_or_else(|| "Belum dipilih".to_string())
     });
 
+    let peta_label_mapel = Memo::new(move |_| {
+        daftar_mapel
+            .get()
+            .into_iter()
+            .map(|m| {
+                let label = format!("{} — {}", m.kode_mapel, m.nama_mapel);
+                (m.kode_mapel, label)
+            })
+            .collect::<std::collections::HashMap<String, String>>()
+    });
     let mapel_label = move |kode: String| -> String {
         if kode.trim().is_empty() {
             return "— (Tidak ada)".to_string();
         }
-        daftar_mapel
-            .get()
-            .into_iter()
-            .find(|m| m.kode_mapel == kode)
-            .map(|m| format!("{} — {}", m.kode_mapel, m.nama_mapel))
-            .unwrap_or(kode)
+        peta_label_mapel.with(|map| map.get(&kode).cloned().unwrap_or(kode))
     };
 
     let on_buka_ringkasan = move |ev: web_sys::SubmitEvent| {
@@ -1715,12 +1720,22 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                 key=|d| d.jalur.id_str()
                                 children=move |d| {
                                     let is_existing = d.existing_id.is_some();
-                                    let m1 = mapel_label(d.kode_mapel_1.clone());
-                                    let m2 = if d.kode_mapel_2.trim().is_empty() {
-                                        "— (0,00%)".to_string()
-                                    } else {
-                                        format!("{} ({}%)", mapel_label(d.kode_mapel_2.clone()), d.bobot_2_str)
-                                    };
+                                    let (m1, m2) = peta_label_mapel.with(|map| {
+                                        let m1_lbl = map
+                                            .get(&d.kode_mapel_1)
+                                            .cloned()
+                                            .unwrap_or_else(|| d.kode_mapel_1.clone());
+                                        let m2_lbl = if d.kode_mapel_2.trim().is_empty() {
+                                            "— (0,00%)".to_string()
+                                        } else {
+                                            let nama_2 = map
+                                                .get(&d.kode_mapel_2)
+                                                .cloned()
+                                                .unwrap_or_else(|| d.kode_mapel_2.clone());
+                                            format!("{nama_2} ({}%)", d.bobot_2_str)
+                                        };
+                                        (m1_lbl, m2_lbl)
+                                    });
                                     view! {
                                         <div style="border:1px solid var(--color-border-hairline); border-radius:var(--radius-md); padding:10px 12px; background:var(--color-surface-subtle);">
                                             <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
@@ -1748,6 +1763,7 @@ pub fn PemetaanFormPage() -> impl IntoView {
                             <button
                                 type="button"
                                 class="btn btn-secondary"
+                                disabled=move || sedang_simpan.get()
                                 on:click=move |_| modal_ringkasan_terbuka.set(false)
                             >
                                 "Kembali Ubah"

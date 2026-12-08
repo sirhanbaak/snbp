@@ -1,4 +1,7 @@
-use crate::audit::{catat_log_perubahan, hitung_perubahan, CatatLogParams};
+use crate::audit::{
+    catat_log_perubahan, catat_log_perubahan_batch, hitung_perubahan, CatatLogParams,
+    LogPerubahanBatchItem,
+};
 use crate::auth::PenggunaTerautentikasi;
 use crate::error::AppError;
 use crate::AppState;
@@ -13,8 +16,8 @@ use shared::{
     PemetaanBatchRequest, PemetaanBatchResponse, PemetaanDto, PemetaanInput, StatusPemetaan,
     ToggleStatusRequest,
 };
-use std::collections::HashSet;
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::{Postgres, QueryBuilder, Row, Transaction};
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 const PEMETAAN_LABEL_MAP: &[(&str, &str)] = &[
@@ -696,102 +699,175 @@ pub async fn upsert_pemetaan_batch(
     }
 
     let mut tx = state.pool.begin().await?;
-    let mut jumlah_ditambah = 0usize;
-    let mut jumlah_diperbarui = 0usize;
-    let mut jumlah_tidak_berubah = 0usize;
-    let mut hasil = Vec::with_capacity(validated_items.len());
 
-    for valid in validated_items {
-        let (kode_1, kode_2_resolved) = pastikan_referensi_aktif(
-            &mut tx,
-            valid.program_studi_id,
-            &valid.kode_mapel_1,
-            valid.kode_mapel_2.as_deref(),
-        )
+    // 1. Validasi Program Studi satu kali di awal transaksi
+    let prodi_aktif: Option<bool> =
+        sqlx::query_scalar("SELECT aktif FROM program_studi WHERE id = $1")
+            .bind(req.program_studi_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    match prodi_aktif {
+        None => {
+            return Err(AppError::validation(
+                "Program studi tidak ditemukan.",
+                vec!["Pilih program studi yang tersedia pada tabel referensi.".to_string()],
+            ));
+        }
+        Some(false) => {
+            return Err(AppError::validation(
+                "Program studi berstatus nonaktif.",
+                vec!["Aktifkan program studi terlebih dahulu atau pilih program studi aktif.".to_string()],
+            ));
+        }
+        Some(true) => {}
+    }
+
+    // 2. Ambil seluruh kode mata pelajaran unik dalam 1 kueri
+    let mut kode_unik_lower: Vec<String> = Vec::new();
+    let mut kode_seen = HashSet::new();
+    for valid in &validated_items {
+        let k1 = valid.kode_mapel_1.to_ascii_lowercase();
+        if kode_seen.insert(k1.clone()) {
+            kode_unik_lower.push(k1);
+        }
+        if let Some(k2) = valid.kode_mapel_2.as_deref() {
+            let k2_low = k2.to_ascii_lowercase();
+            if kode_seen.insert(k2_low.clone()) {
+                kode_unik_lower.push(k2_low);
+            }
+        }
+    }
+
+    let mapel_rows = sqlx::query(
+        "SELECT kode_mapel, aktif FROM mata_pelajaran WHERE LOWER(kode_mapel) = ANY($1)",
+    )
+    .bind(&kode_unik_lower)
+    .fetch_all(&mut *tx)
+    .await?;
+
+    let mut mapel_map: HashMap<String, (String, bool)> = HashMap::with_capacity(mapel_rows.len());
+    for row in mapel_rows {
+        let kode: String = row.try_get("kode_mapel")?;
+        let aktif: bool = row.try_get("aktif")?;
+        mapel_map.insert(kode.to_ascii_lowercase(), (kode, aktif));
+    }
+
+    // 3. Ambil seluruh pemetaan yang sudah ada untuk program studi ini dalam 1 kueri
+    let existing_sql = format!("{SELECT_PEMETAAN_BASE} WHERE pm.program_studi_id = $1");
+    let existing_rows = sqlx::query(&existing_sql)
+        .bind(req.program_studi_id)
+        .fetch_all(&mut *tx)
         .await?;
-        let kode_2_opt = if kode_2_resolved.is_empty() {
-            None
-        } else {
-            Some(kode_2_resolved)
+
+    let mut existing_map: HashMap<(String, String, String, String), PemetaanDto> =
+        HashMap::with_capacity(existing_rows.len());
+    for row in existing_rows {
+        let dto = row_to_pemetaan_dto(&row)?;
+        let key = (
+            dto.jenis_sekolah.as_str().to_string(),
+            dto.kurikulum_sma
+                .map(|k| k.as_str().to_string())
+                .unwrap_or_default(),
+            dto.jurusan_sma
+                .map(|j| j.as_str().to_string())
+                .unwrap_or_default(),
+            dto.jurusan_smk.clone().unwrap_or_default(),
+        );
+        existing_map.insert(key, dto);
+    }
+
+    struct InsertItem {
+        idx: usize,
+        valid: shared::PemetaanTervalidasi,
+        kode_1: String,
+        kode_2_opt: Option<String>,
+        b2_val: Decimal,
+    }
+
+    struct UpdateItem {
+        idx: usize,
+        id: Uuid,
+        sebelum_dto: PemetaanDto,
+        valid: shared::PemetaanTervalidasi,
+        kode_1: String,
+        kode_2_opt: Option<String>,
+        b2_val: Decimal,
+    }
+
+    let total_items = validated_items.len();
+    let mut slots: Vec<Option<PemetaanDto>> = vec![None; total_items];
+    let mut to_insert: Vec<InsertItem> = Vec::new();
+    let mut to_update: Vec<UpdateItem> = Vec::new();
+    let mut jumlah_tidak_berubah = 0usize;
+
+    for (idx, valid) in validated_items.into_iter().enumerate() {
+        let Some((kode_1, aktif_1)) = mapel_map.get(&valid.kode_mapel_1.to_ascii_lowercase()).cloned() else {
+            return Err(AppError::validation(
+                "Mata Pelajaran 1 tidak ditemukan pada tabel referensi.",
+                vec![format!("Kode mata pelajaran \"{}\" tidak terdaftar di tabel referensi.", valid.kode_mapel_1)],
+            ));
         };
+        if !aktif_1 {
+            return Err(AppError::validation(
+                "Mata Pelajaran 1 berstatus nonaktif.",
+                vec![format!("Mata pelajaran \"{}\" sedang nonaktif.", valid.kode_mapel_1)],
+            ));
+        }
+
+        let kode_2_opt = if let Some(k2) = valid.kode_mapel_2.as_deref() {
+            let Some((resolved_2, aktif_2)) = mapel_map.get(&k2.to_ascii_lowercase()).cloned() else {
+                return Err(AppError::validation(
+                    "Mata Pelajaran 2 tidak ditemukan pada tabel referensi.",
+                    vec![format!("Kode mata pelajaran \"{k2}\" tidak terdaftar di tabel referensi.")],
+                ));
+            };
+            if !aktif_2 {
+                return Err(AppError::validation(
+                    "Mata Pelajaran 2 berstatus nonaktif.",
+                    vec![format!("Mata pelajaran \"{k2}\" sedang nonaktif.")],
+                ));
+            }
+            if resolved_2.eq_ignore_ascii_case(&kode_1) {
+                return Err(AppError::validation(
+                    "Mata pelajaran duplikat tidak diizinkan.",
+                    vec!["Mata Pelajaran 2 tidak boleh sama dengan Mata Pelajaran 1.".to_string()],
+                ));
+            }
+            Some(resolved_2)
+        } else {
+            None
+        };
+
         let b2_val = if kode_2_opt.is_none() {
             Decimal::new(0, 2)
         } else {
             valid.bobot_mapel_2
         };
 
-        let kurikulum_str = valid.kurikulum_sma.map(|k| k.as_str());
-        let jurusan_str = valid.jurusan_sma.map(|j| j.as_str());
-        let jurusan_smk_str = valid.jurusan_smk.as_deref();
+        let key = (
+            valid.jenis_sekolah.as_str().to_string(),
+            valid
+                .kurikulum_sma
+                .map(|k| k.as_str().to_string())
+                .unwrap_or_default(),
+            valid
+                .jurusan_sma
+                .map(|j| j.as_str().to_string())
+                .unwrap_or_default(),
+            valid.jurusan_smk.clone().unwrap_or_default(),
+        );
 
-        let existing_id: Option<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM pemetaan_mapel
-             WHERE program_studi_id = $1
-               AND jenis_sekolah = $2
-               AND COALESCE(kurikulum_sma, '') = COALESCE($3, '')
-               AND COALESCE(jurusan_sma, '') = COALESCE($4, '')
-               AND COALESCE(jurusan_smk, '') = COALESCE($5, '')",
-        )
-        .bind(valid.program_studi_id)
-        .bind(valid.jenis_sekolah.as_str())
-        .bind(kurikulum_str)
-        .bind(jurusan_str)
-        .bind(jurusan_smk_str)
-        .fetch_optional(&mut *tx)
-        .await?;
-
-        match existing_id {
+        match existing_map.remove(&key) {
             None => {
-                let id: Uuid = sqlx::query_scalar(
-                    "INSERT INTO pemetaan_mapel
-                        (program_studi_id, jenis_sekolah, kurikulum_sma, jurusan_sma, jurusan_smk, kode_mapel_1, kode_mapel_2, bobot_mapel_1, bobot_mapel_2, bobot_prestasi, status, catatan, is_contoh, dibuat_oleh, diubah_oleh)
-                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, FALSE, $13, $13)
-                     RETURNING id",
-                )
-                .bind(valid.program_studi_id)
-                .bind(valid.jenis_sekolah.as_str())
-                .bind(kurikulum_str)
-                .bind(jurusan_str)
-                .bind(jurusan_smk_str)
-                .bind(&kode_1)
-                .bind(kode_2_opt.as_deref())
-                .bind(valid.bobot_mapel_1)
-                .bind(b2_val)
-                .bind(valid.bobot_prestasi)
-                .bind(valid.status.as_str())
-                .bind(valid.catatan.as_deref())
-                .bind(user.id)
-                .fetch_one(&mut *tx)
-                .await?;
-
-                let dto = fetch_pemetaan_by_id_tx(&mut tx, id)
-                    .await?
-                    .ok_or_else(|| AppError::internal("Gagal memuat pemetaan yang baru dibuat."))?;
-
-                let sesudah = snapshot_pemetaan(&dto);
-                let perubahan = hitung_perubahan(&json!({}), &sesudah, PEMETAAN_LABEL_MAP);
-                catat_log_perubahan(
-                    &mut tx,
-                    CatatLogParams {
-                        tabel_target: "pemetaan_mapel",
-                        record_id: &id.to_string(),
-                        aksi: AksiLog::Tambah,
-                        pelaku: &user,
-                        data_sebelum: None,
-                        data_sesudah: Some(&sesudah),
-                        daftar_perubahan: &perubahan,
-                    },
-                )
-                .await?;
-
-                jumlah_ditambah += 1;
-                hasil.push(dto);
+                to_insert.push(InsertItem {
+                    idx,
+                    valid,
+                    kode_1,
+                    kode_2_opt,
+                    b2_val,
+                });
             }
-            Some(id) => {
-                let sebelum_dto = fetch_pemetaan_by_id_tx(&mut tx, id)
-                    .await?
-                    .ok_or_else(|| AppError::not_found("Data pemetaan tidak ditemukan."))?;
-
+            Some(sebelum_dto) => {
                 let tidak_berubah = sebelum_dto.kode_mapel_1 == kode_1
                     && sebelum_dto.kode_mapel_2 == kode_2_opt
                     && sebelum_dto.bobot_mapel_1 == valid.bobot_mapel_1
@@ -802,64 +878,184 @@ pub async fn upsert_pemetaan_batch(
 
                 if tidak_berubah {
                     jumlah_tidak_berubah += 1;
-                    hasil.push(sebelum_dto);
-                    continue;
+                    slots[idx] = Some(sebelum_dto);
+                } else {
+                    let id = sebelum_dto.id;
+                    to_update.push(UpdateItem {
+                        idx,
+                        id,
+                        sebelum_dto,
+                        valid,
+                        kode_1,
+                        kode_2_opt,
+                        b2_val,
+                    });
                 }
-
-                sqlx::query(
-                    "UPDATE pemetaan_mapel
-                     SET kode_mapel_1 = $1,
-                         kode_mapel_2 = $2,
-                         bobot_mapel_1 = $3,
-                         bobot_mapel_2 = $4,
-                         bobot_prestasi = $5,
-                         status = $6,
-                         catatan = $7,
-                         diubah_oleh = $8,
-                         diubah_pada = now()
-                     WHERE id = $9",
-                )
-                .bind(&kode_1)
-                .bind(kode_2_opt.as_deref())
-                .bind(valid.bobot_mapel_1)
-                .bind(b2_val)
-                .bind(valid.bobot_prestasi)
-                .bind(valid.status.as_str())
-                .bind(valid.catatan.as_deref())
-                .bind(user.id)
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
-
-                let sesudah_dto = fetch_pemetaan_by_id_tx(&mut tx, id)
-                    .await?
-                    .ok_or_else(|| AppError::internal("Gagal memuat pemetaan setelah pembaruan."))?;
-
-                let sebelum_val = snapshot_pemetaan(&sebelum_dto);
-                let sesudah_val = snapshot_pemetaan(&sesudah_dto);
-                let perubahan = hitung_perubahan(&sebelum_val, &sesudah_val, PEMETAAN_LABEL_MAP);
-
-                catat_log_perubahan(
-                    &mut tx,
-                    CatatLogParams {
-                        tabel_target: "pemetaan_mapel",
-                        record_id: &id.to_string(),
-                        aksi: AksiLog::Ubah,
-                        pelaku: &user,
-                        data_sebelum: Some(&sebelum_val),
-                        data_sesudah: Some(&sesudah_val),
-                        daftar_perubahan: &perubahan,
-                    },
-                )
-                .await?;
-
-                jumlah_diperbarui += 1;
-                hasil.push(sesudah_dto);
             }
         }
     }
 
+    // 4. Bulk INSERT seluruh jalur baru dalam 1 kueri
+    let mut inserted_id_by_pos: Vec<(usize, Uuid)> = Vec::with_capacity(to_insert.len());
+    if !to_insert.is_empty() {
+        let mut qb = QueryBuilder::<Postgres>::new(
+            "INSERT INTO pemetaan_mapel (program_studi_id, jenis_sekolah, kurikulum_sma, jurusan_sma, jurusan_smk, kode_mapel_1, kode_mapel_2, bobot_mapel_1, bobot_mapel_2, bobot_prestasi, status, catatan, is_contoh, dibuat_oleh, diubah_oleh) ",
+        );
+        qb.push_values(&to_insert, |mut b, item| {
+            b.push_bind(item.valid.program_studi_id)
+                .push_bind(item.valid.jenis_sekolah.as_str().to_string())
+                .push_bind(item.valid.kurikulum_sma.map(|k| k.as_str().to_string()))
+                .push_bind(item.valid.jurusan_sma.map(|j| j.as_str().to_string()))
+                .push_bind(item.valid.jurusan_smk.clone())
+                .push_bind(item.kode_1.clone())
+                .push_bind(item.kode_2_opt.clone())
+                .push_bind(item.valid.bobot_mapel_1)
+                .push_bind(item.b2_val)
+                .push_bind(item.valid.bobot_prestasi)
+                .push_bind(item.valid.status.as_str().to_string())
+                .push_bind(item.valid.catatan.clone())
+                .push_bind(false)
+                .push_bind(user.id)
+                .push_bind(user.id);
+        });
+        qb.push(" RETURNING id");
+
+        let inserted_ids: Vec<Uuid> = qb.build_query_scalar().fetch_all(&mut *tx).await?;
+        if inserted_ids.len() != to_insert.len() {
+            return Err(AppError::internal("Gagal memuat seluruh pemetaan baru yang disimpan."));
+        }
+        for (item, id) in to_insert.iter().zip(inserted_ids.into_iter()) {
+            inserted_id_by_pos.push((item.idx, id));
+        }
+    }
+
+    // 5. Bulk UPDATE seluruh jalur berubah dalam 1 kueri UNNEST
+    if !to_update.is_empty() {
+        let mut ids: Vec<Uuid> = Vec::with_capacity(to_update.len());
+        let mut k1s: Vec<String> = Vec::with_capacity(to_update.len());
+        let mut k2s: Vec<Option<String>> = Vec::with_capacity(to_update.len());
+        let mut b1s: Vec<Decimal> = Vec::with_capacity(to_update.len());
+        let mut b2s: Vec<Decimal> = Vec::with_capacity(to_update.len());
+        let mut bps: Vec<Decimal> = Vec::with_capacity(to_update.len());
+        let mut statuses: Vec<String> = Vec::with_capacity(to_update.len());
+        let mut catatans: Vec<Option<String>> = Vec::with_capacity(to_update.len());
+
+        for item in &to_update {
+            ids.push(item.id);
+            k1s.push(item.kode_1.clone());
+            k2s.push(item.kode_2_opt.clone());
+            b1s.push(item.valid.bobot_mapel_1);
+            b2s.push(item.b2_val);
+            bps.push(item.valid.bobot_prestasi);
+            statuses.push(item.valid.status.as_str().to_string());
+            catatans.push(item.valid.catatan.clone());
+        }
+
+        sqlx::query(
+            "UPDATE pemetaan_mapel AS pm
+             SET kode_mapel_1 = v.kode_mapel_1,
+                 kode_mapel_2 = v.kode_mapel_2,
+                 bobot_mapel_1 = v.bobot_mapel_1,
+                 bobot_mapel_2 = v.bobot_mapel_2,
+                 bobot_prestasi = v.bobot_prestasi,
+                 status = v.status,
+                 catatan = v.catatan,
+                 diubah_oleh = $9,
+                 diubah_pada = now()
+             FROM UNNEST(
+                 $1::uuid[], $2::text[], $3::text[],
+                 $4::numeric[], $5::numeric[], $6::numeric[],
+                 $7::text[], $8::text[]
+             ) AS v(id, kode_mapel_1, kode_mapel_2, bobot_mapel_1, bobot_mapel_2, bobot_prestasi, status, catatan)
+             WHERE pm.id = v.id",
+        )
+        .bind(&ids)
+        .bind(&k1s)
+        .bind(&k2s)
+        .bind(&b1s)
+        .bind(&b2s)
+        .bind(&bps)
+        .bind(&statuses)
+        .bind(&catatans)
+        .bind(user.id)
+        .execute(&mut *tx)
+        .await?;
+    }
+
+    // 6. Bulk Fetch seluruh DTO yang ditambah/diperbarui dalam 1 kueri
+    let mut mutated_ids: Vec<Uuid> =
+        Vec::with_capacity(inserted_id_by_pos.len() + to_update.len());
+    for (_, id) in &inserted_id_by_pos {
+        mutated_ids.push(*id);
+    }
+    for item in &to_update {
+        mutated_ids.push(item.id);
+    }
+
+    let mut fetched_map: HashMap<Uuid, PemetaanDto> = HashMap::with_capacity(mutated_ids.len());
+    if !mutated_ids.is_empty() {
+        let fetch_sql = format!("{SELECT_PEMETAAN_BASE} WHERE pm.id = ANY($1)");
+        let rows = sqlx::query(&fetch_sql)
+            .bind(&mutated_ids)
+            .fetch_all(&mut *tx)
+            .await?;
+        for row in rows {
+            let dto = row_to_pemetaan_dto(&row)?;
+            fetched_map.insert(dto.id, dto);
+        }
+    }
+
+    // 7. Susun batch audit log & tempatkan hasil sesuai urutan input awal
+    let mut log_items: Vec<LogPerubahanBatchItem> =
+        Vec::with_capacity(inserted_id_by_pos.len() + to_update.len());
+    let mut jumlah_ditambah = 0usize;
+    let mut jumlah_diperbarui = 0usize;
+
+    for (idx, id) in inserted_id_by_pos {
+        let dto = fetched_map
+            .remove(&id)
+            .ok_or_else(|| AppError::internal("Gagal memuat pemetaan yang baru dibuat."))?;
+        let sesudah = snapshot_pemetaan(&dto);
+        let perubahan = hitung_perubahan(&json!({}), &sesudah, PEMETAAN_LABEL_MAP);
+        log_items.push(LogPerubahanBatchItem {
+            tabel_target: "pemetaan_mapel",
+            record_id: id.to_string(),
+            aksi: AksiLog::Tambah,
+            data_sebelum: None,
+            data_sesudah: Some(sesudah),
+            daftar_perubahan: serde_json::to_value(&perubahan).unwrap_or(Value::Array(vec![])),
+        });
+        slots[idx] = Some(dto);
+        jumlah_ditambah += 1;
+    }
+
+    for item in to_update {
+        let sesudah_dto = fetched_map
+            .remove(&item.id)
+            .ok_or_else(|| AppError::internal("Gagal memuat pemetaan setelah pembaruan."))?;
+        let sebelum_val = snapshot_pemetaan(&item.sebelum_dto);
+        let sesudah_val = snapshot_pemetaan(&sesudah_dto);
+        let perubahan = hitung_perubahan(&sebelum_val, &sesudah_val, PEMETAAN_LABEL_MAP);
+        log_items.push(LogPerubahanBatchItem {
+            tabel_target: "pemetaan_mapel",
+            record_id: item.id.to_string(),
+            aksi: AksiLog::Ubah,
+            data_sebelum: Some(sebelum_val),
+            data_sesudah: Some(sesudah_val),
+            daftar_perubahan: serde_json::to_value(&perubahan).unwrap_or(Value::Array(vec![])),
+        });
+        slots[item.idx] = Some(sesudah_dto);
+        jumlah_diperbarui += 1;
+    }
+
+    catat_log_perubahan_batch(&mut tx, &user, &log_items).await?;
     tx.commit().await?;
+
+    let hasil = slots
+        .into_iter()
+        .map(|s| s.ok_or_else(|| AppError::internal("Data hasil pemetaan tidak lengkap.")))
+        .collect::<Result<Vec<_>, _>>()?;
+
     Ok(Json(PemetaanBatchResponse {
         jumlah_ditambah,
         jumlah_diperbarui,

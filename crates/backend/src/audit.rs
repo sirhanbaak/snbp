@@ -1,6 +1,6 @@
 use serde_json::Value;
 use shared::{AksiLog, PenggunaRingkas, PerubahanKolom};
-use sqlx::{Postgres, Transaction};
+use sqlx::{Postgres, QueryBuilder, Transaction};
 
 pub struct CatatLogParams<'a> {
     pub tabel_target: &'a str,
@@ -54,6 +54,43 @@ pub async fn catat_log_perubahan(
     .bind(daftar_json)
     .execute(&mut **tx)
     .await?;
+
+    Ok(())
+}
+
+pub struct LogPerubahanBatchItem {
+    pub tabel_target: &'static str,
+    pub record_id: String,
+    pub aksi: AksiLog,
+    pub data_sebelum: Option<Value>,
+    pub data_sesudah: Option<Value>,
+    pub daftar_perubahan: Value,
+}
+
+pub async fn catat_log_perubahan_batch(
+    tx: &mut Transaction<'_, Postgres>,
+    pelaku: &PenggunaRingkas,
+    items: &[LogPerubahanBatchItem],
+) -> Result<(), sqlx::Error> {
+    if items.is_empty() {
+        return Ok(());
+    }
+
+    let mut qb = QueryBuilder::<Postgres>::new(
+        "INSERT INTO log_perubahan (tabel_target, record_id, aksi, pengguna_id, nip_pelaku, nama_pelaku, data_sebelum, data_sesudah, daftar_perubahan) ",
+    );
+    qb.push_values(items, |mut b, item| {
+        b.push_bind(item.tabel_target)
+            .push_bind(&item.record_id)
+            .push_bind(item.aksi.as_str())
+            .push_bind(pelaku.id)
+            .push_bind(&pelaku.nip)
+            .push_bind(&pelaku.nama)
+            .push_bind(&item.data_sebelum)
+            .push_bind(&item.data_sesudah)
+            .push_bind(&item.daftar_perubahan);
+    });
+    qb.build().execute(&mut **tx).await?;
 
     Ok(())
 }

@@ -1564,3 +1564,134 @@ async fn test_referensi_tolak_kode_duplikat_beda_kapital() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn test_upsert_pemetaan_batch_50_smk_cepat_dan_idempoten() {
+    run_isolated(|app, pool| async move {
+        let login_req = Request::builder()
+            .method("POST")
+            .uri("/api/auth/login-nip")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "nip": "199005152018032002",
+                    "metode": "kata_sandi",
+                    "kredensial": "Pengelola#2026"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let login_resp = app.clone().oneshot(login_req).await.unwrap();
+        let cookie = extract_cookies(login_resp.headers());
+
+        let prodi_id: Uuid =
+            sqlx::query_scalar("SELECT id FROM program_studi WHERE kode_prodi = 'KED-S1'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+
+        let mut daftar = Vec::with_capacity(51);
+        daftar.push(json!({
+            "program_studi_id": prodi_id,
+            "jenis_sekolah": "SMA",
+            "kurikulum_sma": "kurtilas",
+            "jurusan_sma": "IPA",
+            "jurusan_smk": null,
+            "kode_mapel_1": "BIO",
+            "kode_mapel_2": "KIM",
+            "bobot_mapel_1": "40,00",
+            "bobot_mapel_2": "40,00",
+            "bobot_prestasi": "20,00",
+            "status": "aktif",
+            "catatan": "Batch awal SMA IPA"
+        }));
+
+        for smk in shared::DAFTAR_JURUSAN_SMK {
+            daftar.push(json!({
+                "program_studi_id": prodi_id,
+                "jenis_sekolah": "SMK",
+                "kurikulum_sma": null,
+                "jurusan_sma": null,
+                "jurusan_smk": smk,
+                "kode_mapel_1": "MAT-L",
+                "kode_mapel_2": null,
+                "bobot_mapel_1": "70,00",
+                "bobot_mapel_2": "0,00",
+                "bobot_prestasi": "30,00",
+                "status": "aktif",
+                "catatan": "Seragam SMK"
+            }));
+        }
+        assert_eq!(daftar.len(), 51);
+
+        // 1. Insert 51 jalur sekaligus (1 SMA + 50 SMK)
+        let batch_req_1 = Request::builder()
+            .method("POST")
+            .uri("/api/pemetaan/batch")
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "program_studi_id": prodi_id,
+                    "daftar": daftar
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let batch_resp_1 = app.clone().oneshot(batch_req_1).await.unwrap();
+        assert_eq!(batch_resp_1.status(), StatusCode::OK);
+        let body_1 = body_json(batch_resp_1).await;
+        assert_eq!(body_1["jumlah_ditambah"], 51);
+        assert_eq!(body_1["jumlah_diperbarui"], 0);
+        assert_eq!(body_1["jumlah_tidak_berubah"], 0);
+        assert_eq!(body_1["hasil"].as_array().unwrap().len(), 51);
+
+        let log_tambah_cnt: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM log_perubahan WHERE tabel_target = 'pemetaan_mapel' AND aksi = 'TAMBAH'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(log_tambah_cnt, 51);
+
+        // 2. Kirim ulang 51 jalur dengan 2 baris diubah & 49 baris tidak berubah
+        daftar[0]["bobot_mapel_1"] = json!("45,00");
+        daftar[0]["bobot_mapel_2"] = json!("35,00");
+        daftar[50]["kode_mapel_2"] = json!("FIS");
+        daftar[50]["bobot_mapel_1"] = json!("50,00");
+        daftar[50]["bobot_mapel_2"] = json!("30,00");
+        daftar[50]["bobot_prestasi"] = json!("20,00");
+
+        let batch_req_2 = Request::builder()
+            .method("POST")
+            .uri("/api/pemetaan/batch")
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "program_studi_id": prodi_id,
+                    "daftar": daftar
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let batch_resp_2 = app.clone().oneshot(batch_req_2).await.unwrap();
+        assert_eq!(batch_resp_2.status(), StatusCode::OK);
+        let body_2 = body_json(batch_resp_2).await;
+        assert_eq!(body_2["jumlah_ditambah"], 0);
+        assert_eq!(body_2["jumlah_diperbarui"], 2);
+        assert_eq!(body_2["jumlah_tidak_berubah"], 49);
+        assert_eq!(body_2["hasil"].as_array().unwrap().len(), 51);
+        assert_eq!(body_2["hasil"][0]["bobot_mapel_1"], "45.00");
+        assert_eq!(body_2["hasil"][50]["kode_mapel_2"], "FIS");
+
+        let log_ubah_cnt: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM log_perubahan WHERE tabel_target = 'pemetaan_mapel' AND aksi = 'UBAH'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(log_ubah_cnt, 2);
+    })
+    .await;
+}
