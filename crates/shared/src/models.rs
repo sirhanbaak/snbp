@@ -124,6 +124,113 @@ pub struct LoginNipRequest {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum JenisSekolah {
+    Sma,
+    Smk,
+}
+
+impl JenisSekolah {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            JenisSekolah::Sma => "SMA",
+            JenisSekolah::Smk => "SMK",
+        }
+    }
+
+    pub fn label_id(&self) -> &'static str {
+        self.as_str()
+    }
+
+    pub fn dari_str(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_uppercase().as_str() {
+            "SMA" => Some(JenisSekolah::Sma),
+            "SMK" => Some(JenisSekolah::Smk),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum KurikulumSma {
+    Kurtilas,
+    Km,
+}
+
+impl KurikulumSma {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            KurikulumSma::Kurtilas => "kurtilas",
+            KurikulumSma::Km => "km",
+        }
+    }
+
+    pub fn label_id(&self) -> &'static str {
+        match self {
+            KurikulumSma::Kurtilas => "Jurusan (Kurtilas)",
+            KurikulumSma::Km => "Tanpa Jurusan (KM)",
+        }
+    }
+
+    pub fn dari_str(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "kurtilas" => Some(KurikulumSma::Kurtilas),
+            "km" => Some(KurikulumSma::Km),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum JurusanSma {
+    Ipa,
+    Ips,
+    Bahasa,
+}
+
+impl JurusanSma {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            JurusanSma::Ipa => "IPA",
+            JurusanSma::Ips => "IPS",
+            JurusanSma::Bahasa => "BAHASA",
+        }
+    }
+
+    pub fn label_id(&self) -> &'static str {
+        self.as_str()
+    }
+
+    pub fn dari_str(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_uppercase().as_str() {
+            "IPA" => Some(JurusanSma::Ipa),
+            "IPS" => Some(JurusanSma::Ips),
+            "BAHASA" => Some(JurusanSma::Bahasa),
+            _ => None,
+        }
+    }
+}
+
+pub fn format_jalur_sekolah(
+    jenis: JenisSekolah,
+    kurikulum: Option<KurikulumSma>,
+    jurusan: Option<JurusanSma>,
+) -> String {
+    match (jenis, kurikulum, jurusan) {
+        (JenisSekolah::Sma, Some(KurikulumSma::Kurtilas), Some(j)) => {
+            format!("SMA · Jurusan (Kurtilas) · {}", j.label_id())
+        }
+        (JenisSekolah::Sma, Some(KurikulumSma::Km), None) => {
+            "SMA · Tanpa Jurusan (KM)".to_string()
+        }
+        (JenisSekolah::Smk, None, None) => "SMK".to_string(),
+        _ => jenis.label_id().to_string(),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MetodeVerifikasiNip {
     KataSandi,
@@ -133,6 +240,9 @@ pub enum MetodeVerifikasiNip {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PemetaanInput {
     pub program_studi_id: Uuid,
+    pub jenis_sekolah: JenisSekolah,
+    pub kurikulum_sma: Option<KurikulumSma>,
+    pub jurusan_sma: Option<JurusanSma>,
     pub kode_mapel_1: String,
     pub kode_mapel_2: Option<String>,
     pub bobot_mapel_1: String,
@@ -145,6 +255,9 @@ pub struct PemetaanInput {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PemetaanTervalidasi {
     pub program_studi_id: Uuid,
+    pub jenis_sekolah: JenisSekolah,
+    pub kurikulum_sma: Option<KurikulumSma>,
+    pub jurusan_sma: Option<JurusanSma>,
     pub kode_mapel_1: String,
     pub kode_mapel_2: Option<String>,
     pub bobot_mapel_1: Decimal,
@@ -163,6 +276,9 @@ pub struct ToggleStatusRequest {
 pub struct PemetaanDto {
     pub id: Uuid,
     pub program_studi_id: Uuid,
+    pub jenis_sekolah: JenisSekolah,
+    pub kurikulum_sma: Option<KurikulumSma>,
+    pub jurusan_sma: Option<JurusanSma>,
     pub kode_prodi: String,
     pub nama_prodi: String,
     pub jenjang: String,

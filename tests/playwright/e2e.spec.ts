@@ -147,6 +147,29 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     const prodiVal = await prodiOption.getAttribute('value');
     await page.selectOption('#select-prodi', prodiVal!);
 
+    // Langkah 2: Hierarki Jenis Sekolah & Jurusan (SMA -> Kurtilas/KM, SMK)
+    await page.locator('#pilih-sekolah-sma').click();
+    await expect(page.locator('#pilih-kurikulum-kurtilas')).toBeVisible();
+    await expect(page.locator('#pilih-kurikulum-km')).toBeVisible();
+
+    await page.locator('#pilih-kurikulum-kurtilas').click();
+    await expect(page.locator('#pilih-jurusan-ipa')).toBeVisible();
+    await expect(page.locator('#pilih-jurusan-ips')).toBeVisible();
+    await expect(page.locator('#pilih-jurusan-bahasa')).toBeVisible();
+
+    await page.locator('#pilih-kurikulum-km').click();
+    await expect(page.locator('#pilih-jurusan-ipa')).toBeHidden();
+
+    await page.locator('#pilih-sekolah-smk').click();
+    await expect(page.locator('#pilih-kurikulum-kurtilas')).toBeHidden();
+
+    await page.locator('#pilih-sekolah-sma').click();
+    await page.locator('#pilih-kurikulum-kurtilas').click();
+    await page.locator('#pilih-jurusan-ipa').click();
+    await expect(page.getByTestId('jalur-sekolah-terpilih')).toContainText(
+      'SMA · Jurusan (Kurtilas) · IPA',
+    );
+
     await page.selectOption('#select-mapel-1', KODE_MAPEL_E2E);
     // Cegah duplikasi: mapel yang dipilih di Mapel 1 harus disabled di Mapel 2
     await expect(page.locator(`#select-mapel-2 option[value="${KODE_MAPEL_E2E}"]`)).toBeDisabled();
@@ -180,6 +203,7 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     const modal = page.getByRole('dialog');
     await expect(modal).toContainText('Ringkasan Pemetaan Sebelum Disimpan');
     await expect(modal).toContainText(NAMA_PRODI_E2E);
+    await expect(modal).toContainText('SMA · Jurusan (Kurtilas) · IPA');
     await modal.getByRole('button', { name: 'Konfirmasi & Simpan' }).click();
 
     await expect(page).toHaveURL('/');
@@ -190,6 +214,7 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await page.selectOption('#filter-mapel', KODE_MAPEL_E2E);
     const row = page.locator('.data-table tbody tr', { hasText: NAMA_PRODI_E2E });
     await expect(row).toHaveCount(1);
+    await expect(row).toContainText('SMA · Jurusan (Kurtilas) · IPA');
 
     // Toggle status aktif -> nonaktif
     await row.getByRole('button', { name: 'Nonaktifkan' }).click();

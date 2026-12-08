@@ -6,8 +6,9 @@ use leptos_router::components::A;
 use leptos_router::hooks::{use_navigate, use_params_map};
 use rust_decimal::Decimal;
 use shared::{
-    format_bobot_id, hitung_total_bobot, parse_bobot_desimal, validasi_pemetaan, MataPelajaranDto,
-    PemetaanInput, ProgramStudiDto, StatusPemetaan,
+    format_bobot_id, format_jalur_sekolah, hitung_total_bobot, parse_bobot_desimal,
+    validasi_pemetaan, JenisSekolah, JurusanSma, KurikulumSma, MataPelajaranDto, PemetaanInput,
+    ProgramStudiDto, StatusPemetaan,
 };
 use uuid::Uuid;
 
@@ -37,6 +38,9 @@ pub fn PemetaanFormPage() -> impl IntoView {
     let sedang_memuat = RwSignal::new(true);
 
     let prodi_id_str = RwSignal::new(String::new());
+    let jenis_sekolah = RwSignal::new(Option::<JenisSekolah>::None);
+    let kurikulum_sma = RwSignal::new(Option::<KurikulumSma>::None);
+    let jurusan_sma = RwSignal::new(Option::<JurusanSma>::None);
     let kode_mapel_1 = RwSignal::new(String::new());
     let kode_mapel_2 = RwSignal::new(String::new());
     let bobot_1_str = RwSignal::new("50,00".to_string());
@@ -66,6 +70,9 @@ pub fn PemetaanFormPage() -> impl IntoView {
                 match api::get_pemetaan(id).await {
                     Ok(existing) => {
                         prodi_id_str.set(existing.program_studi_id.to_string());
+                        jenis_sekolah.set(Some(existing.jenis_sekolah));
+                        kurikulum_sma.set(existing.kurikulum_sma);
+                        jurusan_sma.set(existing.jurusan_sma);
                         kode_mapel_1.set(existing.kode_mapel_1);
                         kode_mapel_2.set(existing.kode_mapel_2.unwrap_or_default());
                         bobot_1_str.set(format_bobot_id(existing.bobot_mapel_1));
@@ -105,6 +112,9 @@ pub fn PemetaanFormPage() -> impl IntoView {
 
     let build_input = move || -> Option<PemetaanInput> {
         let pid = Uuid::parse_str(prodi_id_str.get_untracked().trim()).ok()?;
+        let js = jenis_sekolah.get_untracked()?;
+        let kur = kurikulum_sma.get_untracked();
+        let jur = jurusan_sma.get_untracked();
         let k2_raw = kode_mapel_2.get_untracked();
         let k2 = if k2_raw.trim().is_empty() {
             None
@@ -118,6 +128,9 @@ pub fn PemetaanFormPage() -> impl IntoView {
         };
         Some(PemetaanInput {
             program_studi_id: pid,
+            jenis_sekolah: js,
+            kurikulum_sma: kur,
+            jurusan_sma: jur,
             kode_mapel_1: kode_mapel_1.get_untracked(),
             kode_mapel_2: k2,
             bobot_mapel_1: bobot_1_str.get_untracked(),
@@ -137,11 +150,22 @@ pub fn PemetaanFormPage() -> impl IntoView {
         if !pid_ok {
             errs.push("Program studi wajib dipilih pada Langkah 1.".to_string());
         }
+        let js_opt = jenis_sekolah.get();
+        if js_opt.is_none() {
+            errs.push("Jenis sekolah (SMA atau SMK) wajib dipilih pada Langkah 2.".to_string());
+        }
         let k2_raw = kode_mapel_2.get();
         let k2 = if k2_raw.trim().is_empty() { None } else { Some(k2_raw) };
         let b2 = if k2.is_none() { "0,00".to_string() } else { bobot_2_str.get() };
+        let (js, kur, jur) = match js_opt {
+            Some(js) => (js, kurikulum_sma.get(), jurusan_sma.get()),
+            None => (JenisSekolah::Smk, None, None),
+        };
         let dummy = PemetaanInput {
             program_studi_id: Uuid::nil(),
+            jenis_sekolah: js,
+            kurikulum_sma: kur,
+            jurusan_sma: jur,
             kode_mapel_1: kode_mapel_1.get(),
             kode_mapel_2: k2,
             bobot_mapel_1: bobot_1_str.get(),
@@ -154,6 +178,25 @@ pub fn PemetaanFormPage() -> impl IntoView {
             errs.append(&mut v_errs);
         }
         errs
+    });
+
+    let jalur_sekolah_label = Memo::new(move |_| {
+        match (jenis_sekolah.get(), kurikulum_sma.get(), jurusan_sma.get()) {
+            (Some(JenisSekolah::Sma), Some(KurikulumSma::Kurtilas), Some(j)) => {
+                format_jalur_sekolah(JenisSekolah::Sma, Some(KurikulumSma::Kurtilas), Some(j))
+            }
+            (Some(JenisSekolah::Sma), Some(KurikulumSma::Kurtilas), None) => {
+                "SMA · Jurusan (Kurtilas) · (Pilih IPA / IPS / BAHASA)".to_string()
+            }
+            (Some(JenisSekolah::Sma), Some(KurikulumSma::Km), _) => {
+                format_jalur_sekolah(JenisSekolah::Sma, Some(KurikulumSma::Km), None)
+            }
+            (Some(JenisSekolah::Sma), None, _) => {
+                "SMA · (Pilih Jurusan Kurtilas atau Tanpa Jurusan KM)".to_string()
+            }
+            (Some(JenisSekolah::Smk), _, _) => format_jalur_sekolah(JenisSekolah::Smk, None, None),
+            (None, _, _) => "Belum dipilih".to_string(),
+        }
     });
 
     let prodi_terpilih_label = Memo::new(move |_| {
@@ -242,7 +285,7 @@ pub fn PemetaanFormPage() -> impl IntoView {
                         }}
                     </h1>
                     <p class="page-subtitle">
-                        "Ikuti empat langkah terpandu di bawah ini dan periksa ringkasan sebelum menyimpan."
+                        "Ikuti lima langkah terpandu di bawah ini dan periksa ringkasan sebelum menyimpan."
                     </p>
                 </div>
                 <A href="/" attr:class="btn btn-secondary">"Kembali ke Daftar"</A>
@@ -314,6 +357,123 @@ pub fn PemetaanFormPage() -> impl IntoView {
                             <section class="step-card">
                                 <div class="step-header">
                                     <span class="step-num">"2"</span>
+                                    <h2 class="section-title" style="margin:0;">"Pilih Jenis Sekolah & Jurusan"</h2>
+                                </div>
+                                <div class="school-tree">
+                                    <div>
+                                        <span class="tree-level-label">"Jenis Sekolah"</span>
+                                        <div class="choice-row" role="group" aria-label="Pilih Jenis Sekolah">
+                                            <button
+                                                id="pilih-sekolah-sma"
+                                                type="button"
+                                                class=move || if jenis_sekolah.get() == Some(JenisSekolah::Sma) { "choice-pill active" } else { "choice-pill" }
+                                                aria-pressed=move || jenis_sekolah.get() == Some(JenisSekolah::Sma)
+                                                on:click=move |_| {
+                                                    if jenis_sekolah.get_untracked() != Some(JenisSekolah::Sma) {
+                                                        jenis_sekolah.set(Some(JenisSekolah::Sma));
+                                                        kurikulum_sma.set(None);
+                                                        jurusan_sma.set(None);
+                                                    }
+                                                }
+                                            >
+                                                "SMA"
+                                            </button>
+                                            <button
+                                                id="pilih-sekolah-smk"
+                                                type="button"
+                                                class=move || if jenis_sekolah.get() == Some(JenisSekolah::Smk) { "choice-pill active" } else { "choice-pill" }
+                                                aria-pressed=move || jenis_sekolah.get() == Some(JenisSekolah::Smk)
+                                                on:click=move |_| {
+                                                    jenis_sekolah.set(Some(JenisSekolah::Smk));
+                                                    kurikulum_sma.set(None);
+                                                    jurusan_sma.set(None);
+                                                }
+                                            >
+                                                "SMK"
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <Show when=move || jenis_sekolah.get() == Some(JenisSekolah::Sma)>
+                                        <div class="tree-branch">
+                                            <div>
+                                                <span class="tree-level-label">"Pilihan Kurikulum SMA"</span>
+                                                <div class="choice-row" role="group" aria-label="Pilih Kurikulum SMA">
+                                                    <button
+                                                        id="pilih-kurikulum-kurtilas"
+                                                        type="button"
+                                                        class=move || if kurikulum_sma.get() == Some(KurikulumSma::Kurtilas) { "choice-pill active" } else { "choice-pill" }
+                                                        aria-pressed=move || kurikulum_sma.get() == Some(KurikulumSma::Kurtilas)
+                                                        on:click=move |_| {
+                                                            kurikulum_sma.set(Some(KurikulumSma::Kurtilas));
+                                                        }
+                                                    >
+                                                        "Jurusan (Kurtilas)"
+                                                    </button>
+                                                    <button
+                                                        id="pilih-kurikulum-km"
+                                                        type="button"
+                                                        class=move || if kurikulum_sma.get() == Some(KurikulumSma::Km) { "choice-pill active" } else { "choice-pill" }
+                                                        aria-pressed=move || kurikulum_sma.get() == Some(KurikulumSma::Km)
+                                                        on:click=move |_| {
+                                                            kurikulum_sma.set(Some(KurikulumSma::Km));
+                                                            jurusan_sma.set(None);
+                                                        }
+                                                    >
+                                                        "Tanpa Jurusan (KM)"
+                                                    </button>
+                                                </div>
+                                            </div>
+
+                                            <Show when=move || kurikulum_sma.get() == Some(KurikulumSma::Kurtilas)>
+                                                <div class="tree-branch">
+                                                    <div>
+                                                        <span class="tree-level-label">"Pilih Jurusan (Kurtilas)"</span>
+                                                        <div class="choice-row" role="group" aria-label="Pilih Jurusan Kurtilas">
+                                                            <button
+                                                                id="pilih-jurusan-ipa"
+                                                                type="button"
+                                                                class=move || if jurusan_sma.get() == Some(JurusanSma::Ipa) { "choice-pill active" } else { "choice-pill" }
+                                                                aria-pressed=move || jurusan_sma.get() == Some(JurusanSma::Ipa)
+                                                                on:click=move |_| jurusan_sma.set(Some(JurusanSma::Ipa))
+                                                            >
+                                                                "IPA"
+                                                            </button>
+                                                            <button
+                                                                id="pilih-jurusan-ips"
+                                                                type="button"
+                                                                class=move || if jurusan_sma.get() == Some(JurusanSma::Ips) { "choice-pill active" } else { "choice-pill" }
+                                                                aria-pressed=move || jurusan_sma.get() == Some(JurusanSma::Ips)
+                                                                on:click=move |_| jurusan_sma.set(Some(JurusanSma::Ips))
+                                                            >
+                                                                "IPS"
+                                                            </button>
+                                                            <button
+                                                                id="pilih-jurusan-bahasa"
+                                                                type="button"
+                                                                class=move || if jurusan_sma.get() == Some(JurusanSma::Bahasa) { "choice-pill active" } else { "choice-pill" }
+                                                                aria-pressed=move || jurusan_sma.get() == Some(JurusanSma::Bahasa)
+                                                                on:click=move |_| jurusan_sma.set(Some(JurusanSma::Bahasa))
+                                                            >
+                                                                "BAHASA"
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </Show>
+                                        </div>
+                                    </Show>
+
+                                    <div class="tree-summary-line" data-testid="jalur-sekolah-terpilih">
+                                        <span class="field-hint">"Pilihan jalur saat ini:"</span>
+                                        <strong>{move || jalur_sekolah_label.get()}</strong>
+                                    </div>
+                                </div>
+                            </section>
+
+                            <section class="step-card">
+                                <div class="step-header">
+                                    <span class="step-num">"3"</span>
                                     <h2 class="section-title" style="margin:0;">"Pilih 1 atau Maksimal 2 Mata Pelajaran Referensi"</h2>
                                 </div>
                                 <div class="form-grid">
@@ -410,7 +570,7 @@ pub fn PemetaanFormPage() -> impl IntoView {
 
                             <section class="step-card">
                                 <div class="step-header">
-                                    <span class="step-num">"3"</span>
+                                    <span class="step-num">"4"</span>
                                     <h2 class="section-title" style="margin:0;">"Atur Bobot Penilaian (Total Wajib 100,00%)"</h2>
                                 </div>
                                 <div class="form-grid">
@@ -540,17 +700,21 @@ pub fn PemetaanFormPage() -> impl IntoView {
 
                         <aside class="panel sticky-summary">
                             <div class="step-header">
-                                <span class="step-num">"4"</span>
+                                <span class="step-num">"5"</span>
                                 <h2 class="section-title" style="margin:0;">"Ringkasan Pemetaan"</h2>
                             </div>
                             <p class="field-hint" style="margin:0 0 12px;">
-                                "Periksa kembali program studi, mata pelajaran, dan pembagian bobot sebelum disimpan."
+                                "Periksa kembali program studi, jenis sekolah, mata pelajaran, dan pembagian bobot sebelum disimpan."
                             </p>
 
                             <div class="summary-list">
                                 <div class="summary-row">
                                     <span class="field-hint">"Program Studi"</span>
                                     <strong style="text-align:right;">{move || prodi_terpilih_label.get()}</strong>
+                                </div>
+                                <div class="summary-row">
+                                    <span class="field-hint">"Jenis Sekolah & Jurusan"</span>
+                                    <strong style="text-align:right;">{move || jalur_sekolah_label.get()}</strong>
                                 </div>
                                 <div class="summary-row">
                                     <span class="field-hint">"Mata Pelajaran 1"</span>
@@ -620,6 +784,10 @@ pub fn PemetaanFormPage() -> impl IntoView {
                             <div class="summary-row">
                                 <span>"Program Studi"</span>
                                 <strong>{move || prodi_terpilih_label.get()}</strong>
+                            </div>
+                            <div class="summary-row">
+                                <span>"Jenis Sekolah & Jurusan"</span>
+                                <strong>{move || jalur_sekolah_label.get()}</strong>
                             </div>
                             <div class="summary-row">
                                 <span>"Mata Pelajaran 1"</span>

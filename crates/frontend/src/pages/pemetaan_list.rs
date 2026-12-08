@@ -5,8 +5,8 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::components::A;
 use shared::{
-    format_bobot_id, MataPelajaranDto, PemetaanDto, ProgramStudiDto, StatusPemetaan,
-    ToggleStatusRequest,
+    format_bobot_id, format_jalur_sekolah, MataPelajaranDto, PemetaanDto, ProgramStudiDto,
+    StatusPemetaan, ToggleStatusRequest,
 };
 use uuid::Uuid;
 
@@ -28,6 +28,7 @@ pub fn PemetaanListPage() -> impl IntoView {
     let kata_kunci = RwSignal::new(String::new());
     let filter_prodi = RwSignal::new(String::new());
     let filter_mapel = RwSignal::new(String::new());
+    let filter_jenis_sekolah = RwSignal::new("semua".to_string());
     let filter_status = RwSignal::new("semua".to_string());
 
     let target_hapus = RwSignal::new(Option::<PemetaanDto>::None);
@@ -36,11 +37,12 @@ pub fn PemetaanListPage() -> impl IntoView {
         let q = kata_kunci.get_untracked();
         let prodi = filter_prodi.get_untracked();
         let mapel = filter_mapel.get_untracked();
+        let jenis_sekolah = filter_jenis_sekolah.get_untracked();
         let status = filter_status.get_untracked();
         let _ = sedang_memuat.try_set(true);
         let _ = galat_muat.try_set(None);
         spawn_local(async move {
-            match api::list_pemetaan(&q, &prodi, &mapel, &status).await {
+            match api::list_pemetaan(&q, &prodi, &mapel, &jenis_sekolah, &status).await {
                 Ok(items) => {
                     let _ = daftar.try_set(items);
                 }
@@ -92,8 +94,10 @@ pub fn PemetaanListPage() -> impl IntoView {
     let modal_terbuka = Signal::derive(move || target_hapus.get().is_some());
     let pesan_hapus = Signal::derive(move || match target_hapus.get() {
         Some(item) => format!(
-            "Apakah Anda yakin ingin menghapus pemetaan untuk program studi {} ({})? Riwayat perubahan tetap tersimpan di log audit.",
-            item.nama_prodi, item.kode_prodi
+            "Apakah Anda yakin ingin menghapus pemetaan untuk program studi {} ({}) — jalur {}? Riwayat perubahan tetap tersimpan di log audit.",
+            item.nama_prodi,
+            item.kode_prodi,
+            format_jalur_sekolah(item.jenis_sekolah, item.kurikulum_sma, item.jurusan_sma)
         ),
         None => String::new(),
     });
@@ -198,6 +202,22 @@ pub fn PemetaanListPage() -> impl IntoView {
                         </select>
                     </div>
                     <div class="form-field">
+                        <label class="field-label" for="filter-jenis-sekolah">"Jenis Sekolah"</label>
+                        <select
+                            id="filter-jenis-sekolah"
+                            class="select"
+                            prop:value=move || filter_jenis_sekolah.get()
+                            on:change=move |ev| {
+                                filter_jenis_sekolah.set(event_target_value(&ev));
+                                muat_pemetaan.run(());
+                            }
+                        >
+                            <option value="semua">"Semua Jenis Sekolah"</option>
+                            <option value="SMA">"SMA"</option>
+                            <option value="SMK">"SMK"</option>
+                        </select>
+                    </div>
+                    <div class="form-field">
                         <label class="field-label" for="filter-status">"Status"</label>
                         <select
                             id="filter-status"
@@ -225,6 +245,7 @@ pub fn PemetaanListPage() -> impl IntoView {
                             kata_kunci.set(String::new());
                             filter_prodi.set(String::new());
                             filter_mapel.set(String::new());
+                            filter_jenis_sekolah.set("semua".to_string());
                             filter_status.set("semua".to_string());
                             muat_pemetaan.run(());
                         }
@@ -261,6 +282,7 @@ pub fn PemetaanListPage() -> impl IntoView {
                             <thead>
                                 <tr>
                                     <th>"Program Studi"</th>
+                                    <th>"Sekolah & Jurusan"</th>
                                     <th>"Mata Pelajaran 1"</th>
                                     <th>"Mata Pelajaran 2"</th>
                                     <th class="num-right">"Prestasi"</th>
@@ -298,6 +320,11 @@ pub fn PemetaanListPage() -> impl IntoView {
                                                     </div>
                                                     <div style="font-weight:600; margin-top:4px;">{item.nama_prodi.clone()}</div>
                                                     <div class="field-hint">{item.fakultas.clone()}</div>
+                                                </td>
+                                                <td>
+                                                    <span class="code-tag">
+                                                        {format_jalur_sekolah(item.jenis_sekolah, item.kurikulum_sma, item.jurusan_sma)}
+                                                    </span>
                                                 </td>
                                                 <td>
                                                     <span class="code-tag">{item.kode_mapel_1.clone()}</span>
@@ -410,6 +437,12 @@ pub fn PemetaanListPage() -> impl IntoView {
                                         </div>
 
                                         <div style="font-size:0.875rem; border-top:1px solid var(--color-border-hairline); padding-top:8px;">
+                                            <div style="margin-bottom:4px;">
+                                                "Jalur: "
+                                                <span class="code-tag">
+                                                    {format_jalur_sekolah(item.jenis_sekolah, item.kurikulum_sma, item.jurusan_sma)}
+                                                </span>
+                                            </div>
                                             <div>
                                                 "Mapel 1: "
                                                 <span class="code-tag">{item.kode_mapel_1.clone()}</span>

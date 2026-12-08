@@ -9,13 +9,17 @@ use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use shared::{
-    validasi_pemetaan, AksiLog, PemetaanDto, PemetaanInput, StatusPemetaan, ToggleStatusRequest,
+    validasi_pemetaan, AksiLog, JenisSekolah, JurusanSma, KurikulumSma, PemetaanDto,
+    PemetaanInput, StatusPemetaan, ToggleStatusRequest,
 };
 use sqlx::{Postgres, Row, Transaction};
 use uuid::Uuid;
 
 const PEMETAAN_LABEL_MAP: &[(&str, &str)] = &[
     ("program_studi_id", "Program Studi"),
+    ("jenis_sekolah", "Jenis Sekolah"),
+    ("kurikulum_sma", "Kurikulum SMA"),
+    ("jurusan_sma", "Jurusan SMA"),
     ("kode_mapel_1", "Mata Pelajaran 1"),
     ("kode_mapel_2", "Mata Pelajaran 2"),
     ("bobot_mapel_1", "Bobot Mapel 1 (%)"),
@@ -30,6 +34,7 @@ pub struct PemetaanFilterQuery {
     pub q: Option<String>,
     pub program_studi_id: Option<Uuid>,
     pub kode_mapel: Option<String>,
+    pub jenis_sekolah: Option<String>,
     pub status: Option<String>,
 }
 
@@ -37,10 +42,32 @@ fn row_to_pemetaan_dto(row: &sqlx::postgres::PgRow) -> Result<PemetaanDto, AppEr
     let status_str: String = row.try_get("status")?;
     let status = StatusPemetaan::dari_str(&status_str)
         .ok_or_else(|| AppError::internal("Status pemetaan tidak valid."))?;
+    let jenis_str: String = row.try_get("jenis_sekolah")?;
+    let jenis_sekolah = JenisSekolah::dari_str(&jenis_str)
+        .ok_or_else(|| AppError::internal("Jenis sekolah pemetaan tidak valid."))?;
+    let kurikulum_opt: Option<String> = row.try_get("kurikulum_sma")?;
+    let kurikulum_sma = kurikulum_opt
+        .as_deref()
+        .map(|s| {
+            KurikulumSma::dari_str(s)
+                .ok_or_else(|| AppError::internal("Kurikulum SMA pemetaan tidak valid."))
+        })
+        .transpose()?;
+    let jurusan_opt: Option<String> = row.try_get("jurusan_sma")?;
+    let jurusan_sma = jurusan_opt
+        .as_deref()
+        .map(|s| {
+            JurusanSma::dari_str(s)
+                .ok_or_else(|| AppError::internal("Jurusan SMA pemetaan tidak valid."))
+        })
+        .transpose()?;
 
     Ok(PemetaanDto {
         id: row.try_get("id")?,
         program_studi_id: row.try_get("program_studi_id")?,
+        jenis_sekolah,
+        kurikulum_sma,
+        jurusan_sma,
         kode_prodi: row.try_get("kode_prodi")?,
         nama_prodi: row.try_get("nama_prodi")?,
         jenjang: row.try_get("jenjang")?,
@@ -73,6 +100,9 @@ fn snapshot_pemetaan(dto: &PemetaanDto) -> Value {
     bp.rescale(2);
     json!({
         "program_studi_id": dto.program_studi_id.to_string(),
+        "jenis_sekolah": dto.jenis_sekolah.as_str(),
+        "kurikulum_sma": dto.kurikulum_sma.map(|k| k.as_str()),
+        "jurusan_sma": dto.jurusan_sma.map(|j| j.as_str()),
         "kode_prodi": dto.kode_prodi,
         "nama_prodi": dto.nama_prodi,
         "kode_mapel_1": dto.kode_mapel_1,
@@ -89,6 +119,9 @@ const SELECT_PEMETAAN_BASE: &str = "
     SELECT
         pm.id,
         pm.program_studi_id,
+        pm.jenis_sekolah,
+        pm.kurikulum_sma,
+        pm.jurusan_sma,
         ps.kode_prodi,
         ps.nama_prodi,
         ps.jenjang,
@@ -224,6 +257,18 @@ pub async fn list_pemetaan(
         .filter(|s| !s.is_empty())
         .map(str::to_string);
 
+    let jenis_sekolah = filter
+        .jenis_sekolah
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("semua"))
+        .map(|s| {
+            JenisSekolah::dari_str(s)
+                .map(|js| js.as_str().to_string())
+                .ok_or_else(|| AppError::bad_request("Filter jenis sekolah harus 'SMA' atau 'SMK'."))
+        })
+        .transpose()?;
+
     let status = filter
         .status
         .as_deref()
@@ -242,6 +287,9 @@ pub async fn list_pemetaan(
                 ps.nama_prodi ILIKE $1
              OR ps.kode_prodi ILIKE $1
              OR ps.fakultas ILIKE $1
+             OR pm.jenis_sekolah ILIKE $1
+             OR COALESCE(pm.kurikulum_sma, '') ILIKE $1
+             OR COALESCE(pm.jurusan_sma, '') ILIKE $1
              OR m1.nama_mapel ILIKE $1
              OR m1.kode_mapel ILIKE $1
              OR COALESCE(m2.nama_mapel, '') ILIKE $1
@@ -250,6 +298,7 @@ pub async fn list_pemetaan(
            AND ($2::uuid IS NULL OR pm.program_studi_id = $2)
            AND ($3::text IS NULL OR LOWER(pm.kode_mapel_1) = LOWER($3) OR LOWER(COALESCE(pm.kode_mapel_2, '')) = LOWER($3))
            AND ($4::text IS NULL OR pm.status = $4)
+           AND ($5::text IS NULL OR pm.jenis_sekolah = $5)
          ORDER BY pm.diubah_pada DESC, ps.nama_prodi ASC"
     );
 
@@ -258,6 +307,7 @@ pub async fn list_pemetaan(
         .bind(filter.program_studi_id)
         .bind(kode_mapel)
         .bind(status)
+        .bind(jenis_sekolah)
         .fetch_all(&state.pool)
         .await?;
 
@@ -304,25 +354,40 @@ pub async fn create_pemetaan(
         Some(kode_2_resolved)
     };
 
+    let kurikulum_str = valid.kurikulum_sma.map(|k| k.as_str());
+    let jurusan_str = valid.jurusan_sma.map(|j| j.as_str());
+
     let sudah_ada: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM pemetaan_mapel WHERE program_studi_id = $1)",
+        "SELECT EXISTS(
+            SELECT 1 FROM pemetaan_mapel
+            WHERE program_studi_id = $1
+              AND jenis_sekolah = $2
+              AND COALESCE(kurikulum_sma, '') = COALESCE($3, '')
+              AND COALESCE(jurusan_sma, '') = COALESCE($4, '')
+        )",
     )
     .bind(valid.program_studi_id)
+    .bind(valid.jenis_sekolah.as_str())
+    .bind(kurikulum_str)
+    .bind(jurusan_str)
     .fetch_one(&mut *tx)
     .await?;
     if sudah_ada {
         return Err(AppError::conflict(
-            "Program studi ini sudah memiliki pemetaan. Silakan ubah pemetaan yang ada.",
+            "Program studi dengan pilihan jenis sekolah dan jurusan ini sudah memiliki pemetaan. Silakan ubah pemetaan yang ada.",
         ));
     }
 
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO pemetaan_mapel
-            (program_studi_id, kode_mapel_1, kode_mapel_2, bobot_mapel_1, bobot_mapel_2, bobot_prestasi, status, catatan, is_contoh, dibuat_oleh, diubah_oleh)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, FALSE, $9, $9)
+            (program_studi_id, jenis_sekolah, kurikulum_sma, jurusan_sma, kode_mapel_1, kode_mapel_2, bobot_mapel_1, bobot_mapel_2, bobot_prestasi, status, catatan, is_contoh, dibuat_oleh, diubah_oleh)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, FALSE, $12, $12)
          RETURNING id",
     )
     .bind(valid.program_studi_id)
+    .bind(valid.jenis_sekolah.as_str())
+    .bind(kurikulum_str)
+    .bind(jurusan_str)
     .bind(&kode_1)
     .bind(kode_2_opt.as_deref())
     .bind(valid.bobot_mapel_1)
@@ -385,36 +450,53 @@ pub async fn update_pemetaan(
         Some(kode_2_resolved)
     };
 
-    if valid.program_studi_id != sebelum_dto.program_studi_id {
-        let bentrok: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM pemetaan_mapel WHERE program_studi_id = $1 AND id <> $2)",
-        )
-        .bind(valid.program_studi_id)
-        .bind(id)
-        .fetch_one(&mut *tx)
-        .await?;
-        if bentrok {
-            return Err(AppError::conflict(
-                "Program studi tujuan sudah memiliki pemetaan lain.",
-            ));
-        }
+    let kurikulum_str = valid.kurikulum_sma.map(|k| k.as_str());
+    let jurusan_str = valid.jurusan_sma.map(|j| j.as_str());
+
+    let bentrok: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1 FROM pemetaan_mapel
+            WHERE program_studi_id = $1
+              AND jenis_sekolah = $2
+              AND COALESCE(kurikulum_sma, '') = COALESCE($3, '')
+              AND COALESCE(jurusan_sma, '') = COALESCE($4, '')
+              AND id <> $5
+        )",
+    )
+    .bind(valid.program_studi_id)
+    .bind(valid.jenis_sekolah.as_str())
+    .bind(kurikulum_str)
+    .bind(jurusan_str)
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if bentrok {
+        return Err(AppError::conflict(
+            "Program studi dengan pilihan jenis sekolah dan jurusan ini sudah memiliki pemetaan. Silakan ubah pemetaan yang ada.",
+        ));
     }
 
     sqlx::query(
         "UPDATE pemetaan_mapel
          SET program_studi_id = $1,
-             kode_mapel_1 = $2,
-             kode_mapel_2 = $3,
-             bobot_mapel_1 = $4,
-             bobot_mapel_2 = $5,
-             bobot_prestasi = $6,
-             status = $7,
-             catatan = $8,
-             diubah_oleh = $9,
+             jenis_sekolah = $2,
+             kurikulum_sma = $3,
+             jurusan_sma = $4,
+             kode_mapel_1 = $5,
+             kode_mapel_2 = $6,
+             bobot_mapel_1 = $7,
+             bobot_mapel_2 = $8,
+             bobot_prestasi = $9,
+             status = $10,
+             catatan = $11,
+             diubah_oleh = $12,
              diubah_pada = now()
-         WHERE id = $10",
+         WHERE id = $13",
     )
     .bind(valid.program_studi_id)
+    .bind(valid.jenis_sekolah.as_str())
+    .bind(kurikulum_str)
+    .bind(jurusan_str)
     .bind(&kode_1)
     .bind(kode_2_opt.as_deref())
     .bind(valid.bobot_mapel_1)

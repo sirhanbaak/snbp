@@ -1,4 +1,4 @@
-use crate::models::{PemetaanInput, PemetaanTervalidasi};
+use crate::models::{JenisSekolah, KurikulumSma, PemetaanInput, PemetaanTervalidasi};
 use rust_decimal::Decimal;
 use std::str::FromStr;
 
@@ -62,6 +62,36 @@ pub fn hitung_total_bobot(b1: Decimal, b2: Decimal, bp: Decimal) -> Decimal {
 
 pub fn validasi_pemetaan(input: &PemetaanInput) -> Result<PemetaanTervalidasi, Vec<String>> {
     let mut errors = Vec::new();
+
+    match input.jenis_sekolah {
+        JenisSekolah::Sma => match input.kurikulum_sma {
+            None => errors.push(
+                "Untuk SMA, wajib memilih Jurusan (Kurtilas) atau Tanpa Jurusan (KM).".to_string(),
+            ),
+            Some(KurikulumSma::Kurtilas) => {
+                if input.jurusan_sma.is_none() {
+                    errors.push(
+                        "Untuk SMA Jurusan (Kurtilas), wajib memilih jurusan (IPA, IPS, atau BAHASA)."
+                            .to_string(),
+                    );
+                }
+            }
+            Some(KurikulumSma::Km) => {
+                if input.jurusan_sma.is_some() {
+                    errors.push(
+                        "SMA Tanpa Jurusan (KM) tidak boleh memiliki pilihan jurusan.".to_string(),
+                    );
+                }
+            }
+        },
+        JenisSekolah::Smk => {
+            if input.kurikulum_sma.is_some() || input.jurusan_sma.is_some() {
+                errors.push(
+                    "SMK tidak menggunakan pilihan kurikulum atau jurusan SMA.".to_string(),
+                );
+            }
+        }
+    }
 
     let kode_1 = input.kode_mapel_1.trim().to_string();
     if kode_1.is_empty() {
@@ -142,6 +172,9 @@ pub fn validasi_pemetaan(input: &PemetaanInput) -> Result<PemetaanTervalidasi, V
         if errors.is_empty() {
             return Ok(PemetaanTervalidasi {
                 program_studi_id: input.program_studi_id,
+                jenis_sekolah: input.jenis_sekolah,
+                kurikulum_sma: input.kurikulum_sma,
+                jurusan_sma: input.jurusan_sma,
                 kode_mapel_1: kode_1,
                 kode_mapel_2: kode_2,
                 bobot_mapel_1: v1,
@@ -208,10 +241,72 @@ pub fn validasi_pin(pin: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::StatusPemetaan;
+    use crate::models::{JenisSekolah, JurusanSma, KurikulumSma, StatusPemetaan};
     use rust_decimal::Decimal;
     use std::str::FromStr;
     use uuid::Uuid;
+
+    fn sample_input(
+        jenis: JenisSekolah,
+        kurikulum: Option<KurikulumSma>,
+        jurusan: Option<JurusanSma>,
+    ) -> PemetaanInput {
+        PemetaanInput {
+            program_studi_id: Uuid::nil(),
+            jenis_sekolah: jenis,
+            kurikulum_sma: kurikulum,
+            jurusan_sma: jurusan,
+            kode_mapel_1: "MAT-L".to_string(),
+            kode_mapel_2: None,
+            bobot_mapel_1: "70,00".to_string(),
+            bobot_mapel_2: "0,00".to_string(),
+            bobot_prestasi: "30,00".to_string(),
+            status: StatusPemetaan::Aktif,
+            catatan: None,
+        }
+    }
+
+    #[test]
+    fn test_validasi_hierarki_jenis_sekolah_dan_jurusan() {
+        for jurusan in [JurusanSma::Ipa, JurusanSma::Ips, JurusanSma::Bahasa] {
+            let ok = sample_input(JenisSekolah::Sma, Some(KurikulumSma::Kurtilas), Some(jurusan));
+            assert!(validasi_pemetaan(&ok).is_ok());
+        }
+        assert!(validasi_pemetaan(&sample_input(
+            JenisSekolah::Sma,
+            Some(KurikulumSma::Km),
+            None
+        ))
+        .is_ok());
+        assert!(validasi_pemetaan(&sample_input(JenisSekolah::Smk, None, None)).is_ok());
+
+        // 4 kombinasi tidak valid
+        assert!(validasi_pemetaan(&sample_input(JenisSekolah::Sma, None, None)).is_err());
+        assert!(validasi_pemetaan(&sample_input(
+            JenisSekolah::Sma,
+            Some(KurikulumSma::Kurtilas),
+            None
+        ))
+        .is_err());
+        assert!(validasi_pemetaan(&sample_input(
+            JenisSekolah::Sma,
+            Some(KurikulumSma::Km),
+            Some(JurusanSma::Ipa)
+        ))
+        .is_err());
+        assert!(validasi_pemetaan(&sample_input(
+            JenisSekolah::Smk,
+            Some(KurikulumSma::Km),
+            None
+        ))
+        .is_err());
+        assert!(validasi_pemetaan(&sample_input(
+            JenisSekolah::Smk,
+            None,
+            Some(JurusanSma::Ipa)
+        ))
+        .is_err());
+    }
 
     #[test]
     fn test_tolak_lebih_dari_dua_desimal_dan_terima_koma_indonesia() {
@@ -236,6 +331,9 @@ mod tests {
         let prodi_id = Uuid::nil();
         let invalid = PemetaanInput {
             program_studi_id: prodi_id,
+            jenis_sekolah: JenisSekolah::Sma,
+            kurikulum_sma: Some(KurikulumSma::Kurtilas),
+            jurusan_sma: Some(JurusanSma::Ipa),
             kode_mapel_1: "MAT-L".to_string(),
             kode_mapel_2: None,
             bobot_mapel_1: "60.00".to_string(),
@@ -249,6 +347,9 @@ mod tests {
 
         let valid = PemetaanInput {
             program_studi_id: prodi_id,
+            jenis_sekolah: JenisSekolah::Sma,
+            kurikulum_sma: Some(KurikulumSma::Km),
+            jurusan_sma: None,
             kode_mapel_1: "MAT-L".to_string(),
             kode_mapel_2: Some("   ".to_string()),
             bobot_mapel_1: "70,00".to_string(),
@@ -268,6 +369,9 @@ mod tests {
         let prodi_id = Uuid::nil();
         let duplikat = PemetaanInput {
             program_studi_id: prodi_id,
+            jenis_sekolah: JenisSekolah::Smk,
+            kurikulum_sma: None,
+            jurusan_sma: None,
             kode_mapel_1: "FIS".to_string(),
             kode_mapel_2: Some("fis".to_string()),
             bobot_mapel_1: "40.00".to_string(),
@@ -281,6 +385,9 @@ mod tests {
 
         let kurang = PemetaanInput {
             program_studi_id: prodi_id,
+            jenis_sekolah: JenisSekolah::Sma,
+            kurikulum_sma: Some(KurikulumSma::Kurtilas),
+            jurusan_sma: Some(JurusanSma::Ipa),
             kode_mapel_1: "MAT-L".to_string(),
             kode_mapel_2: Some("FIS".to_string()),
             bobot_mapel_1: "40.00".to_string(),
@@ -301,6 +408,9 @@ mod tests {
 
         let valid_dua = PemetaanInput {
             program_studi_id: prodi_id,
+            jenis_sekolah: JenisSekolah::Sma,
+            kurikulum_sma: Some(KurikulumSma::Kurtilas),
+            jurusan_sma: Some(JurusanSma::Bahasa),
             kode_mapel_1: "MAT-L".to_string(),
             kode_mapel_2: Some("FIS".to_string()),
             bobot_mapel_1: "45,50".to_string(),

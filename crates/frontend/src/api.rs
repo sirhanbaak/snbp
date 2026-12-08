@@ -156,6 +156,7 @@ pub async fn list_pemetaan(
     q: &str,
     prodi_id: &str,
     kode_mapel: &str,
+    jenis_sekolah: &str,
     status: &str,
 ) -> Result<Vec<PemetaanDto>, ClientError> {
     let mut params = Vec::new();
@@ -167,6 +168,9 @@ pub async fn list_pemetaan(
     }
     if !kode_mapel.trim().is_empty() {
         params.push(format!("kode_mapel={}", encode_query_param(kode_mapel.trim())));
+    }
+    if !jenis_sekolah.trim().is_empty() && jenis_sekolah != "semua" {
+        params.push(format!("jenis_sekolah={}", encode_query_param(jenis_sekolah.trim())));
     }
     if !status.trim().is_empty() && status != "semua" {
         params.push(format!("status={}", encode_query_param(status.trim())));

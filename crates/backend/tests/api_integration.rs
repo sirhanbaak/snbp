@@ -329,6 +329,9 @@ async fn test_crud_pemetaan_pencarian_filter_dan_riwayat() {
             .body(Body::from(
                 json!({
                     "program_studi_id": si_id,
+                    "jenis_sekolah": "SMA",
+                    "kurikulum_sma": "kurtilas",
+                    "jurusan_sma": "IPA",
                     "kode_mapel_1": "MAT-L",
                     "kode_mapel_2": "EKO",
                     "bobot_mapel_1": "50,00",
@@ -368,6 +371,9 @@ async fn test_crud_pemetaan_pencarian_filter_dan_riwayat() {
             .body(Body::from(
                 json!({
                     "program_studi_id": si_id,
+                    "jenis_sekolah": "SMA",
+                    "kurikulum_sma": "km",
+                    "jurusan_sma": null,
                     "kode_mapel_1": "MAT-L",
                     "kode_mapel_2": null,
                     "bobot_mapel_1": "75,50",
@@ -464,6 +470,9 @@ async fn test_api_tolak_bobot_mapel_2_non_nol_jika_satu_mapel() {
             .body(Body::from(
                 json!({
                     "program_studi_id": ked_id,
+                    "jenis_sekolah": "SMA",
+                    "kurikulum_sma": "kurtilas",
+                    "jurusan_sma": "IPA",
                     "kode_mapel_1": "BIO",
                     "kode_mapel_2": null,
                     "bobot_mapel_1": "60.00",
@@ -512,6 +521,9 @@ async fn test_api_tolak_mapel_duplikat_dan_mapel_non_referensi() {
             .body(Body::from(
                 json!({
                     "program_studi_id": ked_id,
+                    "jenis_sekolah": "SMA",
+                    "kurikulum_sma": "kurtilas",
+                    "jurusan_sma": "IPA",
                     "kode_mapel_1": "BIO",
                     "kode_mapel_2": "BIO",
                     "bobot_mapel_1": "50.00",
@@ -536,6 +548,9 @@ async fn test_api_tolak_mapel_duplikat_dan_mapel_non_referensi() {
             .body(Body::from(
                 json!({
                     "program_studi_id": ked_id,
+                    "jenis_sekolah": "SMK",
+                    "kurikulum_sma": null,
+                    "jurusan_sma": null,
                     "kode_mapel_1": "TIDAK-ADA",
                     "kode_mapel_2": null,
                     "bobot_mapel_1": "80.00",
@@ -552,6 +567,215 @@ async fn test_api_tolak_mapel_duplikat_dan_mapel_non_referensi() {
             nonref_resp.status() == StatusCode::UNPROCESSABLE_ENTITY
                 || nonref_resp.status() == StatusCode::BAD_REQUEST
         );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn test_pemetaan_jenis_sekolah_dan_jurusan_unik_per_jalur() {
+    run_isolated(|app, pool| async move {
+        let login_req = Request::builder()
+            .method("POST")
+            .uri("/api/auth/login-nip")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "nip": "199005152018032002",
+                    "metode": "kata_sandi",
+                    "kredensial": "Pengelola#2026"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let cookie = extract_cookies(app.clone().oneshot(login_req).await.unwrap().headers());
+        let si_id: Uuid =
+            sqlx::query_scalar("SELECT id FROM program_studi WHERE kode_prodi = 'SI-S1'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+
+        // 1. Buat pemetaan SI-S1 untuk SMA Jurusan (Kurtilas) IPA -> 201
+        let sma_ipa_payload = json!({
+            "program_studi_id": si_id,
+            "jenis_sekolah": "SMA",
+            "kurikulum_sma": "kurtilas",
+            "jurusan_sma": "IPA",
+            "kode_mapel_1": "MAT-L",
+            "kode_mapel_2": "FIS",
+            "bobot_mapel_1": "50,00",
+            "bobot_mapel_2": "30,00",
+            "bobot_prestasi": "20,00",
+            "status": "aktif",
+            "catatan": null
+        });
+        let r1 = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/pemetaan")
+                    .header(header::COOKIE, &cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(sma_ipa_payload.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r1.status(), StatusCode::CREATED);
+
+        // 2. Prodi yang sama (SI-S1) dengan SMA Tanpa Jurusan (KM) -> 201
+        let r2 = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/pemetaan")
+                    .header(header::COOKIE, &cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "program_studi_id": si_id,
+                            "jenis_sekolah": "SMA",
+                            "kurikulum_sma": "km",
+                            "jurusan_sma": null,
+                            "kode_mapel_1": "MAT-L",
+                            "kode_mapel_2": null,
+                            "bobot_mapel_1": "80,00",
+                            "bobot_mapel_2": "0,00",
+                            "bobot_prestasi": "20,00",
+                            "status": "aktif",
+                            "catatan": null
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r2.status(), StatusCode::CREATED);
+
+        // 3. Prodi yang sama (SI-S1) dengan SMK -> 201
+        let r3 = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/pemetaan")
+                    .header(header::COOKIE, &cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "program_studi_id": si_id,
+                            "jenis_sekolah": "SMK",
+                            "kurikulum_sma": null,
+                            "jurusan_sma": null,
+                            "kode_mapel_1": "BING",
+                            "kode_mapel_2": null,
+                            "bobot_mapel_1": "70,00",
+                            "bobot_mapel_2": "0,00",
+                            "bobot_prestasi": "30,00",
+                            "status": "aktif",
+                            "catatan": null
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r3.status(), StatusCode::CREATED);
+
+        // 4. Duplikat kombinasi persis (SI-S1 + SMA + kurtilas + IPA) -> 409 Conflict
+        let r_dup = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/pemetaan")
+                    .header(header::COOKIE, &cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(sma_ipa_payload.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r_dup.status(), StatusCode::CONFLICT);
+
+        // 5. Filter ?jenis_sekolah=SMK hanya mengembalikan baris SMK
+        let list_smk = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/pemetaan?jenis_sekolah=SMK")
+                    .header(header::COOKIE, &cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(list_smk.status(), StatusCode::OK);
+        let list_smk_json = body_json(list_smk).await;
+        assert_eq!(list_smk_json.as_array().unwrap().len(), 1);
+        assert_eq!(list_smk_json[0]["jenis_sekolah"], "SMK");
+
+        // 6. Kombinasi tidak valid -> 422 Unprocessable Entity
+        for bad in [
+            json!({
+                "program_studi_id": si_id,
+                "jenis_sekolah": "SMA",
+                "kurikulum_sma": null,
+                "jurusan_sma": null,
+                "kode_mapel_1": "BIO",
+                "kode_mapel_2": null,
+                "bobot_mapel_1": "80,00",
+                "bobot_mapel_2": "0,00",
+                "bobot_prestasi": "20,00",
+                "status": "aktif",
+                "catatan": null
+            }),
+            json!({
+                "program_studi_id": si_id,
+                "jenis_sekolah": "SMA",
+                "kurikulum_sma": "kurtilas",
+                "jurusan_sma": null,
+                "kode_mapel_1": "BIO",
+                "kode_mapel_2": null,
+                "bobot_mapel_1": "80,00",
+                "bobot_mapel_2": "0,00",
+                "bobot_prestasi": "20,00",
+                "status": "aktif",
+                "catatan": null
+            }),
+            json!({
+                "program_studi_id": si_id,
+                "jenis_sekolah": "SMK",
+                "kurikulum_sma": null,
+                "jurusan_sma": "IPA",
+                "kode_mapel_1": "BIO",
+                "kode_mapel_2": null,
+                "bobot_mapel_1": "80,00",
+                "bobot_mapel_2": "0,00",
+                "bobot_prestasi": "20,00",
+                "status": "aktif",
+                "catatan": null
+            }),
+        ] {
+            let resp = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/api/pemetaan")
+                        .header(header::COOKIE, &cookie)
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(bad.to_string()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        }
     })
     .await;
 }

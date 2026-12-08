@@ -61,7 +61,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS program_studi_kode_ci_idx
 -- 4. Tabel Pemetaan Program Studi & Bobot Penilaian
 CREATE TABLE IF NOT EXISTS pemetaan_mapel (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    program_studi_id UUID NOT NULL UNIQUE REFERENCES program_studi(id) ON DELETE RESTRICT,
+    program_studi_id UUID NOT NULL REFERENCES program_studi(id) ON DELETE RESTRICT,
+    jenis_sekolah VARCHAR(10) NOT NULL DEFAULT 'SMA',
+    kurikulum_sma VARCHAR(20) NULL,
+    jurusan_sma VARCHAR(20) NULL,
     kode_mapel_1 VARCHAR(32) NOT NULL REFERENCES mata_pelajaran(kode_mapel) ON DELETE RESTRICT,
     kode_mapel_2 VARCHAR(32) NULL REFERENCES mata_pelajaran(kode_mapel) ON DELETE RESTRICT,
     bobot_mapel_1 NUMERIC(5,2) NOT NULL,
@@ -74,6 +77,11 @@ CREATE TABLE IF NOT EXISTS pemetaan_mapel (
     dibuat_pada TIMESTAMPTZ NOT NULL DEFAULT now(),
     diubah_oleh UUID NOT NULL REFERENCES pengguna(id) ON DELETE RESTRICT,
     diubah_pada TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT pemetaan_jalur_sekolah_chk CHECK (
+        (jenis_sekolah = 'SMK' AND kurikulum_sma IS NULL AND jurusan_sma IS NULL)
+        OR (jenis_sekolah = 'SMA' AND kurikulum_sma = 'km' AND jurusan_sma IS NULL)
+        OR (jenis_sekolah = 'SMA' AND kurikulum_sma = 'kurtilas' AND jurusan_sma IN ('IPA', 'IPS', 'BAHASA'))
+    ),
     CONSTRAINT pemetaan_mapel_tidak_duplikat_chk CHECK (
         kode_mapel_2 IS NULL OR kode_mapel_2 <> kode_mapel_1
     ),
@@ -97,6 +105,54 @@ CREATE TABLE IF NOT EXISTS pemetaan_mapel (
 CREATE INDEX IF NOT EXISTS pemetaan_mapel_status_idx ON pemetaan_mapel (status);
 CREATE INDEX IF NOT EXISTS pemetaan_mapel_kode1_idx ON pemetaan_mapel (kode_mapel_1);
 CREATE INDEX IF NOT EXISTS pemetaan_mapel_kode2_idx ON pemetaan_mapel (kode_mapel_2);
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema()
+          AND table_name = 'pemetaan_mapel'
+          AND column_name = 'jenis_sekolah'
+    ) THEN
+        ALTER TABLE pemetaan_mapel
+            ADD COLUMN jenis_sekolah VARCHAR(10) NOT NULL DEFAULT 'SMA',
+            ADD COLUMN kurikulum_sma VARCHAR(20) NULL,
+            ADD COLUMN jurusan_sma VARCHAR(20) NULL;
+        UPDATE pemetaan_mapel
+        SET kurikulum_sma = 'kurtilas',
+            jurusan_sma = CASE WHEN kode_mapel_1 = 'EKO' THEN 'IPS' ELSE 'IPA' END
+        WHERE jenis_sekolah = 'SMA' AND kurikulum_sma IS NULL;
+    END IF;
+
+    ALTER TABLE pemetaan_mapel DROP CONSTRAINT IF EXISTS pemetaan_mapel_program_studi_id_key;
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint c
+        JOIN pg_class t ON t.oid = c.conrelid
+        JOIN pg_namespace n ON n.oid = t.relnamespace
+        WHERE n.nspname = current_schema()
+          AND t.relname = 'pemetaan_mapel'
+          AND c.conname = 'pemetaan_jalur_sekolah_chk'
+    ) THEN
+        ALTER TABLE pemetaan_mapel
+            ADD CONSTRAINT pemetaan_jalur_sekolah_chk CHECK (
+                (jenis_sekolah = 'SMK' AND kurikulum_sma IS NULL AND jurusan_sma IS NULL)
+                OR (jenis_sekolah = 'SMA' AND kurikulum_sma = 'km' AND jurusan_sma IS NULL)
+                OR (jenis_sekolah = 'SMA' AND kurikulum_sma = 'kurtilas' AND jurusan_sma IN ('IPA', 'IPS', 'BAHASA'))
+            );
+    END IF;
+END $$;
+
+CREATE UNIQUE INDEX IF NOT EXISTS pemetaan_mapel_prodi_jalur_unik_idx
+    ON pemetaan_mapel (
+        program_studi_id,
+        jenis_sekolah,
+        COALESCE(kurikulum_sma, ''),
+        COALESCE(jurusan_sma, '')
+    );
+CREATE INDEX IF NOT EXISTS pemetaan_mapel_jalur_idx
+    ON pemetaan_mapel (jenis_sekolah, kurikulum_sma, jurusan_sma);
 
 -- 5. Tabel Sesi Pengguna Terproteksi
 CREATE TABLE IF NOT EXISTS sesi_pengguna (
