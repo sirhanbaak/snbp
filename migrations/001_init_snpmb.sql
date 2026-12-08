@@ -1,0 +1,129 @@
+-- Skema Awal Aplikasi Pemetaan Mata Pelajaran & Bobot Penilaian SNBP (snpmb)
+-- Dibuat idempoten agar aman dijalankan ulang saat inisialisasi atau pengujian.
+
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+-- 1. Tabel Pengguna (tanpa pendaftaran mandiri; dikelola administrator)
+CREATE TABLE IF NOT EXISTS pengguna (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    nip VARCHAR(30) UNIQUE NOT NULL,
+    email VARCHAR(255) UNIQUE,
+    nama VARCHAR(150) NOT NULL,
+    peran VARCHAR(20) NOT NULL CHECK (peran IN ('administrator', 'pengelola')),
+    kata_sandi_hash TEXT,
+    pin_hash TEXT,
+    google_sub VARCHAR(255) UNIQUE,
+    aktif BOOLEAN NOT NULL DEFAULT TRUE,
+    gagal_login_berturut INTEGER NOT NULL DEFAULT 0,
+    dikunci_sampai TIMESTAMPTZ,
+    terakhir_login TIMESTAMPTZ,
+    is_contoh BOOLEAN NOT NULL DEFAULT FALSE,
+    dibuat_pada TIMESTAMPTZ NOT NULL DEFAULT now(),
+    diubah_pada TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT pengguna_email_format_chk CHECK (
+        email IS NULL
+        OR email ~* '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'
+    )
+);
+
+-- 2. Tabel Referensi Mata Pelajaran (sumber tunggal pilihan mata pelajaran)
+CREATE TABLE IF NOT EXISTS mata_pelajaran (
+    kode_mapel VARCHAR(32) PRIMARY KEY,
+    nama_mapel VARCHAR(150) NOT NULL,
+    kelompok VARCHAR(80),
+    aktif BOOLEAN NOT NULL DEFAULT TRUE,
+    is_contoh BOOLEAN NOT NULL DEFAULT FALSE,
+    dibuat_pada TIMESTAMPTZ NOT NULL DEFAULT now(),
+    diubah_pada TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS mata_pelajaran_nama_unik_idx
+    ON mata_pelajaran (LOWER(TRIM(nama_mapel)));
+
+-- 3. Tabel Program Studi
+CREATE TABLE IF NOT EXISTS program_studi (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    kode_prodi VARCHAR(32) UNIQUE NOT NULL,
+    nama_prodi VARCHAR(150) NOT NULL,
+    jenjang VARCHAR(20) NOT NULL,
+    fakultas VARCHAR(150) NOT NULL,
+    aktif BOOLEAN NOT NULL DEFAULT TRUE,
+    is_contoh BOOLEAN NOT NULL DEFAULT FALSE,
+    dibuat_pada TIMESTAMPTZ NOT NULL DEFAULT now(),
+    diubah_pada TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- 4. Tabel Pemetaan Program Studi & Bobot Penilaian
+CREATE TABLE IF NOT EXISTS pemetaan_mapel (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    program_studi_id UUID NOT NULL UNIQUE REFERENCES program_studi(id) ON DELETE RESTRICT,
+    kode_mapel_1 VARCHAR(32) NOT NULL REFERENCES mata_pelajaran(kode_mapel) ON DELETE RESTRICT,
+    kode_mapel_2 VARCHAR(32) NULL REFERENCES mata_pelajaran(kode_mapel) ON DELETE RESTRICT,
+    bobot_mapel_1 NUMERIC(5,2) NOT NULL,
+    bobot_mapel_2 NUMERIC(5,2) NOT NULL DEFAULT 0.00,
+    bobot_prestasi NUMERIC(5,2) NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'aktif' CHECK (status IN ('aktif', 'nonaktif')),
+    catatan TEXT,
+    is_contoh BOOLEAN NOT NULL DEFAULT FALSE,
+    dibuat_oleh UUID NOT NULL REFERENCES pengguna(id) ON DELETE RESTRICT,
+    dibuat_pada TIMESTAMPTZ NOT NULL DEFAULT now(),
+    diubah_oleh UUID NOT NULL REFERENCES pengguna(id) ON DELETE RESTRICT,
+    diubah_pada TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT pemetaan_mapel_tidak_duplikat_chk CHECK (
+        kode_mapel_2 IS NULL OR kode_mapel_2 <> kode_mapel_1
+    ),
+    CONSTRAINT pemetaan_bobot_1_rentang_chk CHECK (
+        bobot_mapel_1 >= 0.00 AND bobot_mapel_1 <= 100.00
+    ),
+    CONSTRAINT pemetaan_bobot_2_rentang_chk CHECK (
+        bobot_mapel_2 >= 0.00 AND bobot_mapel_2 <= 100.00
+    ),
+    CONSTRAINT pemetaan_bobot_prestasi_rentang_chk CHECK (
+        bobot_prestasi >= 0.00 AND bobot_prestasi <= 100.00
+    ),
+    CONSTRAINT pemetaan_satu_mapel_bobot_2_nol_chk CHECK (
+        kode_mapel_2 IS NOT NULL OR bobot_mapel_2 = 0.00
+    ),
+    CONSTRAINT pemetaan_total_bobot_100_chk CHECK (
+        (bobot_mapel_1 + bobot_mapel_2 + bobot_prestasi) = 100.00
+    )
+);
+
+CREATE INDEX IF NOT EXISTS pemetaan_mapel_status_idx ON pemetaan_mapel (status);
+CREATE INDEX IF NOT EXISTS pemetaan_mapel_kode1_idx ON pemetaan_mapel (kode_mapel_1);
+CREATE INDEX IF NOT EXISTS pemetaan_mapel_kode2_idx ON pemetaan_mapel (kode_mapel_2);
+
+-- 5. Tabel Sesi Pengguna Terproteksi
+CREATE TABLE IF NOT EXISTS sesi_pengguna (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    pengguna_id UUID NOT NULL REFERENCES pengguna(id) ON DELETE CASCADE,
+    token_hash TEXT UNIQUE NOT NULL,
+    metode_login VARCHAR(30) NOT NULL CHECK (metode_login IN ('nip_sandi', 'nip_pin', 'google')),
+    kedaluwarsa_pada TIMESTAMPTZ NOT NULL,
+    dicabut BOOLEAN NOT NULL DEFAULT FALSE,
+    dibuat_pada TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS sesi_pengguna_pengguna_idx ON sesi_pengguna (pengguna_id);
+
+-- 6. Tabel Log Historis Perubahan
+CREATE TABLE IF NOT EXISTS log_perubahan (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tabel_target VARCHAR(50) NOT NULL CHECK (
+        tabel_target IN ('pemetaan_mapel', 'program_studi', 'mata_pelajaran', 'pengguna')
+    ),
+    record_id TEXT NOT NULL,
+    aksi VARCHAR(20) NOT NULL CHECK (
+        aksi IN ('TAMBAH', 'UBAH', 'HAPUS', 'UBAH_STATUS', 'IMPOR')
+    ),
+    pengguna_id UUID NOT NULL REFERENCES pengguna(id) ON DELETE RESTRICT,
+    nip_pelaku VARCHAR(30) NOT NULL,
+    nama_pelaku VARCHAR(150) NOT NULL,
+    data_sebelum JSONB,
+    data_sesudah JSONB,
+    daftar_perubahan JSONB NOT NULL DEFAULT '[]'::jsonb,
+    waktu_perubahan TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS log_perubahan_waktu_idx ON log_perubahan (waktu_perubahan DESC);
+CREATE INDEX IF NOT EXISTS log_perubahan_target_idx ON log_perubahan (tabel_target, record_id);
