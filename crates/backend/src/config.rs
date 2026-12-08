@@ -9,6 +9,7 @@ pub struct AppConfig {
     pub app_base_url: String,
     pub session_secret: String,
     pub allow_mock_oauth: bool,
+    pub host: String,
     pub port: u16,
     pub frontend_dist_dir: String,
 }
@@ -28,7 +29,24 @@ impl AppConfig {
         validasi_nama_skema(&db_schema)?;
 
         let app_base_url = env::var("APP_BASE_URL")
-            .unwrap_or_else(|_| "http://127.0.0.1:8080".to_string())
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+            .or_else(|| {
+                env::var("VERCEL_PROJECT_PRODUCTION_URL")
+                    .ok()
+                    .or_else(|| env::var("VERCEL_URL").ok())
+                    .map(|v| v.trim().to_string())
+                    .filter(|v| !v.is_empty())
+                    .map(|v| {
+                        if v.starts_with("http://") || v.starts_with("https://") {
+                            v
+                        } else {
+                            format!("https://{v}")
+                        }
+                    })
+            })
+            .unwrap_or_else(|| "http://127.0.0.1:8080".to_string())
             .trim_end_matches('/')
             .to_string();
         let session_secret = match env::var("SESSION_SECRET") {
@@ -45,6 +63,11 @@ impl AppConfig {
         let allow_mock_oauth = env::var("ALLOW_MOCK_OAUTH")
             .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
             .unwrap_or(false);
+        let host = env::var("HOST")
+            .ok()
+            .map(|h| h.trim().to_string())
+            .filter(|h| !h.is_empty())
+            .unwrap_or_else(|| "127.0.0.1".to_string());
         let port = env::var("PORT")
             .ok()
             .and_then(|p| p.parse::<u16>().ok())
@@ -60,6 +83,7 @@ impl AppConfig {
             app_base_url,
             session_secret,
             allow_mock_oauth,
+            host,
             port,
             frontend_dist_dir,
         })

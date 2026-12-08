@@ -1,0 +1,11 @@
+.git
+.env
+.env.*
+!.env.example
+target
+crates/frontend/dist
+tests
+docs
+node_modules
+.vercel
+.superpowers

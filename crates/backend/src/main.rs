@@ -2,8 +2,34 @@ use backend::config::AppConfig;
 use backend::db::{buat_pool, jalankan_migrasi, seed_data_contoh};
 use backend::{build_app, AppState};
 use std::env;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use tracing_subscriber::EnvFilter;
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        if let Ok(mut sigterm) =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        {
+            sigterm.recv().await;
+        } else {
+            std::future::pending::<()>().await;
+        }
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => {},
+        _ = terminate => {},
+    }
+    tracing::info!("Menerima sinyal henti, menutup server secara anggun...");
+}
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -43,9 +69,15 @@ async fn main() -> anyhow::Result<()> {
         http: backend::buat_http_client(),
     };
     let app = build_app(state);
-    let addr = SocketAddr::from(([127, 0, 0, 1], config.port));
+    let ip: IpAddr = config
+        .host
+        .parse()
+        .unwrap_or(IpAddr::from([127, 0, 0, 1]));
+    let addr = SocketAddr::new(ip, config.port);
     tracing::info!("Server backend SNBP berjalan di http://{addr}");
     let listener = tokio::net::TcpListener::bind(addr).await?;
-    axum::serve(listener, app).await?;
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal())
+        .await?;
     Ok(())
 }

@@ -5,3 +5,7 @@ node_modules/
 tests/playwright/test-results/
 tests/playwright/playwright-report/
 .superpowers/
+.vercel/
+
+.vercel
+.env*

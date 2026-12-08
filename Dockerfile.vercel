@@ -1,0 +1,43 @@
+FROM rust:1-bookworm AS builder
+
+WORKDIR /app
+
+RUN rustup target add wasm32-unknown-unknown
+
+RUN set -eux; \
+    arch="$(uname -m)"; \
+    case "$arch" in \
+        x86_64) trunk_target="trunk-x86_64-unknown-linux-gnu" ;; \
+        aarch64) trunk_target="trunk-aarch64-unknown-linux-gnu" ;; \
+        *) echo "Arsitektur tidak didukung: $arch" && exit 1 ;; \
+    esac; \
+    curl -fsSL "https://github.com/trunk-rs/trunk/releases/download/v0.21.14/${trunk_target}.tar.gz" \
+        | tar -xz -C /usr/local/bin; \
+    trunk --version
+
+COPY Cargo.toml Cargo.lock ./
+COPY crates ./crates
+COPY migrations ./migrations
+
+RUN cd crates/frontend && TRUNK_SKIP_VERSION_CHECK=true trunk build --release
+RUN cargo build --release -p backend --bin backend
+
+FROM debian:bookworm-slim AS runtime
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY --from=builder /app/target/release/backend /usr/local/bin/backend
+COPY --from=builder /app/crates/frontend/dist /app/dist
+
+ENV HOST=0.0.0.0
+ENV PORT=80
+ENV FRONTEND_DIST_DIR=/app/dist
+ENV RUST_LOG=info
+
+EXPOSE 80
+
+CMD ["/usr/local/bin/backend", "--serve"]
