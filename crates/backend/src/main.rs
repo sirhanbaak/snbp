@@ -40,7 +40,7 @@ async fn main() -> anyhow::Result<()> {
     let state = AppState {
         pool,
         config: config.clone(),
-        http: reqwest::Client::new(),
+        http: backend::buat_http_client(),
     };
     let app = build_app(state);
     let addr = SocketAddr::from(([127, 0, 0, 1], config.port));

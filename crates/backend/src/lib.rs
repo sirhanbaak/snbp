@@ -17,6 +17,51 @@ pub struct AppState {
     pub http: reqwest::Client,
 }
 
+/// Membuat klien HTTP reqwest dengan timeout dan dukungan sertifikat CA kustom dari `SSL_CERT_FILE` / `CURL_CA_BUNDLE`.
+pub fn buat_http_client() -> reqwest::Client {
+    let mut builder = reqwest::Client::builder().timeout(std::time::Duration::from_secs(20));
+
+    for var_name in ["SSL_CERT_FILE", "CURL_CA_BUNDLE"] {
+        let Ok(path) = std::env::var(var_name) else {
+            continue;
+        };
+        let path = path.trim();
+        if path.is_empty() {
+            continue;
+        }
+        match std::fs::read_to_string(path) {
+            Ok(pem_contents) => {
+                let mut rest = pem_contents.as_str();
+                while let Some(start) = rest.find("-----BEGIN CERTIFICATE-----") {
+                    let after_start = &rest[start..];
+                    let Some(end_rel) = after_start.find("-----END CERTIFICATE-----") else {
+                        break;
+                    };
+                    let end = end_rel + "-----END CERTIFICATE-----".len();
+                    let block = &after_start[..end];
+                    match reqwest::Certificate::from_pem(block.as_bytes()) {
+                        Ok(cert) => {
+                            builder = builder.add_root_certificate(cert);
+                        }
+                        Err(e) => {
+                            tracing::warn!(
+                                "Gagal mem-parsing blok sertifikat CA dari {var_name} ({path}): {e}"
+                            );
+                        }
+                    }
+                    rest = &after_start[end..];
+                }
+                break;
+            }
+            Err(e) => {
+                tracing::warn!("Gagal membaca berkas sertifikat CA dari {var_name} ({path}): {e}");
+            }
+        }
+    }
+
+    builder.build().unwrap_or_else(|_| reqwest::Client::new())
+}
+
 pub fn build_app(state: AppState) -> Router {
     let dist_dir = state.config.frontend_dist_dir.clone();
     let index_file = format!("{dist_dir}/index.html");
@@ -26,4 +71,14 @@ pub fn build_app(state: AppState) -> Router {
         .nest("/api", routes::build_api_router())
         .fallback_service(spa_service)
         .with_state(state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::buat_http_client;
+
+    #[test]
+    fn test_buat_http_client_berhasil() {
+        let _client = buat_http_client();
+    }
 }

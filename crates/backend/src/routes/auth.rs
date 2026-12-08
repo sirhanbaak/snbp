@@ -230,6 +230,49 @@ fn callback_error_response(headers: &HeaderMap, status: StatusCode, pesan: &str)
     }
 }
 
+async fn ambil_json_supabase(
+    resp_res: Result<reqwest::Response, reqwest::Error>,
+    konteks: &str,
+    pesan_status_gagal: &str,
+    headers: &HeaderMap,
+) -> Result<Value, Response> {
+    let resp = match resp_res {
+        Ok(r) => r,
+        Err(e) => {
+            tracing::error!("{konteks}: {e:?}");
+            return Err(callback_error_response(
+                headers,
+                StatusCode::BAD_GATEWAY,
+                "Gagal menghubungi layanan autentikasi Supabase. Silakan coba lagi.",
+            ));
+        }
+    };
+
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        let cuplikan: String = body.chars().take(300).collect();
+        tracing::warn!("{konteks} ditolak Supabase ({status}): {cuplikan}");
+        return Err(callback_error_response(
+            headers,
+            StatusCode::UNAUTHORIZED,
+            pesan_status_gagal,
+        ));
+    }
+
+    match resp.json::<Value>().await {
+        Ok(v) => Ok(v),
+        Err(e) => {
+            tracing::error!("Respons JSON {konteks} tidak valid: {e:?}");
+            Err(callback_error_response(
+                headers,
+                StatusCode::BAD_GATEWAY,
+                "Gagal menghubungi layanan autentikasi Supabase. Silakan coba lagi.",
+            ))
+        }
+    }
+}
+
 pub async fn google_oauth_callback(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -305,33 +348,29 @@ pub async fn google_oauth_callback(
             };
 
             let token_url = format!("{}/auth/v1/token?grant_type=pkce", state.config.supabase_url);
-            let token_resp = state
+            let token_res = state
                 .http
                 .post(&token_url)
                 .header("apikey", &state.config.supabase_anon_key)
+                .bearer_auth(&state.config.supabase_anon_key)
                 .json(&json!({
                     "auth_code": code,
                     "code_verifier": pkce.verifier,
                 }))
                 .send()
-                .await
-                .map_err(|e| AppError::internal(format!("Gagal menghubungi Supabase Auth: {e}")))?;
+                .await;
 
-            if !token_resp.status().is_success() {
-                return Ok((
-                    jar.remove(hapus_cookie(PKCE_COOKIE_NAME)),
-                    callback_error_response(
-                        &headers,
-                        StatusCode::UNAUTHORIZED,
-                        "Gagal memverifikasi kode otorisasi Google melalui Supabase Auth.",
-                    ),
-                ));
-            }
-
-            let token_json: Value = token_resp
-                .json()
-                .await
-                .map_err(|e| AppError::internal(format!("Respons token Supabase tidak valid: {e}")))?;
+            let token_json = match ambil_json_supabase(
+                token_res,
+                "Pertukaran token PKCE Supabase Auth",
+                "Gagal memverifikasi kode otorisasi Google melalui Supabase Auth.",
+                &headers,
+            )
+            .await
+            {
+                Ok(v) => v,
+                Err(resp) => return Ok((jar.remove(hapus_cookie(PKCE_COOKIE_NAME)), resp)),
+            };
             let Some(access_token) = token_json.get("access_token").and_then(Value::as_str) else {
                 return Ok((
                     jar.remove(hapus_cookie(PKCE_COOKIE_NAME)),
@@ -344,30 +383,25 @@ pub async fn google_oauth_callback(
             };
 
             let user_url = format!("{}/auth/v1/user", state.config.supabase_url);
-            let user_resp = state
+            let user_res = state
                 .http
                 .get(&user_url)
                 .header("apikey", &state.config.supabase_anon_key)
                 .bearer_auth(access_token)
                 .send()
-                .await
-                .map_err(|e| AppError::internal(format!("Gagal mengambil profil pengguna Supabase: {e}")))?;
+                .await;
 
-            if !user_resp.status().is_success() {
-                return Ok((
-                    jar.remove(hapus_cookie(PKCE_COOKIE_NAME)),
-                    callback_error_response(
-                        &headers,
-                        StatusCode::UNAUTHORIZED,
-                        "Gagal memverifikasi profil pengguna Google di Supabase.",
-                    ),
-                ));
-            }
-
-            let user_json: Value = user_resp
-                .json()
-                .await
-                .map_err(|e| AppError::internal(format!("Respons user Supabase tidak valid: {e}")))?;
+            let user_json = match ambil_json_supabase(
+                user_res,
+                "Pengambilan profil pengguna Supabase Auth",
+                "Gagal memverifikasi profil pengguna Google di Supabase.",
+                &headers,
+            )
+            .await
+            {
+                Ok(v) => v,
+                Err(resp) => return Ok((jar.remove(hapus_cookie(PKCE_COOKIE_NAME)), resp)),
+            };
 
             let email = user_json
                 .get("email")
