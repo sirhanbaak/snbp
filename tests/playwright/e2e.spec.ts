@@ -382,5 +382,39 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await page.goto('/pemetaan/baru');
     await expect(page.locator('#select-prodi')).toContainText('711071 — INFORMATIKA');
     await expect(page.locator('#select-prodi option[value="711203"]')).toHaveCount(0);
+
+    // Simpan 1 pemetaan prodi Teknik lalu verifikasi Log Historis hanya menampilkan perubahan satu fakultas
+    await page.selectOption('#select-prodi', '711071');
+    await page.locator('#pilih-sekolah-sma').click();
+    await page.locator('#pilih-kurikulum-kurtilas').click();
+    await page.locator('#pilih-jurusan-ipa').click();
+    await page.selectOption('#select-mapel-1', 'MAT-L');
+    await page.selectOption('#select-mapel-2', 'FIS');
+    await page.fill('#input-bobot-1', '50,00');
+    await page.fill('#input-bobot-2', '30,00');
+    await page.fill('#input-bobot-prestasi', '20,00');
+    await page.getByRole('button', { name: 'Simpan Pemetaan' }).click();
+    const modal = page.getByRole('dialog');
+    await modal.getByRole('button', { name: 'Konfirmasi & Simpan' }).click();
+    await expect(page).toHaveURL('/');
+    await expect(page.locator('.toast-item').last()).toContainText('Pemetaan berhasil disimpan');
+
+    await page.goto('/riwayat');
+    await expect(page.locator('.page-subtitle')).toContainText('Fakultas TEKNIK');
+    await expect(page.locator('.data-table')).toContainText(nipFak);
+    await expect(page.locator('.data-table')).not.toContainText(ADMIN_NIP);
+    await expect(page.locator('.data-table')).not.toContainText(PENGELOLA_NIP);
+
+    // Admin tetap dapat melihat seluruh riwayat dari semua fakultas dan peran
+    await page.getByRole('button', { name: 'Keluar' }).click();
+    await expect(page).toHaveURL('/masuk');
+    await page.fill('#input-nip', ADMIN_NIP);
+    await page.fill('#input-kredensial', ADMIN_PASS);
+    await page.getByRole('button', { name: 'Masuk dengan NIP' }).click();
+    await expect(page).toHaveURL('/');
+
+    await page.goto('/riwayat');
+    await expect(page.locator('.data-table')).toContainText(ADMIN_NIP);
+    await expect(page.locator('.data-table')).toContainText(nipFak);
   });
 });

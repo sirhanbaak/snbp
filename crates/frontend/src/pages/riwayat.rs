@@ -58,7 +58,19 @@ pub fn RiwayatPage() -> impl IntoView {
                 <div>
                     <h1 class="page-title">"Log Historis Perubahan"</h1>
                     <p class="page-subtitle">
-                        "Jejak audit lengkap yang mencatat siapa melakukan perubahan, data apa saja yang berubah, dan waktu perubahan."
+                        {move || match ctx.user.get() {
+                            Some(u) if u.peran != Peran::Administrator => {
+                                if let Some(nama_fak) = u.nama_fakultas {
+                                    format!(
+                                        "Menampilkan jejak audit perubahan pemetaan yang dilakukan oleh pengguna pada Fakultas {}.",
+                                        nama_fak
+                                    )
+                                } else {
+                                    "Jejak audit lengkap yang mencatat siapa melakukan perubahan, data apa saja yang berubah, dan waktu perubahan.".to_string()
+                                }
+                            }
+                            _ => "Jejak audit lengkap yang mencatat siapa melakukan perubahan, data apa saja yang berubah, dan waktu perubahan.".to_string(),
+                        }}
                     </p>
                 </div>
             </div>

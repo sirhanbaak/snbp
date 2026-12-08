@@ -54,25 +54,33 @@ pub async fn list_riwayat(
         .filter(|s| !s.is_empty())
         .map(|s| format!("%{s}%"));
 
+    let batas_fakultas: Option<i32> = match user.peran {
+        Peran::Administrator => None,
+        Peran::Pengelola => user.fakultas_id,
+    };
+
     let rows = sqlx::query(
-        "SELECT id, tabel_target, record_id, aksi, pengguna_id, nip_pelaku, nama_pelaku,
-                data_sebelum, data_sesudah, daftar_perubahan, waktu_perubahan
-         FROM log_perubahan
-         WHERE ($1::text IS NULL OR tabel_target = $1)
-           AND ($2::text IS NULL OR aksi = $2)
+        "SELECT l.id, l.tabel_target, l.record_id, l.aksi, l.pengguna_id, l.nip_pelaku, l.nama_pelaku,
+                l.data_sebelum, l.data_sesudah, l.daftar_perubahan, l.waktu_perubahan
+         FROM log_perubahan l
+         LEFT JOIN pengguna p ON p.id = l.pengguna_id
+         WHERE ($1::text IS NULL OR l.tabel_target = $1)
+           AND ($2::text IS NULL OR l.aksi = $2)
            AND ($3::text IS NULL OR (
-                nama_pelaku ILIKE $3
-             OR nip_pelaku ILIKE $3
-             OR record_id ILIKE $3
-             OR COALESCE(data_sebelum::text, '') ILIKE $3
-             OR COALESCE(data_sesudah::text, '') ILIKE $3
+                l.nama_pelaku ILIKE $3
+             OR l.nip_pelaku ILIKE $3
+             OR l.record_id ILIKE $3
+             OR COALESCE(l.data_sebelum::text, '') ILIKE $3
+             OR COALESCE(l.data_sesudah::text, '') ILIKE $3
            ))
-         ORDER BY waktu_perubahan DESC
+           AND ($4::integer IS NULL OR p.fakultas_id = $4)
+         ORDER BY l.waktu_perubahan DESC
          LIMIT 200",
     )
     .bind(tabel_target)
     .bind(aksi)
     .bind(q_like)
+    .bind(batas_fakultas)
     .fetch_all(&state.pool)
     .await?;
 

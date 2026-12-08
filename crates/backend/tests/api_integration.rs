@@ -2125,3 +2125,306 @@ async fn test_kewenangan_fakultas_pengelola_vs_admin() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn test_log_riwayat_terbatas_satu_fakultas_kecuali_admin() {
+    run_isolated(|app, _pool| async move {
+        // Login Administrator
+        let login_admin = Request::builder()
+            .method("POST")
+            .uri("/api/auth/login-nip")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "nip": "198001012005011001",
+                    "metode": "kata_sandi",
+                    "kredensial": "AdminContoh#2026"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let admin_cookie = extract_cookies(app.clone().oneshot(login_admin).await.unwrap().headers());
+
+        // Buat 2 pengelola Fakultas Teknik (fakultas_id = 4) dan 1 pengelola Fakultas Kedokteran (fakultas_id = 9)
+        for (nip, email, nama, fid, sandi) in [
+            (
+                "199401012020031001",
+                "ft1@example.test",
+                "Pengelola Teknik 1",
+                4,
+                "Teknik1#2026",
+            ),
+            (
+                "199401022020031002",
+                "ft2@example.test",
+                "Pengelola Teknik 2",
+                4,
+                "Teknik2#2026",
+            ),
+            (
+                "199401032020031003",
+                "fk1@example.test",
+                "Pengelola Kedokteran 1",
+                9,
+                "Kedok1#2026",
+            ),
+        ] {
+            let create_u = Request::builder()
+                .method("POST")
+                .uri("/api/admin/pengguna")
+                .header(header::COOKIE, &admin_cookie)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "nip": nip,
+                        "email": email,
+                        "nama": nama,
+                        "peran": "pengelola",
+                        "fakultas_id": fid,
+                        "kata_sandi": sandi,
+                        "pin": "112233",
+                        "aktif": true
+                    })
+                    .to_string(),
+                ))
+                .unwrap();
+            assert_eq!(app.clone().oneshot(create_u).await.unwrap().status(), StatusCode::CREATED);
+        }
+
+        let login_as = |nip: &'static str, sandi: &'static str| {
+            let app = app.clone();
+            async move {
+                let req = Request::builder()
+                    .method("POST")
+                    .uri("/api/auth/login-nip")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "nip": nip,
+                            "metode": "kata_sandi",
+                            "kredensial": sandi
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap();
+                let resp = app.oneshot(req).await.unwrap();
+                assert_eq!(resp.status(), StatusCode::OK);
+                extract_cookies(resp.headers())
+            }
+        };
+
+        let ft1_cookie = login_as("199401012020031001", "Teknik1#2026").await;
+        let ft2_cookie = login_as("199401022020031002", "Teknik2#2026").await;
+        let fk1_cookie = login_as("199401032020031003", "Kedok1#2026").await;
+
+        // Masing-masing aktor membuat pemetaan sehingga tercatat di log_perubahan
+        let admin_batch = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/pemetaan/batch")
+                    .header(header::COOKIE, &admin_cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "kode_prodi": "711203",
+                            "daftar": [{
+                                "kode_prodi": "711203",
+                                "jenis_sekolah": "SMA",
+                                "kurikulum_sma": "kurtilas",
+                                "jurusan_sma": "IPA",
+                                "kode_mapel_1": "BIO",
+                                "kode_mapel_2": "KIM",
+                                "bobot_mapel_1": "50,00",
+                                "bobot_mapel_2": "30,00",
+                                "bobot_prestasi": "20,00",
+                                "status": "aktif"
+                            }]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(admin_batch.status(), StatusCode::OK);
+
+        let ft1_batch = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/pemetaan/batch")
+                    .header(header::COOKIE, &ft1_cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "kode_prodi": "711071",
+                            "daftar": [{
+                                "kode_prodi": "711071",
+                                "jenis_sekolah": "SMA",
+                                "kurikulum_sma": "kurtilas",
+                                "jurusan_sma": "IPA",
+                                "kode_mapel_1": "MAT-L",
+                                "kode_mapel_2": "FIS",
+                                "bobot_mapel_1": "50,00",
+                                "bobot_mapel_2": "30,00",
+                                "bobot_prestasi": "20,00",
+                                "status": "aktif"
+                            }]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ft1_batch.status(), StatusCode::OK);
+
+        let ft2_batch = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/pemetaan/batch")
+                    .header(header::COOKIE, &ft2_cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "kode_prodi": "711071",
+                            "daftar": [{
+                                "kode_prodi": "711071",
+                                "jenis_sekolah": "SMA",
+                                "kurikulum_sma": "km",
+                                "kode_mapel_1": "MAT-L",
+                                "kode_mapel_2": null,
+                                "bobot_mapel_1": "75,00",
+                                "bobot_mapel_2": "0,00",
+                                "bobot_prestasi": "25,00",
+                                "status": "aktif"
+                            }]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ft2_batch.status(), StatusCode::OK);
+
+        let fk1_batch = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/pemetaan/batch")
+                    .header(header::COOKIE, &fk1_cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "kode_prodi": "711203",
+                            "daftar": [{
+                                "kode_prodi": "711203",
+                                "jenis_sekolah": "SMA",
+                                "kurikulum_sma": "km",
+                                "kode_mapel_1": "BIO",
+                                "kode_mapel_2": null,
+                                "bobot_mapel_1": "80,00",
+                                "bobot_mapel_2": "0,00",
+                                "bobot_prestasi": "20,00",
+                                "status": "aktif"
+                            }]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(fk1_batch.status(), StatusCode::OK);
+
+        // 1. Pengelola Teknik 1 melihat log dari Teknik 1 dan Teknik 2 (satu fakultas),
+        //    tetapi TIDAK melihat log Kedokteran 1 maupun Administrator.
+        let riwayat_ft1 = body_json(
+            app.clone()
+                .oneshot(
+                    Request::builder()
+                        .method("GET")
+                        .uri("/api/riwayat")
+                        .header(header::COOKIE, &ft1_cookie)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap(),
+        )
+        .await;
+        let arr_ft1 = riwayat_ft1.as_array().unwrap();
+        assert!(arr_ft1.iter().any(|l| l["nip_pelaku"] == "199401012020031001"));
+        assert!(arr_ft1.iter().any(|l| l["nip_pelaku"] == "199401022020031002"));
+        assert!(arr_ft1
+            .iter()
+            .all(|l| l["nip_pelaku"] == "199401012020031001" || l["nip_pelaku"] == "199401022020031002"));
+        assert!(!arr_ft1.iter().any(|l| l["nip_pelaku"] == "199401032020031003"));
+        assert!(!arr_ft1.iter().any(|l| l["nip_pelaku"] == "198001012005011001"));
+
+        // Pencarian NIP fakultas lain oleh Pengelola Teknik 1 harus tetap kosong
+        let riwayat_ft1_cari_fk = body_json(
+            app.clone()
+                .oneshot(
+                    Request::builder()
+                        .method("GET")
+                        .uri("/api/riwayat?q=199401032020031003")
+                        .header(header::COOKIE, &ft1_cookie)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(riwayat_ft1_cari_fk.as_array().unwrap().len(), 0);
+
+        // 2. Pengelola Kedokteran 1 hanya melihat log Kedokteran 1
+        let riwayat_fk1 = body_json(
+            app.clone()
+                .oneshot(
+                    Request::builder()
+                        .method("GET")
+                        .uri("/api/riwayat")
+                        .header(header::COOKIE, &fk1_cookie)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap(),
+        )
+        .await;
+        let arr_fk1 = riwayat_fk1.as_array().unwrap();
+        assert!(!arr_fk1.is_empty());
+        assert!(arr_fk1.iter().all(|l| l["nip_pelaku"] == "199401032020031003"));
+
+        // 3. Administrator melihat semua log dari seluruh fakultas & pengguna
+        let riwayat_admin = body_json(
+            app.clone()
+                .oneshot(
+                    Request::builder()
+                        .method("GET")
+                        .uri("/api/riwayat")
+                        .header(header::COOKIE, &admin_cookie)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap(),
+        )
+        .await;
+        let arr_admin = riwayat_admin.as_array().unwrap();
+        assert!(arr_admin.iter().any(|l| l["nip_pelaku"] == "198001012005011001"));
+        assert!(arr_admin.iter().any(|l| l["nip_pelaku"] == "199401012020031001"));
+        assert!(arr_admin.iter().any(|l| l["nip_pelaku"] == "199401022020031002"));
+        assert!(arr_admin.iter().any(|l| l["nip_pelaku"] == "199401032020031003"));
+    })
+    .await;
+}
