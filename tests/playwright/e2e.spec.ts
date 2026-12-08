@@ -146,6 +146,8 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     const prodiOption = page.locator('#select-prodi option', { hasText: KODE_PRODI_E2E });
     const prodiVal = await prodiOption.getAttribute('value');
     await page.selectOption('#select-prodi', prodiVal!);
+    await expect(page.getByTestId('prodi-donut-chart')).toBeVisible();
+    await expect(page.getByTestId('prodi-donut-pct')).toHaveText('0,00%');
 
     // Langkah 2: Hierarki Jenis Sekolah & Jurusan (SMA -> Kurtilas/KM, SMK)
     await page.locator('#pilih-sekolah-sma').click();
@@ -211,6 +213,7 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     // Perbaiki menjadi tepat 100,00%
     await page.fill('#input-bobot-prestasi', '20,00');
     await expect(page.getByTestId('live-total-status')).toContainText('100,00% (Tepat & Valid)');
+    await expect(page.getByTestId('prodi-donut-pct')).toHaveText('1,85%');
 
     // Tambahkan jalur ke-2 pada Prodi yang SAMA (SMK Pengembangan Perangkat Lunak dan Gim) dalam satu halaman
     await page.locator('#pilih-sekolah-smk').click();
@@ -220,6 +223,7 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await page.fill('#input-bobot-1', '75,00');
     await page.fill('#input-bobot-prestasi', '25,00');
     await expect(page.getByTestId('live-total-status')).toContainText('100,00% (Tepat & Valid)');
+    await expect(page.getByTestId('prodi-donut-pct')).toHaveText('3,70%');
     await expect(page.getByTestId('daftar-jalur-terkonfigurasi')).toContainText(
       'Jalur yang Dikonfigurasi untuk Prodi Ini (2)',
     );

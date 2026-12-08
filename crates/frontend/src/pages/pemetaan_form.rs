@@ -13,6 +13,18 @@ use shared::{
 };
 use uuid::Uuid;
 
+const TOTAL_JALUR_PRODI: usize = 4 + DAFTAR_JURUSAN_SMK.len();
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct StatistikProdi {
+    valid_kurtilas: usize,
+    valid_km: usize,
+    valid_smk: usize,
+    total_valid: usize,
+    belum_valid: usize,
+    persen_dec: Decimal,
+}
+
 fn dec_to_pct_width(val: Option<Decimal>) -> String {
     let clamped = val
         .unwrap_or(Decimal::ZERO)
@@ -282,9 +294,9 @@ pub fn PemetaanFormPage() -> impl IntoView {
     };
 
     let muat_pemetaan_prodi = move |pid_str: String, focus_id: Option<Uuid>| {
+        draf_jalur.set(Vec::new());
+        reset_editor_kosong();
         if Uuid::parse_str(pid_str.trim()).is_err() {
-            draf_jalur.set(Vec::new());
-            reset_editor_kosong();
             return;
         }
         spawn_local(async move {
@@ -293,22 +305,41 @@ pub fn PemetaanFormPage() -> impl IntoView {
                     if prodi_id_str.get_untracked() != pid_str {
                         return;
                     }
-                    let drafts: Vec<DrafJalur> = items.iter().map(DrafJalur::from_dto).collect();
-                    let target_key = if let Some(fid) = focus_id {
-                        drafts
+                    let loaded: Vec<DrafJalur> = items.iter().map(DrafJalur::from_dto).collect();
+                    let cur_active = active_jalur_key.get_untracked();
+                    let mut load_into_editor: Option<JalurKey> = None;
+
+                    draf_jalur.update(|list| {
+                        for from_db in &loaded {
+                            if let Some(existing_local) =
+                                list.iter_mut().find(|d| d.jalur == from_db.jalur)
+                            {
+                                existing_local.existing_id = from_db.existing_id;
+                            } else {
+                                list.push(from_db.clone());
+                            }
+                        }
+                    });
+
+                    if let Some(fid) = focus_id {
+                        load_into_editor = loaded
                             .iter()
                             .find(|d| d.existing_id == Some(fid))
-                            .map(|d| d.jalur.clone())
-                    } else if active_jalur_key.get_untracked().is_some() {
-                        active_jalur_key.get_untracked()
-                    } else {
-                        drafts.first().map(|d| d.jalur.clone())
-                    };
-                    draf_jalur.set(drafts);
-                    if let Some(k) = target_key {
+                            .map(|d| d.jalur.clone());
+                    } else if cur_active.is_none() {
+                        load_into_editor = loaded.first().map(|d| d.jalur.clone());
+                    } else if let Some(ref k) = cur_active {
+                        let edited_locally = draf_jalur
+                            .get_untracked()
+                            .iter()
+                            .any(|d| &d.jalur == k && d.existing_id.is_none());
+                        if !edited_locally && loaded.iter().any(|d| &d.jalur == k) {
+                            load_into_editor = Some(k.clone());
+                        }
+                    }
+
+                    if let Some(k) = load_into_editor {
                         fokus_ke_jalur(k);
-                    } else {
-                        muat_editor_untuk_jalur(active_jalur_key.get_untracked());
                     }
                 }
                 Err(e) => {
@@ -375,6 +406,39 @@ pub fn PemetaanFormPage() -> impl IntoView {
             Some(hitung_total_bobot(v1, v2, vp))
         } else {
             None
+        }
+    });
+
+    let statistik_prodi = Memo::new(move |_| {
+        let drafts = draf_jalur.get();
+        let mut valid_kurtilas = 0usize;
+        let mut valid_km = 0usize;
+        let mut valid_smk = 0usize;
+
+        for draf in &drafts {
+            if draf.validasi().is_empty() {
+                match (draf.jalur.jenis_sekolah, draf.jalur.kurikulum_sma) {
+                    (JenisSekolah::Sma, Some(KurikulumSma::Kurtilas)) => valid_kurtilas += 1,
+                    (JenisSekolah::Sma, Some(KurikulumSma::Km)) => valid_km += 1,
+                    (JenisSekolah::Smk, _) => valid_smk += 1,
+                    _ => {}
+                }
+            }
+        }
+
+        let total_valid = valid_kurtilas + valid_km + valid_smk;
+        let belum_valid = drafts.len().saturating_sub(total_valid);
+        let persen_dec =
+            (Decimal::from(total_valid as u64 * 100) / Decimal::from(TOTAL_JALUR_PRODI as u64))
+                .round_dp(2);
+
+        StatistikProdi {
+            valid_kurtilas,
+            valid_km,
+            valid_smk,
+            total_valid,
+            belum_valid,
+            persen_dec,
         }
     });
 
@@ -1279,6 +1343,159 @@ pub fn PemetaanFormPage() -> impl IntoView {
                             >
                                 "Simpan Pemetaan"
                             </button>
+
+                            <div class="donut-card" data-testid="prodi-donut-chart">
+                                <div class="donut-header">
+                                    <h3 class="donut-title">"Akumulasi Pemetaan Prodi"</h3>
+                                    <p class="donut-subtitle">
+                                        {format!("Persentase jalur sekolah & jurusan valid (total {} jalur)", TOTAL_JALUR_PRODI)}
+                                    </p>
+                                </div>
+
+                                <div class="donut-stage">
+                                    {move || {
+                                        let stat = statistik_prodi.get();
+                                        let circ = 2.0_f64 * std::f64::consts::PI * 72.0_f64;
+                                        let total_f = TOTAL_JALUR_PRODI as f64;
+                                        let len_kurtilas = (stat.valid_kurtilas as f64 / total_f) * circ;
+                                        let len_km = (stat.valid_km as f64 / total_f) * circ;
+                                        let len_smk = (stat.valid_smk as f64 / total_f) * circ;
+                                        let off_km = -len_kurtilas;
+                                        let off_smk = -(len_kurtilas + len_km);
+
+                                        view! {
+                                            <svg class="donut-svg" viewBox="0 0 200 200" role="img" aria-label="Infografis akumulasi prosentase pemetaan program studi">
+                                                <defs>
+                                                    <linearGradient id="grad-donut-track" x1="0%" y1="0%" x2="100%" y2="100%">
+                                                        <stop offset="0%" stop-color="#cfdbe8" />
+                                                        <stop offset="100%" stop-color="#edf2f7" />
+                                                    </linearGradient>
+                                                    <linearGradient id="grad-sma-kurtilas" x1="0%" y1="0%" x2="100%" y2="100%">
+                                                        <stop offset="0%" stop-color="#14374d" />
+                                                        <stop offset="55%" stop-color="#1b4965" />
+                                                        <stop offset="100%" stop-color="#3889b0" />
+                                                    </linearGradient>
+                                                    <linearGradient id="grad-sma-km" x1="0%" y1="0%" x2="100%" y2="100%">
+                                                        <stop offset="0%" stop-color="#0f766e" />
+                                                        <stop offset="55%" stop-color="#14b8a6" />
+                                                        <stop offset="100%" stop-color="#5eead4" />
+                                                    </linearGradient>
+                                                    <linearGradient id="grad-smk" x1="0%" y1="0%" x2="100%" y2="100%">
+                                                        <stop offset="0%" stop-color="#1d4ed8" />
+                                                        <stop offset="55%" stop-color="#3b82f6" />
+                                                        <stop offset="100%" stop-color="#7dd3fc" />
+                                                    </linearGradient>
+                                                    <filter id="donut-groove" x="-15%" y="-15%" width="130%" height="130%">
+                                                        <feDropShadow dx="0" dy="1" stdDeviation="1.5" flood-color="#102138" flood-opacity="0.12" />
+                                                    </filter>
+                                                    <filter id="donut-emboss" x="-20%" y="-20%" width="140%" height="140%">
+                                                        <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#102138" flood-opacity="0.22" />
+                                                        <feGaussianBlur in="SourceAlpha" stdDeviation="2.2" result="blur" />
+                                                        <feSpecularLighting in="blur" surfaceScale="3.2" specularConstant="0.7" specularExponent="18" lighting-color="#ffffff" result="specOut">
+                                                            <fePointLight x="-80" y="-120" z="180" />
+                                                        </feSpecularLighting>
+                                                        <feComposite in="specOut" in2="SourceAlpha" operator="in" result="specMask" />
+                                                        <feComposite in="SourceGraphic" in2="specMask" operator="arithmetic" k1="0" k2="1" k3="0.65" k4="0" />
+                                                    </filter>
+                                                </defs>
+
+                                                <circle
+                                                    cx="100"
+                                                    cy="100"
+                                                    r="72"
+                                                    fill="none"
+                                                    stroke="url(#grad-donut-track)"
+                                                    stroke-width="24"
+                                                    filter="url(#donut-groove)"
+                                                />
+
+                                                <g transform="rotate(-90 100 100)" filter="url(#donut-emboss)">
+                                                    {(stat.valid_kurtilas > 0).then(|| view! {
+                                                        <circle
+                                                            class="donut-arc"
+                                                            cx="100"
+                                                            cy="100"
+                                                            r="72"
+                                                            fill="none"
+                                                            stroke="url(#grad-sma-kurtilas)"
+                                                            stroke-width="24"
+                                                            stroke-linecap="butt"
+                                                            stroke-dasharray=format!("{:.3} {:.3}", len_kurtilas, circ)
+                                                            stroke-dashoffset="0"
+                                                        />
+                                                    })}
+                                                    {(stat.valid_km > 0).then(|| view! {
+                                                        <circle
+                                                            class="donut-arc"
+                                                            cx="100"
+                                                            cy="100"
+                                                            r="72"
+                                                            fill="none"
+                                                            stroke="url(#grad-sma-km)"
+                                                            stroke-width="24"
+                                                            stroke-linecap="butt"
+                                                            stroke-dasharray=format!("{:.3} {:.3}", len_km, circ)
+                                                            stroke-dashoffset=format!("{:.3}", off_km)
+                                                        />
+                                                    })}
+                                                    {(stat.valid_smk > 0).then(|| view! {
+                                                        <circle
+                                                            class="donut-arc"
+                                                            cx="100"
+                                                            cy="100"
+                                                            r="72"
+                                                            fill="none"
+                                                            stroke="url(#grad-smk)"
+                                                            stroke-width="24"
+                                                            stroke-linecap="butt"
+                                                            stroke-dasharray=format!("{:.3} {:.3}", len_smk, circ)
+                                                            stroke-dashoffset=format!("{:.3}", off_smk)
+                                                        />
+                                                    })}
+                                                </g>
+                                            </svg>
+                                        }
+                                    }}
+                                    <div class="donut-center">
+                                        <span class="donut-pct mono" data-testid="prodi-donut-pct">
+                                            {move || format!("{}%", format_bobot_id(statistik_prodi.get().persen_dec))}
+                                        </span>
+                                        <span class="donut-sub mono">
+                                            {move || format!("{}/{} jalur", statistik_prodi.get().total_valid, TOTAL_JALUR_PRODI)}
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <div class="donut-legend">
+                                    <div class="donut-legend-row">
+                                        <span class="donut-legend-left">
+                                            <span class="donut-swatch swatch-kurtilas"></span>
+                                            "SMA Kurtilas"
+                                        </span>
+                                        <strong class="mono">{move || format!("{}/3", statistik_prodi.get().valid_kurtilas)}</strong>
+                                    </div>
+                                    <div class="donut-legend-row">
+                                        <span class="donut-legend-left">
+                                            <span class="donut-swatch swatch-km"></span>
+                                            "SMA Tanpa Jurusan (KM)"
+                                        </span>
+                                        <strong class="mono">{move || format!("{}/1", statistik_prodi.get().valid_km)}</strong>
+                                    </div>
+                                    <div class="donut-legend-row">
+                                        <span class="donut-legend-left">
+                                            <span class="donut-swatch swatch-smk"></span>
+                                            "SMK"
+                                        </span>
+                                        <strong class="mono">{move || format!("{}/{}", statistik_prodi.get().valid_smk, DAFTAR_JURUSAN_SMK.len())}</strong>
+                                    </div>
+                                </div>
+
+                                <Show when=move || { statistik_prodi.get().belum_valid > 0 }>
+                                    <span class="field-hint" style="text-align:center;">
+                                        {move || format!("{} draf belum lengkap/valid (belum dihitung ke persentase).", statistik_prodi.get().belum_valid)}
+                                    </span>
+                                </Show>
+                            </div>
                         </aside>
                     </div>
                 </form>

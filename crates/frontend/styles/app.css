@@ -695,6 +695,8 @@ textarea {
 .sticky-summary {
   position: sticky;
   top: 84px;
+  max-height: calc(100vh - 104px);
+  overflow-y: auto;
 }
 
 .step-card {
@@ -862,6 +864,128 @@ textarea {
   color: var(--color-primary);
   font-size: 0.75rem;
   font-weight: 600;
+}
+
+/* Donut Infographic Chart (Gradient + Emboss) */
+.donut-card {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-border-hairline);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.donut-header {
+  width: 100%;
+  text-align: center;
+}
+
+.donut-title {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--color-ink-primary);
+}
+
+.donut-subtitle {
+  margin: 2px 0 0;
+  font-size: 0.75rem;
+  color: var(--color-ink-muted);
+}
+
+.donut-stage {
+  position: relative;
+  width: 184px;
+  height: 184px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.donut-svg {
+  width: 184px;
+  height: 184px;
+  overflow: visible;
+}
+
+.donut-arc {
+  transition: stroke-dasharray 320ms ease, stroke-dashoffset 320ms ease;
+}
+
+.donut-center {
+  position: absolute;
+  width: 108px;
+  height: 108px;
+  border-radius: 9999px;
+  background: linear-gradient(145deg, #ffffff 0%, #eaf0f7 100%);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow:
+    0 6px 14px rgba(16, 33, 56, 0.14),
+    inset 0 2px 4px rgba(255, 255, 255, 0.95),
+    inset 0 -2px 5px rgba(16, 33, 56, 0.08);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  pointer-events: none;
+}
+
+.donut-pct {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--color-ink-primary);
+  line-height: 1.15;
+}
+
+.donut-sub {
+  font-size: 0.72rem;
+  color: var(--color-ink-muted);
+  margin-top: 2px;
+}
+
+.donut-legend {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.8125rem;
+}
+
+.donut-legend-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.donut-legend-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-ink-secondary);
+}
+
+.donut-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  display: inline-block;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.65), 0 1px 2px rgba(16, 33, 56, 0.16);
+}
+
+.swatch-kurtilas {
+  background: linear-gradient(135deg, #14374d, #3889b0);
+}
+
+.swatch-km {
+  background: linear-gradient(135deg, #0f766e, #5eead4);
+}
+
+.swatch-smk {
+  background: linear-gradient(135deg, #1d4ed8, #7dd3fc);
 }
 
 .weight-meter {
@@ -1063,6 +1187,8 @@ textarea {
 
   .sticky-summary {
     position: static;
+    max-height: none;
+    overflow-y: visible;
   }
 
   .filter-bar {
