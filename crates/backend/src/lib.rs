@@ -8,6 +8,10 @@ pub mod routes;
 
 use crate::cache::AppCache;
 use crate::config::AppConfig;
+use axum::extract::Request;
+use axum::http::{header, HeaderValue};
+use axum::middleware::{self, Next};
+use axum::response::Response;
 use axum::Router;
 use sqlx::PgPool;
 use tower_http::compression::CompressionLayer;
@@ -67,14 +71,33 @@ pub fn buat_http_client() -> reqwest::Client {
     builder.build().unwrap_or_else(|_| reqwest::Client::new())
 }
 
+async fn set_cache_headers(req: Request, next: Next) -> Response {
+    let mut resp = next.run(req).await;
+    let is_html = resp
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|ct| ct.starts_with("text/html"));
+    if is_html {
+        resp.headers_mut().insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("no-cache, no-store, must-revalidate"),
+        );
+        resp.headers_mut()
+            .insert(header::PRAGMA, HeaderValue::from_static("no-cache"));
+    }
+    resp
+}
+
 pub fn build_app(state: AppState) -> Router {
     let dist_dir = state.config.frontend_dist_dir.clone();
     let index_file = format!("{dist_dir}/index.html");
-    let spa_service = ServeDir::new(&dist_dir).not_found_service(ServeFile::new(index_file));
+    let spa_service = ServeDir::new(&dist_dir).fallback(ServeFile::new(index_file));
 
     Router::new()
         .nest("/api", routes::build_api_router())
         .fallback_service(spa_service)
+        .layer(middleware::from_fn(set_cache_headers))
         .layer(CompressionLayer::new().quality(CompressionLevel::Fastest))
         .with_state(state)
 }
