@@ -248,6 +248,9 @@ CREATE TABLE IF NOT EXISTS pemetaan_mapel (
     jurusan_smk VARCHAR(120) NULL,
     kode_mapel_1 VARCHAR(32) NOT NULL REFERENCES mata_pelajaran(kode_mapel) ON DELETE RESTRICT,
     kode_mapel_2 VARCHAR(32) NULL REFERENCES mata_pelajaran(kode_mapel) ON DELETE RESTRICT,
+    gunakan_validator_tka BOOLEAN NOT NULL DEFAULT FALSE,
+    predikat_tka_mapel_1 VARCHAR(20) NOT NULL DEFAULT 'non_prasyarat' CHECK (predikat_tka_mapel_1 IN ('non_prasyarat', 'kurang', 'memadai', 'baik', 'istimewa')),
+    predikat_tka_mapel_2 VARCHAR(20) NOT NULL DEFAULT 'non_prasyarat' CHECK (predikat_tka_mapel_2 IN ('non_prasyarat', 'kurang', 'memadai', 'baik', 'istimewa')),
     bobot_mapel_1 NUMERIC(5,2) NOT NULL,
     bobot_mapel_2 NUMERIC(5,2) NOT NULL DEFAULT 0.00,
     bobot_prestasi NUMERIC(5,2) NOT NULL,
@@ -463,6 +466,38 @@ BEGIN
         ALTER TABLE pemetaan_mapel
             ADD CONSTRAINT pemetaan_total_bobot_50_chk
             CHECK ((bobot_mapel_1 + bobot_mapel_2 + bobot_prestasi) = 50.00);
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema()
+          AND table_name = 'pemetaan_mapel'
+          AND column_name = 'gunakan_validator_tka'
+    ) THEN
+        ALTER TABLE pemetaan_mapel
+            ADD COLUMN gunakan_validator_tka BOOLEAN NOT NULL DEFAULT FALSE;
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema()
+          AND table_name = 'pemetaan_mapel'
+          AND column_name = 'predikat_tka_mapel_1'
+    ) THEN
+        ALTER TABLE pemetaan_mapel
+            ADD COLUMN predikat_tka_mapel_1 VARCHAR(20) NOT NULL DEFAULT 'non_prasyarat'
+            CHECK (predikat_tka_mapel_1 IN ('non_prasyarat', 'kurang', 'memadai', 'baik', 'istimewa'));
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema()
+          AND table_name = 'pemetaan_mapel'
+          AND column_name = 'predikat_tka_mapel_2'
+    ) THEN
+        ALTER TABLE pemetaan_mapel
+            ADD COLUMN predikat_tka_mapel_2 VARCHAR(20) NOT NULL DEFAULT 'non_prasyarat'
+            CHECK (predikat_tka_mapel_2 IN ('non_prasyarat', 'kurang', 'memadai', 'baik', 'istimewa'));
     END IF;
 END $$;
 

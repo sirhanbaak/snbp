@@ -9,8 +9,8 @@ use rust_decimal::Decimal;
 use shared::{
     format_bobot_id, format_jalur_sekolah, hitung_total_bobot, normalisasi_jurusan_smk,
     parse_bobot_desimal, validasi_pemetaan, JenisSekolah, JurusanSma, KurikulumSma,
-    MataPelajaranDto, PemetaanBatchRequest, PemetaanDto, PemetaanInput, ProgramStudiDto,
-    StatusPemetaan, DAFTAR_JURUSAN_SMK,
+    MataPelajaranDto, PemetaanBatchRequest, PemetaanDto, PemetaanInput, PredikatTka,
+    ProgramStudiDto, StatusPemetaan, DAFTAR_JURUSAN_SMK,
 };
 use uuid::Uuid;
 
@@ -70,6 +70,9 @@ struct DrafJalur {
     existing_id: Option<Uuid>,
     kode_mapel_1: String,
     kode_mapel_2: String,
+    gunakan_validator_tka: bool,
+    predikat_tka_mapel_1: PredikatTka,
+    predikat_tka_mapel_2: PredikatTka,
     bobot_1_str: String,
     bobot_2_str: String,
     bobot_p_str: String,
@@ -85,6 +88,17 @@ impl DrafJalur {
         } else {
             format_bobot_id(dto.bobot_mapel_2)
         };
+        let gunakan_tka = dto.gunakan_validator_tka;
+        let p1 = if gunakan_tka {
+            dto.predikat_tka_mapel_1
+        } else {
+            PredikatTka::NonPrasyarat
+        };
+        let p2 = if gunakan_tka && !k2.trim().is_empty() {
+            dto.predikat_tka_mapel_2
+        } else {
+            PredikatTka::NonPrasyarat
+        };
         Self {
             jalur: JalurKey {
                 jenis_sekolah: dto.jenis_sekolah,
@@ -95,6 +109,9 @@ impl DrafJalur {
             existing_id: Some(dto.id),
             kode_mapel_1: dto.kode_mapel_1.clone(),
             kode_mapel_2: k2,
+            gunakan_validator_tka: gunakan_tka,
+            predikat_tka_mapel_1: p1,
+            predikat_tka_mapel_2: p2,
             bobot_1_str: format_bobot_id(dto.bobot_mapel_1),
             bobot_2_str: b2,
             bobot_p_str: format_bobot_id(dto.bobot_prestasi),
@@ -114,6 +131,16 @@ impl DrafJalur {
         } else {
             self.bobot_2_str.clone()
         };
+        let p1 = if self.gunakan_validator_tka {
+            self.predikat_tka_mapel_1
+        } else {
+            PredikatTka::NonPrasyarat
+        };
+        let p2 = if self.gunakan_validator_tka && k2.is_some() {
+            self.predikat_tka_mapel_2
+        } else {
+            PredikatTka::NonPrasyarat
+        };
         PemetaanInput {
             program_studi_id: None,
             kode_prodi: kode_prodi.to_string(),
@@ -123,6 +150,9 @@ impl DrafJalur {
             jurusan_smk: self.jalur.jurusan_smk.clone(),
             kode_mapel_1: self.kode_mapel_1.clone(),
             kode_mapel_2: k2,
+            gunakan_validator_tka: self.gunakan_validator_tka,
+            predikat_tka_mapel_1: p1,
+            predikat_tka_mapel_2: p2,
             bobot_mapel_1: self.bobot_1_str.clone(),
             bobot_mapel_2: b2,
             bobot_prestasi: self.bobot_p_str.clone(),
@@ -179,6 +209,9 @@ pub fn PemetaanFormPage() -> impl IntoView {
 
     let kode_mapel_1 = RwSignal::new(String::new());
     let kode_mapel_2 = RwSignal::new(String::new());
+    let gunakan_validator_tka = RwSignal::new(false);
+    let predikat_tka_mapel_1 = RwSignal::new(PredikatTka::NonPrasyarat);
+    let predikat_tka_mapel_2 = RwSignal::new(PredikatTka::NonPrasyarat);
     let bobot_1_str = RwSignal::new("25,00".to_string());
     let bobot_2_str = RwSignal::new("0,00".to_string());
     let bobot_p_str = RwSignal::new("25,00".to_string());
@@ -227,6 +260,9 @@ pub fn PemetaanFormPage() -> impl IntoView {
     let reset_editor_kosong = move || {
         kode_mapel_1.set(String::new());
         kode_mapel_2.set(String::new());
+        gunakan_validator_tka.set(false);
+        predikat_tka_mapel_1.set(PredikatTka::NonPrasyarat);
+        predikat_tka_mapel_2.set(PredikatTka::NonPrasyarat);
         bobot_1_str.set("25,00".to_string());
         bobot_2_str.set("0,00".to_string());
         bobot_p_str.set("25,00".to_string());
@@ -246,6 +282,9 @@ pub fn PemetaanFormPage() -> impl IntoView {
         if let Some(draf) = found {
             kode_mapel_1.set(draf.kode_mapel_1);
             kode_mapel_2.set(draf.kode_mapel_2);
+            gunakan_validator_tka.set(draf.gunakan_validator_tka);
+            predikat_tka_mapel_1.set(draf.predikat_tka_mapel_1);
+            predikat_tka_mapel_2.set(draf.predikat_tka_mapel_2);
             bobot_1_str.set(draf.bobot_1_str);
             bobot_2_str.set(draf.bobot_2_str);
             bobot_p_str.set(draf.bobot_p_str);
@@ -272,6 +311,17 @@ pub fn PemetaanFormPage() -> impl IntoView {
         }
         let k1 = kode_mapel_1.get_untracked();
         let k2 = kode_mapel_2.get_untracked();
+        let tka_on = gunakan_validator_tka.get_untracked();
+        let p1 = if tka_on {
+            predikat_tka_mapel_1.get_untracked()
+        } else {
+            PredikatTka::NonPrasyarat
+        };
+        let p2 = if tka_on && !k2.trim().is_empty() {
+            predikat_tka_mapel_2.get_untracked()
+        } else {
+            PredikatTka::NonPrasyarat
+        };
         let b1 = bobot_1_str.get_untracked();
         let b2 = if k2.trim().is_empty() {
             "0,00".to_string()
@@ -288,6 +338,9 @@ pub fn PemetaanFormPage() -> impl IntoView {
                     if overwrite_existing {
                         slot.kode_mapel_1 = k1.clone();
                         slot.kode_mapel_2 = k2.clone();
+                        slot.gunakan_validator_tka = tka_on;
+                        slot.predikat_tka_mapel_1 = p1;
+                        slot.predikat_tka_mapel_2 = p2;
                         slot.bobot_1_str = b1.clone();
                         slot.bobot_2_str = b2.clone();
                         slot.bobot_p_str = bp.clone();
@@ -300,6 +353,9 @@ pub fn PemetaanFormPage() -> impl IntoView {
                         existing_id: None,
                         kode_mapel_1: k1.clone(),
                         kode_mapel_2: k2.clone(),
+                        gunakan_validator_tka: tka_on,
+                        predikat_tka_mapel_1: p1,
+                        predikat_tka_mapel_2: p2,
                         bobot_1_str: b1.clone(),
                         bobot_2_str: b2.clone(),
                         bobot_p_str: bp.clone(),
@@ -589,6 +645,9 @@ pub fn PemetaanFormPage() -> impl IntoView {
                 jurusan_smk: Some(DAFTAR_JURUSAN_SMK[0].to_string()),
                 kode_mapel_1: kode_mapel_1.get(),
                 kode_mapel_2: k2,
+                gunakan_validator_tka: gunakan_validator_tka.get(),
+                predikat_tka_mapel_1: predikat_tka_mapel_1.get(),
+                predikat_tka_mapel_2: predikat_tka_mapel_2.get(),
                 bobot_mapel_1: bobot_1_str.get(),
                 bobot_mapel_2: b2,
                 bobot_prestasi: bobot_p_str.get(),
@@ -1167,7 +1226,18 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                 <div id="panel-jalur-terkonfigurasi" class="track-matrix-body">
                                                     <For
                                                         each=move || draf_jalur.get()
-                                                        key=|d| (d.jalur.id_str(), d.kode_mapel_1.clone(), d.bobot_1_str.clone(), d.bobot_2_str.clone(), d.bobot_p_str.clone(), d.status.as_str())
+                                                        key=|d| (
+                                                            d.jalur.id_str(),
+                                                            d.kode_mapel_1.clone(),
+                                                            d.kode_mapel_2.clone(),
+                                                            d.gunakan_validator_tka,
+                                                            d.predikat_tka_mapel_1.as_str(),
+                                                            d.predikat_tka_mapel_2.as_str(),
+                                                            d.bobot_1_str.clone(),
+                                                            d.bobot_2_str.clone(),
+                                                            d.bobot_p_str.clone(),
+                                                            d.status.as_str(),
+                                                        )
                                                         children=move |d| {
                                                             let key_row = d.jalur.clone();
                                                             let key_click = d.jalur.clone();
@@ -1175,12 +1245,25 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                             let errs = d.validasi();
                                                             let valid = errs.is_empty();
                                                             let sudah_tersimpan = d.existing_id.is_some();
+                                                            let ringkas_tka = if d.gunakan_validator_tka {
+                                                                if d.kode_mapel_2.trim().is_empty() {
+                                                                    format!(" · TKA: {}", d.predikat_tka_mapel_1.label_id())
+                                                                } else {
+                                                                    format!(
+                                                                        " · TKA: {} / {}",
+                                                                        d.predikat_tka_mapel_1.label_id(),
+                                                                        d.predikat_tka_mapel_2.label_id()
+                                                                    )
+                                                                }
+                                                            } else {
+                                                                String::new()
+                                                            };
                                                             let ringkas_mapel = if d.kode_mapel_1.trim().is_empty() {
                                                                 "Mapel belum dipilih".to_string()
                                                             } else if d.kode_mapel_2.trim().is_empty() {
-                                                                format!("{} ({}%), Prestasi {}%", d.kode_mapel_1, d.bobot_1_str, d.bobot_p_str)
+                                                                format!("{} ({}%), Prestasi {}%{}", d.kode_mapel_1, d.bobot_1_str, d.bobot_p_str, ringkas_tka)
                                                             } else {
-                                                                format!("{} ({}%) + {} ({}%), Prestasi {}%", d.kode_mapel_1, d.bobot_1_str, d.kode_mapel_2, d.bobot_2_str, d.bobot_p_str)
+                                                                format!("{} ({}%) + {} ({}%), Prestasi {}%{}", d.kode_mapel_1, d.bobot_1_str, d.kode_mapel_2, d.bobot_2_str, d.bobot_p_str, ringkas_tka)
                                                             };
                                                             view! {
                                                                 <div class=move || {
@@ -1335,6 +1418,7 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                         kode_mapel_2.set(val.clone());
                                                         if val.trim().is_empty() {
                                                             bobot_2_str.set("0,00".to_string());
+                                                            predikat_tka_mapel_2.set(PredikatTka::NonPrasyarat);
                                                         }
                                                         sinkron_ke_draf();
                                                     })
@@ -1342,6 +1426,106 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                             }
                                         }
                                     </div>
+                                </div>
+
+                                <div class="tka-validator-box">
+                                    <div class="tka-switch-row">
+                                        <div>
+                                            <label class="tka-switch-title" for="switch-validator-tka">
+                                                "Validator TKA"
+                                            </label>
+                                            <p class="field-hint" style="margin:2px 0 0;">
+                                                "Aktifkan jika program studi menetapkan prasyarat predikat minimal TKA untuk mata pelajaran terpilih."
+                                            </p>
+                                        </div>
+                                        <div class="tka-switch-control">
+                                            <span class="tka-switch-status">
+                                                {move || if gunakan_validator_tka.get() {
+                                                    "Menggunakan Validator TKA"
+                                                } else {
+                                                    "Tidak Menggunakan"
+                                                }}
+                                            </span>
+                                            <button
+                                                id="switch-validator-tka"
+                                                type="button"
+                                                role="switch"
+                                                aria-checked=move || if gunakan_validator_tka.get() { "true" } else { "false" }
+                                                aria-label="Gunakan Validator TKA"
+                                                class=move || if gunakan_validator_tka.get() {
+                                                    "toggle-switch is-on"
+                                                } else {
+                                                    "toggle-switch"
+                                                }
+                                                disabled=move || active_jalur_keys.get().is_empty()
+                                                on:click=move |_| {
+                                                    let next = !gunakan_validator_tka.get_untracked();
+                                                    gunakan_validator_tka.set(next);
+                                                    if !next {
+                                                        predikat_tka_mapel_1.set(PredikatTka::NonPrasyarat);
+                                                        predikat_tka_mapel_2.set(PredikatTka::NonPrasyarat);
+                                                    }
+                                                    sinkron_ke_draf();
+                                                }
+                                            >
+                                                <span class="toggle-switch-thumb" aria-hidden="true"></span>
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <Show when=move || gunakan_validator_tka.get()>
+                                        {
+                                            let predikat_opts = Signal::derive(|| {
+                                                PredikatTka::SEMUA
+                                                    .iter()
+                                                    .map(|p| DropdownOption::new(p.as_str(), p.label_id()))
+                                                    .collect::<Vec<_>>()
+                                            });
+                                            view! {
+                                                <div class="form-grid tka-predikat-grid">
+                                                    <div class="form-field">
+                                                        <label class="field-label" for="select-predikat-tka-1">
+                                                            "Prasyarat Predikat Minimal TKA — Mapel 1"
+                                                        </label>
+                                                        <DropdownSelect
+                                                            id="select-predikat-tka-1"
+                                                            value=Signal::derive(move || predikat_tka_mapel_1.get().as_str().to_string())
+                                                            options=predikat_opts
+                                                            disabled=Signal::derive(move || active_jalur_keys.get().is_empty())
+                                                            on_change=Callback::new(move |val: String| {
+                                                                if let Some(p) = PredikatTka::dari_str(&val) {
+                                                                    predikat_tka_mapel_1.set(p);
+                                                                    sinkron_ke_draf();
+                                                                }
+                                                            })
+                                                        />
+                                                    </div>
+                                                    <div class="form-field">
+                                                        <label class="field-label" for="select-predikat-tka-2">
+                                                            "Prasyarat Predikat Minimal TKA — Mapel 2"
+                                                        </label>
+                                                        <DropdownSelect
+                                                            id="select-predikat-tka-2"
+                                                            value=Signal::derive(move || predikat_tka_mapel_2.get().as_str().to_string())
+                                                            options=predikat_opts
+                                                            disabled=Signal::derive(move || active_jalur_keys.get().is_empty() || !mapel_2_aktif.get())
+                                                            on_change=Callback::new(move |val: String| {
+                                                                if let Some(p) = PredikatTka::dari_str(&val) {
+                                                                    predikat_tka_mapel_2.set(p);
+                                                                    sinkron_ke_draf();
+                                                                }
+                                                            })
+                                                        />
+                                                        <Show when=move || !mapel_2_aktif.get()>
+                                                            <span class="field-hint">
+                                                                "Otomatis Non Prasyarat karena hanya 1 mata pelajaran dipilih."
+                                                            </span>
+                                                        </Show>
+                                                    </div>
+                                                </div>
+                                            }
+                                        }
+                                    </Show>
                                 </div>
                             </section>
 
@@ -1562,6 +1746,27 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                             }}
                                         </strong>
                                     </span>
+                                </div>
+                                <div class="summary-row">
+                                    <span class="field-hint">"Validator TKA"</span>
+                                    <strong style="text-align:right;">
+                                        {move || {
+                                            if !gunakan_validator_tka.get() {
+                                                "Tidak digunakan".to_string()
+                                            } else if mapel_2_aktif.get() {
+                                                format!(
+                                                    "Aktif · M1: {}, M2: {}",
+                                                    predikat_tka_mapel_1.get().label_id(),
+                                                    predikat_tka_mapel_2.get().label_id()
+                                                )
+                                            } else {
+                                                format!(
+                                                    "Aktif · M1: {}",
+                                                    predikat_tka_mapel_1.get().label_id()
+                                                )
+                                            }
+                                        }}
+                                    </strong>
                                 </div>
                                 <div class="summary-row">
                                     <span class="field-hint">"Bobot Prestasi"</span>
@@ -1796,6 +2001,22 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                             <div style="font-size:0.8125rem; display:flex; flex-direction:column; gap:2px;">
                                                 <span>{format!("Mapel 1: {m1} ({}%)", d.bobot_1_str)}</span>
                                                 <span>{format!("Mapel 2: {m2}")}</span>
+                                                <span>
+                                                    {if !d.gunakan_validator_tka {
+                                                        "Validator TKA: Tidak digunakan".to_string()
+                                                    } else if d.kode_mapel_2.trim().is_empty() {
+                                                        format!(
+                                                            "Validator TKA: Aktif (Mapel 1: {})",
+                                                            d.predikat_tka_mapel_1.label_id()
+                                                        )
+                                                    } else {
+                                                        format!(
+                                                            "Validator TKA: Aktif (Mapel 1: {}, Mapel 2: {})",
+                                                            d.predikat_tka_mapel_1.label_id(),
+                                                            d.predikat_tka_mapel_2.label_id()
+                                                        )
+                                                    }}
+                                                </span>
                                                 <span class="mono">{format!("Prestasi: {}% · Total: 50,00%", d.bobot_p_str)}</span>
                                             </div>
                                         </div>

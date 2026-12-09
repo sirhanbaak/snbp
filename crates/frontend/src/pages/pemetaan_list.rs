@@ -393,6 +393,9 @@ pub fn PemetaanListPage() -> impl IntoView {
                                                     <div class="mono" style="font-weight:600; color:var(--color-primary);">
                                                         {format!("{}%", format_bobot_id(item.bobot_mapel_1))}
                                                     </div>
+                                                    {item.gunakan_validator_tka.then(|| view! {
+                                                        <div class="tka-badge">{format!("TKA Min: {}", item.predikat_tka_mapel_1.label_id())}</div>
+                                                    })}
                                                 </td>
                                                 <td>
                                                     {match (&item.kode_mapel_2, &item.nama_mapel_2) {
@@ -403,6 +406,9 @@ pub fn PemetaanListPage() -> impl IntoView {
                                                                 <div class="mono" style="font-weight:600; color:var(--color-primary);">
                                                                     {format!("{}%", format_bobot_id(item.bobot_mapel_2))}
                                                                 </div>
+                                                                {item.gunakan_validator_tka.then(|| view! {
+                                                                    <div class="tka-badge">{format!("TKA Min: {}", item.predikat_tka_mapel_2.label_id())}</div>
+                                                                })}
                                                             </div>
                                                         }.into_any(),
                                                         _ => view! {
@@ -507,12 +513,22 @@ pub fn PemetaanListPage() -> impl IntoView {
                                                 <span class="code-tag">{item.kode_mapel_1.clone()}</span>
                                                 " " {item.nama_mapel_1.clone()} " — "
                                                 <strong class="mono">{format!("{}%", format_bobot_id(item.bobot_mapel_1))}</strong>
+                                                {item.gunakan_validator_tka.then(|| view! {
+                                                    <div class="tka-badge">{format!("TKA Min: {}", item.predikat_tka_mapel_1.label_id())}</div>
+                                                })}
                                             </div>
                                             <div style="margin-top:4px;">
                                                 "Mapel 2: "
                                                 {match (&item.kode_mapel_2, &item.nama_mapel_2) {
-                                                    (Some(k2), Some(n2)) => format!("{k2} {n2} — {}%", format_bobot_id(item.bobot_mapel_2)),
-                                                    _ => "— (0,00%)".to_string(),
+                                                    (Some(k2), Some(n2)) => view! {
+                                                        <span>
+                                                            {format!("{k2} {n2} — {}%", format_bobot_id(item.bobot_mapel_2))}
+                                                            {item.gunakan_validator_tka.then(|| view! {
+                                                                <div class="tka-badge">{format!("TKA Min: {}", item.predikat_tka_mapel_2.label_id())}</div>
+                                                            })}
+                                                        </span>
+                                                    }.into_any(),
+                                                    _ => view! { <span>"— (0,00%)"</span> }.into_any(),
                                                 }}
                                             </div>
                                             <div style="margin-top:4px;">

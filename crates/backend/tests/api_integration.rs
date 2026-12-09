@@ -2471,3 +2471,169 @@ async fn test_log_riwayat_terbatas_satu_fakultas_kecuali_admin() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn test_pemetaan_validator_tka_dan_predikat() {
+    run_isolated(|app, _pool| async move {
+        let login_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/auth/login-nip")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "nip": "198001012005011001",
+                            "metode": "kata_sandi",
+                            "kredensial": "AdminContoh#2026"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(login_resp.status(), StatusCode::OK);
+        let admin_cookie = extract_cookies(login_resp.headers());
+
+        // 1. Buat pemetaan tanpa menyertakan field TKA -> nilai default nonaktif & non_prasyarat
+        let create_default = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/pemetaan")
+                    .header(header::COOKIE, &admin_cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "kode_prodi": "711071",
+                            "jenis_sekolah": "SMA",
+                            "kurikulum_sma": "kurtilas",
+                            "jurusan_sma": "IPS",
+                            "kode_mapel_1": "MAT-L",
+                            "kode_mapel_2": "FIS",
+                            "bobot_mapel_1": "25,00",
+                            "bobot_mapel_2": "15,00",
+                            "bobot_prestasi": "10,00",
+                            "status": "aktif"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(create_default.status(), StatusCode::CREATED);
+        let created_json = body_json(create_default).await;
+        assert_eq!(created_json["gunakan_validator_tka"], false);
+        assert_eq!(created_json["predikat_tka_mapel_1"], "non_prasyarat");
+        assert_eq!(created_json["predikat_tka_mapel_2"], "non_prasyarat");
+
+        // 2. Perbarui lewat /api/pemetaan/batch dengan Validator TKA aktif dan predikat spesifik
+        let batch_on = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/pemetaan/batch")
+                    .header(header::COOKIE, &admin_cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "kode_prodi": "711071",
+                            "daftar": [{
+                                "kode_prodi": "711071",
+                                "jenis_sekolah": "SMA",
+                                "kurikulum_sma": "kurtilas",
+                                "jurusan_sma": "IPS",
+                                "kode_mapel_1": "MAT-L",
+                                "kode_mapel_2": "FIS",
+                                "gunakan_validator_tka": true,
+                                "predikat_tka_mapel_1": "baik",
+                                "predikat_tka_mapel_2": "istimewa",
+                                "bobot_mapel_1": "25,00",
+                                "bobot_mapel_2": "15,00",
+                                "bobot_prestasi": "10,00",
+                                "status": "aktif"
+                            }]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(batch_on.status(), StatusCode::OK);
+        let batch_on_json = body_json(batch_on).await;
+        assert_eq!(batch_on_json["jumlah_diperbarui"], 1);
+        assert_eq!(batch_on_json["hasil"][0]["gunakan_validator_tka"], true);
+        assert_eq!(batch_on_json["hasil"][0]["predikat_tka_mapel_1"], "baik");
+        assert_eq!(batch_on_json["hasil"][0]["predikat_tka_mapel_2"], "istimewa");
+
+        let pemetaan_id = batch_on_json["hasil"][0]["id"].as_str().unwrap().to_string();
+
+        // Pastikan jejak audit mencatat perubahan Validator TKA
+        let riwayat_resp = body_json(
+            app.clone()
+                .oneshot(
+                    Request::builder()
+                        .method("GET")
+                        .uri(format!("/api/riwayat?q={pemetaan_id}"))
+                        .header(header::COOKIE, &admin_cookie)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap(),
+        )
+        .await;
+        let latest_log = &riwayat_resp.as_array().unwrap()[0];
+        let perubahan = latest_log["daftar_perubahan"].as_array().unwrap();
+        assert!(perubahan.iter().any(|p| p["kolom"] == "gunakan_validator_tka"));
+        assert!(perubahan.iter().any(|p| p["kolom"] == "predikat_tka_mapel_1"));
+        assert!(perubahan.iter().any(|p| p["kolom"] == "predikat_tka_mapel_2"));
+
+        // 3. Matikan kembali Validator TKA -> predikat otomatis ternormalisasi ke non_prasyarat
+        let batch_off = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/pemetaan/batch")
+                    .header(header::COOKIE, &admin_cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "kode_prodi": "711071",
+                            "daftar": [{
+                                "kode_prodi": "711071",
+                                "jenis_sekolah": "SMA",
+                                "kurikulum_sma": "kurtilas",
+                                "jurusan_sma": "IPS",
+                                "kode_mapel_1": "MAT-L",
+                                "kode_mapel_2": "FIS",
+                                "gunakan_validator_tka": false,
+                                "predikat_tka_mapel_1": "baik",
+                                "predikat_tka_mapel_2": "istimewa",
+                                "bobot_mapel_1": "25,00",
+                                "bobot_mapel_2": "15,00",
+                                "bobot_prestasi": "10,00",
+                                "status": "aktif"
+                            }]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(batch_off.status(), StatusCode::OK);
+        let batch_off_json = body_json(batch_off).await;
+        assert_eq!(batch_off_json["hasil"][0]["gunakan_validator_tka"], false);
+        assert_eq!(batch_off_json["hasil"][0]["predikat_tka_mapel_1"], "non_prasyarat");
+        assert_eq!(batch_off_json["hasil"][0]["predikat_tka_mapel_2"], "non_prasyarat");
+    })
+    .await;
+}

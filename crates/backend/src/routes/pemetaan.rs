@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use shared::{
     format_jalur_sekolah, validasi_pemetaan, AksiLog, JenisSekolah, JurusanSma, KurikulumSma,
     PemetaanBatchRequest, PemetaanBatchResponse, PemetaanDto, PemetaanInput, PenggunaRingkas,
-    Peran, StatusPemetaan, ToggleStatusRequest,
+    Peran, PredikatTka, StatusPemetaan, ToggleStatusRequest,
 };
 use sqlx::{Postgres, QueryBuilder, Row, Transaction};
 use std::collections::{HashMap, HashSet};
@@ -29,6 +29,9 @@ const PEMETAAN_LABEL_MAP: &[(&str, &str)] = &[
     ("jurusan_smk", "Jurusan SMK"),
     ("kode_mapel_1", "Mata Pelajaran 1"),
     ("kode_mapel_2", "Mata Pelajaran 2"),
+    ("gunakan_validator_tka", "Validator TKA"),
+    ("predikat_tka_mapel_1", "Prasyarat Predikat TKA Mapel 1"),
+    ("predikat_tka_mapel_2", "Prasyarat Predikat TKA Mapel 2"),
     ("bobot_mapel_1", "Bobot Mapel 1 (%)"),
     ("bobot_mapel_2", "Bobot Mapel 2 (%)"),
     ("bobot_prestasi", "Bobot Prestasi (%)"),
@@ -69,6 +72,13 @@ fn row_to_pemetaan_dto(row: &sqlx::postgres::PgRow) -> Result<PemetaanDto, AppEr
                 .ok_or_else(|| AppError::internal("Jurusan SMA pemetaan tidak valid."))
         })
         .transpose()?;
+    let gunakan_validator_tka: bool = row.try_get("gunakan_validator_tka")?;
+    let p1_str: String = row.try_get("predikat_tka_mapel_1")?;
+    let predikat_tka_mapel_1 = PredikatTka::dari_str(&p1_str)
+        .ok_or_else(|| AppError::internal("Prasyarat predikat TKA mapel 1 tidak valid."))?;
+    let p2_str: String = row.try_get("predikat_tka_mapel_2")?;
+    let predikat_tka_mapel_2 = PredikatTka::dari_str(&p2_str)
+        .ok_or_else(|| AppError::internal("Prasyarat predikat TKA mapel 2 tidak valid."))?;
 
     Ok(PemetaanDto {
         id: row.try_get("id")?,
@@ -85,6 +95,9 @@ fn row_to_pemetaan_dto(row: &sqlx::postgres::PgRow) -> Result<PemetaanDto, AppEr
         nama_mapel_1: row.try_get("nama_mapel_1")?,
         kode_mapel_2: row.try_get("kode_mapel_2")?,
         nama_mapel_2: row.try_get("nama_mapel_2")?,
+        gunakan_validator_tka,
+        predikat_tka_mapel_1,
+        predikat_tka_mapel_2,
         bobot_mapel_1: row.try_get("bobot_mapel_1")?,
         bobot_mapel_2: row.try_get("bobot_mapel_2")?,
         bobot_prestasi: row.try_get("bobot_prestasi")?,
@@ -117,6 +130,9 @@ fn snapshot_pemetaan(dto: &PemetaanDto) -> Value {
         "nama_prodi": dto.nama_prodi,
         "kode_mapel_1": dto.kode_mapel_1,
         "kode_mapel_2": dto.kode_mapel_2,
+        "gunakan_validator_tka": dto.gunakan_validator_tka,
+        "predikat_tka_mapel_1": dto.predikat_tka_mapel_1.as_str(),
+        "predikat_tka_mapel_2": dto.predikat_tka_mapel_2.as_str(),
         "bobot_mapel_1": b1.to_string(),
         "bobot_mapel_2": b2.to_string(),
         "bobot_prestasi": bp.to_string(),
@@ -142,6 +158,9 @@ const SELECT_PEMETAAN_BASE: &str = "
         m1.nama_mapel AS nama_mapel_1,
         pm.kode_mapel_2,
         m2.nama_mapel AS nama_mapel_2,
+        pm.gunakan_validator_tka,
+        pm.predikat_tka_mapel_1,
+        pm.predikat_tka_mapel_2,
         pm.bobot_mapel_1,
         pm.bobot_mapel_2,
         pm.bobot_prestasi,
@@ -481,10 +500,21 @@ pub async fn create_pemetaan(
         ));
     }
 
+    let tka_p1 = if valid.gunakan_validator_tka {
+        valid.predikat_tka_mapel_1
+    } else {
+        PredikatTka::NonPrasyarat
+    };
+    let tka_p2 = if valid.gunakan_validator_tka && kode_2_opt.is_some() {
+        valid.predikat_tka_mapel_2
+    } else {
+        PredikatTka::NonPrasyarat
+    };
+
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO pemetaan_mapel
-            (program_studi_id, kode_prodi, jenis_sekolah, kurikulum_sma, jurusan_sma, jurusan_smk, kode_mapel_1, kode_mapel_2, bobot_mapel_1, bobot_mapel_2, bobot_prestasi, status, catatan, is_contoh, dibuat_oleh, diubah_oleh)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, FALSE, $14, $14)
+            (program_studi_id, kode_prodi, jenis_sekolah, kurikulum_sma, jurusan_sma, jurusan_smk, kode_mapel_1, kode_mapel_2, bobot_mapel_1, bobot_mapel_2, bobot_prestasi, status, catatan, is_contoh, dibuat_oleh, diubah_oleh, gunakan_validator_tka, predikat_tka_mapel_1, predikat_tka_mapel_2)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, FALSE, $14, $14, $15, $16, $17)
          RETURNING id",
     )
     .bind(prodi_id)
@@ -501,6 +531,9 @@ pub async fn create_pemetaan(
     .bind(valid.status.as_str())
     .bind(valid.catatan.as_deref())
     .bind(user.id)
+    .bind(valid.gunakan_validator_tka)
+    .bind(tka_p1.as_str())
+    .bind(tka_p2.as_str())
     .fetch_one(&mut *tx)
     .await?;
 
@@ -588,6 +621,17 @@ pub async fn update_pemetaan(
         ));
     }
 
+    let tka_p1 = if valid.gunakan_validator_tka {
+        valid.predikat_tka_mapel_1
+    } else {
+        PredikatTka::NonPrasyarat
+    };
+    let tka_p2 = if valid.gunakan_validator_tka && kode_2_opt.is_some() {
+        valid.predikat_tka_mapel_2
+    } else {
+        PredikatTka::NonPrasyarat
+    };
+
     sqlx::query(
         "UPDATE pemetaan_mapel
          SET program_studi_id = $1,
@@ -603,9 +647,12 @@ pub async fn update_pemetaan(
              bobot_prestasi = $11,
              status = $12,
              catatan = $13,
-             diubah_oleh = $14,
+             gunakan_validator_tka = $14,
+             predikat_tka_mapel_1 = $15,
+             predikat_tka_mapel_2 = $16,
+             diubah_oleh = $17,
              diubah_pada = now()
-         WHERE id = $15",
+         WHERE id = $18",
     )
     .bind(prodi_id)
     .bind(&resolved_kode_prodi)
@@ -620,6 +667,9 @@ pub async fn update_pemetaan(
     .bind(valid.bobot_prestasi)
     .bind(valid.status.as_str())
     .bind(valid.catatan.as_deref())
+    .bind(valid.gunakan_validator_tka)
+    .bind(tka_p1.as_str())
+    .bind(tka_p2.as_str())
     .bind(user.id)
     .bind(id)
     .execute(&mut *tx)
@@ -960,6 +1010,9 @@ pub async fn upsert_pemetaan_batch(
             Some(sebelum_dto) => {
                 let tidak_berubah = sebelum_dto.kode_mapel_1 == kode_1
                     && sebelum_dto.kode_mapel_2 == kode_2_opt
+                    && sebelum_dto.gunakan_validator_tka == valid.gunakan_validator_tka
+                    && sebelum_dto.predikat_tka_mapel_1 == valid.predikat_tka_mapel_1
+                    && sebelum_dto.predikat_tka_mapel_2 == valid.predikat_tka_mapel_2
                     && sebelum_dto.bobot_mapel_1 == valid.bobot_mapel_1
                     && sebelum_dto.bobot_mapel_2 == b2_val
                     && sebelum_dto.bobot_prestasi == valid.bobot_prestasi
@@ -989,7 +1042,7 @@ pub async fn upsert_pemetaan_batch(
     let mut inserted_id_by_pos: Vec<(usize, Uuid)> = Vec::with_capacity(to_insert.len());
     if !to_insert.is_empty() {
         let mut qb = QueryBuilder::<Postgres>::new(
-            "INSERT INTO pemetaan_mapel (program_studi_id, kode_prodi, jenis_sekolah, kurikulum_sma, jurusan_sma, jurusan_smk, kode_mapel_1, kode_mapel_2, bobot_mapel_1, bobot_mapel_2, bobot_prestasi, status, catatan, is_contoh, dibuat_oleh, diubah_oleh) ",
+            "INSERT INTO pemetaan_mapel (program_studi_id, kode_prodi, jenis_sekolah, kurikulum_sma, jurusan_sma, jurusan_smk, kode_mapel_1, kode_mapel_2, bobot_mapel_1, bobot_mapel_2, bobot_prestasi, status, catatan, is_contoh, dibuat_oleh, diubah_oleh, gunakan_validator_tka, predikat_tka_mapel_1, predikat_tka_mapel_2) ",
         );
         qb.push_values(&to_insert, |mut b, item| {
             b.push_bind(resolved_prodi_id)
@@ -1007,7 +1060,10 @@ pub async fn upsert_pemetaan_batch(
                 .push_bind(item.valid.catatan.clone())
                 .push_bind(false)
                 .push_bind(user.id)
-                .push_bind(user.id);
+                .push_bind(user.id)
+                .push_bind(item.valid.gunakan_validator_tka)
+                .push_bind(item.valid.predikat_tka_mapel_1.as_str().to_string())
+                .push_bind(item.valid.predikat_tka_mapel_2.as_str().to_string());
         });
         qb.push(" RETURNING id");
 
@@ -1030,6 +1086,9 @@ pub async fn upsert_pemetaan_batch(
         let mut bps: Vec<Decimal> = Vec::with_capacity(to_update.len());
         let mut statuses: Vec<String> = Vec::with_capacity(to_update.len());
         let mut catatans: Vec<Option<String>> = Vec::with_capacity(to_update.len());
+        let mut tka_flags: Vec<bool> = Vec::with_capacity(to_update.len());
+        let mut tka_p1s: Vec<String> = Vec::with_capacity(to_update.len());
+        let mut tka_p2s: Vec<String> = Vec::with_capacity(to_update.len());
 
         for item in &to_update {
             ids.push(item.id);
@@ -1040,6 +1099,9 @@ pub async fn upsert_pemetaan_batch(
             bps.push(item.valid.bobot_prestasi);
             statuses.push(item.valid.status.as_str().to_string());
             catatans.push(item.valid.catatan.clone());
+            tka_flags.push(item.valid.gunakan_validator_tka);
+            tka_p1s.push(item.valid.predikat_tka_mapel_1.as_str().to_string());
+            tka_p2s.push(item.valid.predikat_tka_mapel_2.as_str().to_string());
         }
 
         sqlx::query(
@@ -1051,13 +1113,17 @@ pub async fn upsert_pemetaan_batch(
                  bobot_prestasi = v.bobot_prestasi,
                  status = v.status,
                  catatan = v.catatan,
-                 diubah_oleh = $9,
+                 gunakan_validator_tka = v.gunakan_validator_tka,
+                 predikat_tka_mapel_1 = v.predikat_tka_mapel_1,
+                 predikat_tka_mapel_2 = v.predikat_tka_mapel_2,
+                 diubah_oleh = $12,
                  diubah_pada = now()
              FROM UNNEST(
                  $1::uuid[], $2::text[], $3::text[],
                  $4::numeric[], $5::numeric[], $6::numeric[],
-                 $7::text[], $8::text[]
-             ) AS v(id, kode_mapel_1, kode_mapel_2, bobot_mapel_1, bobot_mapel_2, bobot_prestasi, status, catatan)
+                 $7::text[], $8::text[],
+                 $9::bool[], $10::text[], $11::text[]
+             ) AS v(id, kode_mapel_1, kode_mapel_2, bobot_mapel_1, bobot_mapel_2, bobot_prestasi, status, catatan, gunakan_validator_tka, predikat_tka_mapel_1, predikat_tka_mapel_2)
              WHERE pm.id = v.id",
         )
         .bind(&ids)
@@ -1068,6 +1134,9 @@ pub async fn upsert_pemetaan_batch(
         .bind(&bps)
         .bind(&statuses)
         .bind(&catatans)
+        .bind(&tka_flags)
+        .bind(&tka_p1s)
+        .bind(&tka_p2s)
         .bind(user.id)
         .execute(&mut *tx)
         .await?;

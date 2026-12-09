@@ -139,6 +139,17 @@ fn render_matrix_cell(matches: Vec<&PemetaanDto>) -> AnyView {
                     });
                     let bp = format!("{}%", format_bobot_id(pm.bobot_prestasi));
                     let is_nonaktif = pm.status == StatusPemetaan::Nonaktif;
+                    let tka_line = pm.gunakan_validator_tka.then(|| {
+                        if pm.nama_mapel_2.is_some() {
+                            format!(
+                                "TKA Min: M1 {}, M2 {}",
+                                pm.predikat_tka_mapel_1.label_id(),
+                                pm.predikat_tka_mapel_2.label_id()
+                            )
+                        } else {
+                            format!("TKA Min: {}", pm.predikat_tka_mapel_1.label_id())
+                        }
+                    });
                     view! {
                         <div class=if is_nonaktif {
                             "matrix-cell-item is-nonaktif"
@@ -154,6 +165,9 @@ fn render_matrix_cell(matches: Vec<&PemetaanDto>) -> AnyView {
                                     <span class="mc-mapel">{m2}</span>
                                     <span class="mc-pct mono">{b2}</span>
                                 </div>
+                            })}
+                            {tka_line.map(|line| view! {
+                                <div class="mc-tka">{line}</div>
                             })}
                             <div class="mc-meta">
                                 <span>

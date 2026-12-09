@@ -2216,3 +2216,104 @@ textarea {
     height: 36px;
   }
 }
+
+/* Validator TKA Switch & Predikat */
+.tka-validator-box {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--color-border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-canvas);
+}
+
+.tka-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.tka-switch-title {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-ink-primary);
+  cursor: pointer;
+}
+
+.tka-switch-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.tka-switch-status {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-ink-secondary);
+}
+
+.toggle-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 44px;
+  height: 24px;
+  padding: 2px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-subtle);
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.toggle-switch.is-on {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+.toggle-switch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.toggle-switch-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(16, 33, 56, 0.25);
+  transform: translateX(0);
+  transition: transform 150ms ease;
+}
+
+.toggle-switch.is-on .toggle-switch-thumb {
+  transform: translateX(20px);
+}
+
+.tka-predikat-grid {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-border-hairline);
+}
+
+.tka-badge {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 7px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-hairline);
+  background: var(--color-primary-tint);
+  color: var(--color-primary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.mc-tka {
+  margin-top: 2px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--color-primary);
+}

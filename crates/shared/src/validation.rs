@@ -1,5 +1,6 @@
 use crate::models::{
     normalisasi_jurusan_smk, JenisSekolah, KurikulumSma, PemetaanInput, PemetaanTervalidasi,
+    PredikatTka,
 };
 use rust_decimal::Decimal;
 use std::str::FromStr;
@@ -201,6 +202,18 @@ pub fn validasi_pemetaan(input: &PemetaanInput) -> Result<PemetaanTervalidasi, V
         }
 
         if errors.is_empty() {
+            let gunakan_validator_tka = input.gunakan_validator_tka;
+            let predikat_tka_mapel_1 = if gunakan_validator_tka {
+                input.predikat_tka_mapel_1
+            } else {
+                PredikatTka::NonPrasyarat
+            };
+            let predikat_tka_mapel_2 = if gunakan_validator_tka && kode_2.is_some() {
+                input.predikat_tka_mapel_2
+            } else {
+                PredikatTka::NonPrasyarat
+            };
+
             return Ok(PemetaanTervalidasi {
                 program_studi_id: input.program_studi_id,
                 kode_prodi,
@@ -210,6 +223,9 @@ pub fn validasi_pemetaan(input: &PemetaanInput) -> Result<PemetaanTervalidasi, V
                 jurusan_smk: jurusan_smk_valid,
                 kode_mapel_1: kode_1,
                 kode_mapel_2: kode_2,
+                gunakan_validator_tka,
+                predikat_tka_mapel_1,
+                predikat_tka_mapel_2,
                 bobot_mapel_1: v1,
                 bobot_mapel_2: v2,
                 bobot_prestasi: vp,
@@ -294,6 +310,9 @@ mod tests {
             jurusan_smk: jurusan_smk.map(str::to_string),
             kode_mapel_1: "MAT-L".to_string(),
             kode_mapel_2: None,
+            gunakan_validator_tka: false,
+            predikat_tka_mapel_1: PredikatTka::NonPrasyarat,
+            predikat_tka_mapel_2: PredikatTka::NonPrasyarat,
             bobot_mapel_1: "35,00".to_string(),
             bobot_mapel_2: "0,00".to_string(),
             bobot_prestasi: "15,00".to_string(),
@@ -418,6 +437,9 @@ mod tests {
             jurusan_smk: None,
             kode_mapel_1: "MAT-L".to_string(),
             kode_mapel_2: None,
+            gunakan_validator_tka: false,
+            predikat_tka_mapel_1: PredikatTka::NonPrasyarat,
+            predikat_tka_mapel_2: PredikatTka::NonPrasyarat,
             bobot_mapel_1: "30.00".to_string(),
             bobot_mapel_2: "5.00".to_string(),
             bobot_prestasi: "15.00".to_string(),
@@ -436,6 +458,9 @@ mod tests {
             jurusan_smk: None,
             kode_mapel_1: "MAT-L".to_string(),
             kode_mapel_2: Some("   ".to_string()),
+            gunakan_validator_tka: false,
+            predikat_tka_mapel_1: PredikatTka::NonPrasyarat,
+            predikat_tka_mapel_2: PredikatTka::NonPrasyarat,
             bobot_mapel_1: "35,00".to_string(),
             bobot_mapel_2: "0,00".to_string(),
             bobot_prestasi: "15,00".to_string(),
@@ -460,6 +485,9 @@ mod tests {
             jurusan_smk: Some("Teknik Mesin".to_string()),
             kode_mapel_1: "FIS".to_string(),
             kode_mapel_2: Some("fis".to_string()),
+            gunakan_validator_tka: false,
+            predikat_tka_mapel_1: PredikatTka::NonPrasyarat,
+            predikat_tka_mapel_2: PredikatTka::NonPrasyarat,
             bobot_mapel_1: "20.00".to_string(),
             bobot_mapel_2: "20.00".to_string(),
             bobot_prestasi: "10.00".to_string(),
@@ -478,6 +506,9 @@ mod tests {
             jurusan_smk: None,
             kode_mapel_1: "MAT-L".to_string(),
             kode_mapel_2: Some("FIS".to_string()),
+            gunakan_validator_tka: false,
+            predikat_tka_mapel_1: PredikatTka::NonPrasyarat,
+            predikat_tka_mapel_2: PredikatTka::NonPrasyarat,
             bobot_mapel_1: "20.00".to_string(),
             bobot_mapel_2: "20.00".to_string(),
             bobot_prestasi: "9.99".to_string(),
@@ -503,6 +534,9 @@ mod tests {
             jurusan_smk: None,
             kode_mapel_1: "MAT-L".to_string(),
             kode_mapel_2: Some("FIS".to_string()),
+            gunakan_validator_tka: false,
+            predikat_tka_mapel_1: PredikatTka::NonPrasyarat,
+            predikat_tka_mapel_2: PredikatTka::NonPrasyarat,
             bobot_mapel_1: "22,50".to_string(),
             bobot_mapel_2: "17,50".to_string(),
             bobot_prestasi: "10,00".to_string(),
@@ -536,5 +570,47 @@ mod tests {
         assert_eq!(validasi_pin("123456").unwrap(), "123456");
         assert!(validasi_pin("12345").is_err());
         assert!(validasi_pin("12ab56").is_err());
+    }
+
+    #[test]
+    fn test_validasi_validator_tka_dan_predikat() {
+        let mut off_input = sample_input(
+            JenisSekolah::Sma,
+            Some(KurikulumSma::Kurtilas),
+            Some(JurusanSma::Ipa),
+            None,
+        );
+        off_input.kode_mapel_2 = Some("FIS".to_string());
+        off_input.bobot_mapel_1 = "25,00".to_string();
+        off_input.bobot_mapel_2 = "15,00".to_string();
+        off_input.bobot_prestasi = "10,00".to_string();
+        off_input.gunakan_validator_tka = false;
+        off_input.predikat_tka_mapel_1 = PredikatTka::Baik;
+        off_input.predikat_tka_mapel_2 = PredikatTka::Istimewa;
+        let parsed_off = validasi_pemetaan(&off_input).expect("nonaktif TKA harus valid");
+        assert!(!parsed_off.gunakan_validator_tka);
+        assert_eq!(parsed_off.predikat_tka_mapel_1, PredikatTka::NonPrasyarat);
+        assert_eq!(parsed_off.predikat_tka_mapel_2, PredikatTka::NonPrasyarat);
+
+        let mut on_two = off_input.clone();
+        on_two.gunakan_validator_tka = true;
+        let parsed_on_two = validasi_pemetaan(&on_two).expect("aktif TKA 2 mapel harus valid");
+        assert!(parsed_on_two.gunakan_validator_tka);
+        assert_eq!(parsed_on_two.predikat_tka_mapel_1, PredikatTka::Baik);
+        assert_eq!(parsed_on_two.predikat_tka_mapel_2, PredikatTka::Istimewa);
+
+        let mut on_one = sample_input(
+            JenisSekolah::Sma,
+            Some(KurikulumSma::Km),
+            None,
+            None,
+        );
+        on_one.gunakan_validator_tka = true;
+        on_one.predikat_tka_mapel_1 = PredikatTka::Memadai;
+        on_one.predikat_tka_mapel_2 = PredikatTka::Baik;
+        let parsed_on_one = validasi_pemetaan(&on_one).expect("aktif TKA 1 mapel harus valid");
+        assert!(parsed_on_one.gunakan_validator_tka);
+        assert_eq!(parsed_on_one.predikat_tka_mapel_1, PredikatTka::Memadai);
+        assert_eq!(parsed_on_one.predikat_tka_mapel_2, PredikatTka::NonPrasyarat);
     }
 }

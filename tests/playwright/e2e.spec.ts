@@ -591,4 +591,83 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await expect(page.locator('.print-sheet[data-fakultas="HUKUM"]')).toHaveCount(0);
     await expect(page.locator('.print-sheet[data-fakultas="EKONOMI DAN BISNIS"]')).toHaveCount(0);
   });
+
+  test('8. Validator TKA pada langkah 3 pemetaan: default nonaktif, switch aktif, pilih predikat minimal, simpan & muat ulang', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/masuk');
+    await page.fill('#input-nip', ADMIN_NIP);
+    await page.fill('#input-kredensial', ADMIN_PASS);
+    await page.getByRole('button', { name: 'Masuk dengan NIP' }).click();
+    await expect(page).toHaveURL('/');
+
+    await page.goto('/pemetaan/baru');
+    await pilihDropdown(page, 'select-prodi', '711071', 'INFORMATIKA');
+    await expect(page.getByTestId('daftar-jalur-terkonfigurasi')).toBeVisible();
+
+    await page.locator('#pilih-sekolah-sma').click();
+    await page.locator('#pilih-kurikulum-kurtilas').click();
+    await page.locator('#pilih-jurusan-ips').click();
+
+    // Default: Validator TKA nonaktif dan pilihan predikat tersembunyi
+    await expect(page.locator('#switch-validator-tka')).toHaveAttribute('aria-checked', 'false');
+    await expect(page.locator('#select-predikat-tka-1')).toHaveCount(0);
+
+    // Aktifkan Validator TKA -> pilihan predikat muncul dengan default Non Prasyarat
+    await page.locator('#switch-validator-tka').click();
+    await expect(page.locator('#switch-validator-tka')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.locator('#select-predikat-tka-1')).toBeVisible();
+    await expect(page.locator('#select-predikat-tka-1')).toContainText('Non Prasyarat');
+    await expect(page.locator('#select-predikat-tka-2')).toBeVisible();
+    await expect(page.locator('#select-predikat-tka-2')).toContainText('Non Prasyarat');
+
+    // Verifikasi semua 5 opsi predikat tersedia
+    await page.locator('#select-predikat-tka-1').click();
+    const tkaListbox = page.locator('#select-predikat-tka-1-listbox');
+    await expect(tkaListbox.locator('[role="option"]')).toHaveCount(5);
+    await expect(tkaListbox).toContainText('Non Prasyarat');
+    await expect(tkaListbox).toContainText('Kurang');
+    await expect(tkaListbox).toContainText('Memadai');
+    await expect(tkaListbox).toContainText('Baik');
+    await expect(tkaListbox).toContainText('Istimewa');
+    await tkaListbox.locator('[role="option"][data-value="baik"]').click();
+    await expect(tkaListbox).toBeHidden();
+
+    // Pilih Mapel 1, Mapel 2, predikat TKA Mapel 2 (Istimewa), dan bobot 50,00%
+    await pilihDropdown(page, 'select-mapel-1', 'MAT-L');
+    await pilihDropdown(page, 'select-mapel-2', 'FIS');
+    await pilihDropdown(page, 'select-predikat-tka-2', 'istimewa');
+    await page.fill('#input-bobot-1', '25,00');
+    await page.fill('#input-bobot-2', '15,00');
+    await page.fill('#input-bobot-prestasi', '10,00');
+
+    await page.getByRole('button', { name: 'Simpan Pemetaan' }).click();
+    const modal = page.getByRole('dialog');
+    await expect(modal).toContainText('Validator TKA: Aktif (Mapel 1: Baik, Mapel 2: Istimewa)');
+    await modal.getByRole('button', { name: 'Konfirmasi & Simpan' }).click();
+    await expect(page).toHaveURL('/');
+    await expect(page.locator('.toast-item').last()).toContainText('Pemetaan berhasil disimpan');
+
+    const ipsRow = page.locator('.data-table tbody tr', { hasText: 'INFORMATIKA' }).filter({ hasText: 'IPS' });
+    await expect(ipsRow).toContainText('TKA Min: Baik');
+    await expect(ipsRow).toContainText('TKA Min: Istimewa');
+
+    // Klik Ubah untuk memastikan Validator TKA dan predikat termuat kembali dari server
+    await ipsRow.getByRole('link', { name: 'Ubah' }).click();
+    await expect(page.locator('#switch-validator-tka')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.locator('#select-predikat-tka-1')).toContainText('Baik');
+    await expect(page.locator('#select-predikat-tka-2')).toContainText('Istimewa');
+
+    // Nonaktifkan Validator TKA dan simpan ulang -> predikat hilang dari daftar
+    await page.locator('#switch-validator-tka').click();
+    await expect(page.locator('#switch-validator-tka')).toHaveAttribute('aria-checked', 'false');
+    await expect(page.locator('#select-predikat-tka-1')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Simpan Pemetaan' }).click();
+    const modalOff = page.getByRole('dialog');
+    await modalOff.getByRole('button', { name: 'Konfirmasi & Simpan' }).click();
+    await expect(page).toHaveURL('/');
+
+    await expect(ipsRow).not.toContainText('TKA Min:');
+  });
 });

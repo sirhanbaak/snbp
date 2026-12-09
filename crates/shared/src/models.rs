@@ -315,6 +315,58 @@ pub enum MetodeVerifikasiNip {
     Pin,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PredikatTka {
+    #[default]
+    NonPrasyarat,
+    Kurang,
+    Memadai,
+    Baik,
+    Istimewa,
+}
+
+impl PredikatTka {
+    pub const SEMUA: &'static [PredikatTka] = &[
+        Self::NonPrasyarat,
+        Self::Kurang,
+        Self::Memadai,
+        Self::Baik,
+        Self::Istimewa,
+    ];
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            PredikatTka::NonPrasyarat => "non_prasyarat",
+            PredikatTka::Kurang => "kurang",
+            PredikatTka::Memadai => "memadai",
+            PredikatTka::Baik => "baik",
+            PredikatTka::Istimewa => "istimewa",
+        }
+    }
+
+    pub fn label_id(&self) -> &'static str {
+        match self {
+            PredikatTka::NonPrasyarat => "Non Prasyarat",
+            PredikatTka::Kurang => "Kurang",
+            PredikatTka::Memadai => "Memadai",
+            PredikatTka::Baik => "Baik",
+            PredikatTka::Istimewa => "Istimewa",
+        }
+    }
+
+    pub fn dari_str(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "non_prasyarat" | "non prasyarat" => Some(PredikatTka::NonPrasyarat),
+            "kurang" => Some(PredikatTka::Kurang),
+            "memadai" => Some(PredikatTka::Memadai),
+            "baik" => Some(PredikatTka::Baik),
+            "istimewa" => Some(PredikatTka::Istimewa),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PemetaanInput {
     #[serde(default)]
@@ -328,6 +380,12 @@ pub struct PemetaanInput {
     pub jurusan_smk: Option<String>,
     pub kode_mapel_1: String,
     pub kode_mapel_2: Option<String>,
+    #[serde(default)]
+    pub gunakan_validator_tka: bool,
+    #[serde(default)]
+    pub predikat_tka_mapel_1: PredikatTka,
+    #[serde(default)]
+    pub predikat_tka_mapel_2: PredikatTka,
     pub bobot_mapel_1: String,
     pub bobot_mapel_2: String,
     pub bobot_prestasi: String,
@@ -345,6 +403,9 @@ pub struct PemetaanTervalidasi {
     pub jurusan_smk: Option<String>,
     pub kode_mapel_1: String,
     pub kode_mapel_2: Option<String>,
+    pub gunakan_validator_tka: bool,
+    pub predikat_tka_mapel_1: PredikatTka,
+    pub predikat_tka_mapel_2: PredikatTka,
     pub bobot_mapel_1: Decimal,
     pub bobot_mapel_2: Decimal,
     pub bobot_prestasi: Decimal,
@@ -373,6 +434,12 @@ pub struct PemetaanDto {
     pub nama_mapel_1: String,
     pub kode_mapel_2: Option<String>,
     pub nama_mapel_2: Option<String>,
+    #[serde(default)]
+    pub gunakan_validator_tka: bool,
+    #[serde(default)]
+    pub predikat_tka_mapel_1: PredikatTka,
+    #[serde(default)]
+    pub predikat_tka_mapel_2: PredikatTka,
     pub bobot_mapel_1: Decimal,
     pub bobot_mapel_2: Decimal,
     pub bobot_prestasi: Decimal,
