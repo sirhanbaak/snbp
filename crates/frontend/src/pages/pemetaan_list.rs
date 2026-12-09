@@ -7,8 +7,8 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::components::A;
 use shared::{
-    format_bobot_id, format_jalur_sekolah, MataPelajaranDto, PemetaanDto, ProgramStudiDto,
-    StatusPemetaan, ToggleStatusRequest,
+    format_bobot_id, format_jalur_sekolah, JenisSekolah, PemetaanDto, StatusPemetaan,
+    ToggleStatusRequest,
 };
 use uuid::Uuid;
 
@@ -36,8 +36,11 @@ pub fn PemetaanListPage() -> impl IntoView {
     let filter_status = RwSignal::new("semua".to_string());
 
     let target_hapus = RwSignal::new(Option::<PemetaanDto>::None);
+    let request_seq = RwSignal::new(0u64);
 
     let muat_pemetaan = Callback::new(move |_: ()| {
+        let seq = request_seq.get_untracked().wrapping_add(1);
+        let _ = request_seq.try_set(seq);
         let q = kata_kunci.get_untracked();
         let prodi = filter_prodi.get_untracked();
         let mapel = filter_mapel.get_untracked();
@@ -51,7 +54,11 @@ pub fn PemetaanListPage() -> impl IntoView {
             && jenis_sekolah == "semua"
             && status == "semua";
         spawn_local(async move {
-            match api::list_pemetaan(&q, &prodi, &mapel, &jenis_sekolah, &status).await {
+            let res = api::list_pemetaan(&q, &prodi, &mapel, &jenis_sekolah, &status).await;
+            if request_seq.get_untracked() != seq {
+                return;
+            }
+            match res {
                 Ok(items) => {
                     if default_filter {
                         let _ = ctx.cache_pemetaan.try_set(Some(items.clone()));
@@ -158,6 +165,11 @@ pub fn PemetaanListPage() -> impl IntoView {
                 </div>
                 <div class="page-header-actions">
                     <A href="/cetak" attr:class="btn btn-secondary">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="6 9 6 2 18 2 18 9"></polyline>
+                            <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
+                            <rect x="6" y="14" width="12" height="8"></rect>
+                        </svg>
                         "Cetak Matriks"
                     </A>
                     <A href="/pemetaan/baru" attr:class="btn btn-primary">
@@ -167,6 +179,37 @@ pub fn PemetaanListPage() -> impl IntoView {
             </div>
 
             <BannerDataContoh tampil=ada_contoh />
+
+            <Show when=move || !sedang_memuat.get()>
+                <div class="kpi-strip" aria-label="Ringkasan statistik pemetaan">
+                    {move || {
+                        let list = daftar.get();
+                        let total = list.len();
+                        let aktif = list.iter().filter(|x| x.status == StatusPemetaan::Aktif).count();
+                        let sma = list.iter().filter(|x| x.jenis_sekolah == JenisSekolah::Sma).count();
+                        let smk = list.iter().filter(|x| x.jenis_sekolah == JenisSekolah::Smk).count();
+                        let tka = list.iter().filter(|x| x.gunakan_validator_tka).count();
+                        view! {
+                            <div class="kpi-cell">
+                                <span class="kpi-label">"Total Pemetaan"</span>
+                                <strong class="kpi-value mono">{total}</strong>
+                            </div>
+                            <div class="kpi-cell">
+                                <span class="kpi-label">"Status Aktif"</span>
+                                <strong class="kpi-value mono">{format!("{aktif} / {total}")}</strong>
+                            </div>
+                            <div class="kpi-cell">
+                                <span class="kpi-label">"Jalur SMA/MA · SMK"</span>
+                                <strong class="kpi-value mono">{format!("{sma} · {smk}")}</strong>
+                            </div>
+                            <div class="kpi-cell">
+                                <span class="kpi-label">"Validator TKA Aktif"</span>
+                                <strong class="kpi-value mono">{tka}</strong>
+                            </div>
+                        }
+                    }}
+                </div>
+            </Show>
 
             {move || galat_muat.get().map(|msg| view! {
                 <div class="banner banner-danger" role="alert">
@@ -334,10 +377,26 @@ pub fn PemetaanListPage() -> impl IntoView {
                     fallback=move || view! {
                         <div class="panel empty-state">
                             <h2 class="section-title">"Belum ada pemetaan yang cocok"</h2>
-                            <p style="margin: 0 0 16px;">
+                            <p style="margin: 0 auto 16px; max-width: 48ch;">
                                 "Ubah kata kunci/filter pencarian atau tambahkan pemetaan program studi baru."
                             </p>
-                            <A href="/pemetaan/baru" attr:class="btn btn-primary">"+ Tambah Pemetaan Baru"</A>
+                            <div class="empty-actions">
+                                <button
+                                    type="button"
+                                    class="btn btn-secondary"
+                                    on:click=move |_| {
+                                        kata_kunci.set(String::new());
+                                        filter_prodi.set(String::new());
+                                        filter_mapel.set(String::new());
+                                        filter_jenis_sekolah.set("semua".to_string());
+                                        filter_status.set("semua".to_string());
+                                        muat_pemetaan.run(());
+                                    }
+                                >
+                                    "Reset Filter"
+                                </button>
+                                <A href="/pemetaan/baru" attr:class="btn btn-primary">"+ Tambah Pemetaan Baru"</A>
+                            </div>
                         </div>
                     }
                 >

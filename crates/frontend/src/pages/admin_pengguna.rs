@@ -5,7 +5,7 @@ use crate::components::{
 use crate::state::{AppContext, JenisToast};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use shared::{FakultasDto, PenggunaDto, PenggunaInput, Peran};
+use shared::{PenggunaInput, Peran};
 use uuid::Uuid;
 
 #[component]
@@ -13,8 +13,32 @@ pub fn AdminPenggunaPage() -> impl IntoView {
     let ctx = expect_context::<AppContext>();
     let is_admin = move || ctx.user.get().is_some_and(|u| u.peran == Peran::Administrator);
 
-    let daftar = RwSignal::new(ctx.cache_pengguna.get_untracked().unwrap_or_default());
+    let cached_pengguna = ctx.cache_pengguna.get_untracked();
+    let punya_cache_pengguna = cached_pengguna.is_some();
+    let daftar = RwSignal::new(cached_pengguna.unwrap_or_default());
     let daftar_fakultas = RwSignal::new(ctx.cache_fakultas.get_untracked().unwrap_or_default());
+    let sedang_memuat = RwSignal::new(!punya_cache_pengguna);
+    let kata_kunci_tabel = RwSignal::new(String::new());
+    let filtered_daftar = Memo::new(move |_| {
+        let q = kata_kunci_tabel.get().trim().to_ascii_lowercase();
+        let all = daftar.get();
+        if q.is_empty() {
+            return all;
+        }
+        all.into_iter()
+            .filter(|u| {
+                u.nip.to_ascii_lowercase().contains(&q)
+                    || u.nama.to_ascii_lowercase().contains(&q)
+                    || u.email
+                        .as_deref()
+                        .is_some_and(|e| e.to_ascii_lowercase().contains(&q))
+                    || u.peran.label_id().to_ascii_lowercase().contains(&q)
+                    || u.nama_fakultas
+                        .as_deref()
+                        .is_some_and(|f| f.to_ascii_lowercase().contains(&q))
+            })
+            .collect()
+    });
     let edit_id = RwSignal::new(Option::<Uuid>::None);
     let nip = RwSignal::new(String::new());
     let email = RwSignal::new(String::new());
@@ -29,6 +53,7 @@ pub fn AdminPenggunaPage() -> impl IntoView {
     let modal_hapus_contoh = RwSignal::new(false);
 
     let muat_data = Callback::new(move |_: ()| {
+        sedang_memuat.set(daftar.with_untracked(|list| list.is_empty()));
         spawn_local(async move {
             match api::list_fakultas(false).await {
                 Ok(faks) => {
@@ -46,12 +71,15 @@ pub fn AdminPenggunaPage() -> impl IntoView {
                 }
                 Err(e) => ctx.push_toast(JenisToast::Galat, e.ringkasan()),
             }
+            let _ = sedang_memuat.try_set(false);
         });
     });
 
     Effect::new(move |_| {
         if is_admin() {
             muat_data.run(());
+        } else {
+            sedang_memuat.set(false);
         }
     });
 
@@ -177,10 +205,18 @@ pub fn AdminPenggunaPage() -> impl IntoView {
 
                 <BannerDataContoh tampil=ada_contoh />
 
-                <section class="panel" style="margin-bottom: 16px;">
-                    <h2 class="section-title">
-                        {move || if edit_id.get().is_some() { "Ubah Pengguna" } else { "Tambah Pengguna" }}
-                    </h2>
+                <section
+                    class=move || if edit_id.get().is_some() { "panel is-editing" } else { "panel" }
+                    style="margin-bottom: 16px;"
+                >
+                    <div class="panel-title-row">
+                        <h2 class="section-title" style="margin:0;">
+                            {move || if edit_id.get().is_some() { "Ubah Pengguna" } else { "Tambah Pengguna" }}
+                        </h2>
+                        <Show when=move || edit_id.get().is_some()>
+                            <span class="editing-pill">"Mode Sunting"</span>
+                        </Show>
+                    </div>
                     <form on:submit=on_submit>
                         <div class="form-grid">
                             <div class="form-field">
@@ -316,23 +352,61 @@ pub fn AdminPenggunaPage() -> impl IntoView {
                     </form>
                 </section>
 
-                <div class="table-wrap">
-                    <table class="data-table">
-                        <thead>
-                            <tr>
-                                <th>"NIP & Nama"</th>
-                                <th>"Email Google"</th>
-                                <th>"Peran"</th>
-                                <th>"Fakultas"</th>
-                                <th>"Metode Masuk"</th>
-                                <th>"Status"</th>
-                                <th>"Aksi"</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <For
-                                each=move || daftar.get()
-                                key=|u| (u.id, u.diubah_pada)
+                <Show
+                    when=move || !sedang_memuat.get()
+                    fallback=|| view! {
+                        <div class="panel">
+                            <div class="skeleton"></div>
+                            <div class="skeleton"></div>
+                            <div class="skeleton"></div>
+                        </div>
+                    }
+                >
+                    <div class="table-toolbar">
+                        <span class="field-hint">
+                            {move || format!("Menampilkan {} dari {} pengguna", filtered_daftar.get().len(), daftar.get().len())}
+                        </span>
+                        <input
+                            id="cari-pengguna-admin"
+                            type="search"
+                            class="input table-search-input"
+                            placeholder="Cari NIP, nama, peran, atau fakultas..."
+                            prop:value=move || kata_kunci_tabel.get()
+                            on:input=move |ev| kata_kunci_tabel.set(event_target_value(&ev))
+                        />
+                    </div>
+
+                    <Show
+                        when=move || !filtered_daftar.get().is_empty()
+                        fallback=move || view! {
+                            <div class="panel empty-state">
+                                <h2 class="section-title">"Pengguna tidak ditemukan"</h2>
+                                <p style="margin:0 0 12px;">"Ubah kata kunci pencarian atau daftarkan pengguna baru."</p>
+                                <Show when=move || !kata_kunci_tabel.get().trim().is_empty()>
+                                    <button type="button" class="btn btn-secondary btn-sm" on:click=move |_| kata_kunci_tabel.set(String::new())>
+                                        "Reset Pencarian"
+                                    </button>
+                                </Show>
+                            </div>
+                        }
+                    >
+                        <div class="table-wrap">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>"NIP & Nama"</th>
+                                        <th>"Email Google"</th>
+                                        <th>"Peran"</th>
+                                        <th>"Fakultas"</th>
+                                        <th>"Metode Masuk"</th>
+                                        <th>"Status"</th>
+                                        <th>"Aksi"</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <For
+                                        each=move || filtered_daftar.get()
+                                        key=|u| (u.id, u.diubah_pada)
                                 children=move |u| {
                                     let u_edit = u.clone();
                                     view! {
@@ -380,6 +454,9 @@ pub fn AdminPenggunaPage() -> impl IntoView {
                                                     kata_sandi.set(String::new());
                                                     pin.set(String::new());
                                                     aktif.set(u_edit.aktif);
+                                                    if let Some(w) = web_sys::window() {
+                                                        w.scroll_to_with_x_and_y(0.0, 0.0);
+                                                    }
                                                 }>"Ubah"</button>
                                             </td>
                                         </tr>
@@ -392,7 +469,7 @@ pub fn AdminPenggunaPage() -> impl IntoView {
 
                 <div class="mobile-card-list">
                     <For
-                        each=move || daftar.get()
+                        each=move || filtered_daftar.get()
                         key=|u| (u.id, u.diubah_pada)
                         children=move |u| {
                             let u_edit = u.clone();
@@ -438,6 +515,9 @@ pub fn AdminPenggunaPage() -> impl IntoView {
                                             kata_sandi.set(String::new());
                                             pin.set(String::new());
                                             aktif.set(u_edit.aktif);
+                                            if let Some(w) = web_sys::window() {
+                                                w.scroll_to_with_x_and_y(0.0, 0.0);
+                                            }
                                         }>"Ubah"</button>
                                     </div>
                                 </article>
@@ -445,6 +525,8 @@ pub fn AdminPenggunaPage() -> impl IntoView {
                         }
                     />
                 </div>
+                    </Show>
+                </Show>
 
                 <ModalKonfirmasi
                     terbuka=Signal::derive(move || modal_hapus_contoh.get())

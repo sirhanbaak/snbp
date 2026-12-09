@@ -4,7 +4,18 @@ use crate::state::{AppContext, JenisToast};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::hooks::use_query_map;
-use shared::{LogPerubahanDto, Peran};
+use shared::Peran;
+
+fn kelas_aksi_log(aksi: &str) -> &'static str {
+    match aksi {
+        "TAMBAH" => "aksi-badge aksi-tambah",
+        "UBAH" => "aksi-badge aksi-ubah",
+        "HAPUS" => "aksi-badge aksi-hapus",
+        "UBAH_STATUS" => "aksi-badge aksi-status",
+        "IMPOR" => "aksi-badge aksi-impor",
+        _ => "aksi-badge",
+    }
+}
 
 fn format_waktu(dt: chrono::DateTime<chrono::Utc>) -> String {
     let wib = dt + chrono::Duration::hours(7);
@@ -39,15 +50,22 @@ pub fn RiwayatPage() -> impl IntoView {
     let punya_cache_rw = cached_rw.is_some();
     let daftar = RwSignal::new(cached_rw.unwrap_or_default());
     let sedang_memuat = RwSignal::new(!punya_cache_rw);
+    let request_seq = RwSignal::new(0u64);
 
     let muat_riwayat = Callback::new(move |_: ()| {
+        let seq = request_seq.get_untracked().wrapping_add(1);
+        let _ = request_seq.try_set(seq);
         let tabel = filter_tabel.get_untracked();
         let aksi = filter_aksi.get_untracked();
         let q = kata_kunci.get_untracked();
         let is_default = tabel == "semua" && aksi == "semua" && q.trim().is_empty();
         sedang_memuat.set(daftar.with_untracked(|list| list.is_empty()));
         spawn_local(async move {
-            match api::list_riwayat(&tabel, &aksi, &q).await {
+            let res = api::list_riwayat(&tabel, &aksi, &q).await;
+            if request_seq.get_untracked() != seq {
+                return;
+            }
+            match res {
                 Ok(items) => {
                     if is_default {
                         let _ = ctx.cache_riwayat.try_set(Some(items.clone()));
@@ -90,7 +108,7 @@ pub fn RiwayatPage() -> impl IntoView {
             </div>
 
             <div class="panel" style="margin-bottom: 16px;">
-                <div class="filter-bar" style="grid-template-columns: 2fr 1fr 1fr;">
+                <div class=move || if is_admin() { "filter-bar filter-bar--riwayat" } else { "filter-bar filter-bar--riwayat-2" }>
                     <div class="form-field">
                         <label class="field-label" for="cari-riwayat">"Cari Pelaku / ID / Isi Data"</label>
                         <input
@@ -164,6 +182,23 @@ pub fn RiwayatPage() -> impl IntoView {
                         }
                     </div>
                 </div>
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                    <span class="field-hint">
+                        {move || format!("Menampilkan {} catatan perubahan", daftar.get().len())}
+                    </span>
+                    <button
+                        type="button"
+                        class="btn btn-secondary btn-sm"
+                        on:click=move |_| {
+                            kata_kunci.set(String::new());
+                            filter_tabel.set("semua".to_string());
+                            filter_aksi.set("semua".to_string());
+                            muat_riwayat.run(());
+                        }
+                    >
+                        "Reset Filter"
+                    </button>
+                </div>
             </div>
 
             <Show
@@ -208,7 +243,7 @@ pub fn RiwayatPage() -> impl IntoView {
                                                 </td>
                                                 <td>
                                                     <div><span class="code-tag">{log.tabel_target.clone()}</span></div>
-                                                    <div style="margin-top:4px;"><span class="role-pill">{log.aksi.clone()}</span></div>
+                                                    <div style="margin-top:4px;"><span class=kelas_aksi_log(&log.aksi)>{log.aksi.clone()}</span></div>
                                                     <div class="mono field-hint" style="margin-top:4px; font-size:0.75rem;">{log.record_id.clone()}</div>
                                                 </td>
                                                 <td>
@@ -251,7 +286,7 @@ pub fn RiwayatPage() -> impl IntoView {
                                         <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;">
                                             <div style="display:flex; gap:6px; align-items:center;">
                                                 <span class="code-tag">{log.tabel_target.clone()}</span>
-                                                <span class="role-pill">{log.aksi.clone()}</span>
+                                                <span class=kelas_aksi_log(&log.aksi)>{log.aksi.clone()}</span>
                                             </div>
                                             <span class="mono field-hint" style="font-size:0.75rem;">{format_waktu(log.waktu_perubahan)}</span>
                                         </div>

@@ -9,8 +9,8 @@ use rust_decimal::Decimal;
 use shared::{
     format_bobot_id, format_jalur_sekolah, hitung_total_bobot, normalisasi_jurusan_smk,
     parse_bobot_desimal, validasi_pemetaan, JenisSekolah, JurusanSma, KurikulumSma,
-    MataPelajaranDto, PemetaanBatchRequest, PemetaanDto, PemetaanInput, PredikatTka,
-    ProgramStudiDto, StatusPemetaan, DAFTAR_JURUSAN_SMK,
+    PemetaanBatchRequest, PemetaanDto, PemetaanInput, PredikatTka, StatusPemetaan,
+    DAFTAR_JURUSAN_SMK,
 };
 use uuid::Uuid;
 
@@ -1473,6 +1473,12 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                         </div>
                                     </div>
 
+                                    <Show when=move || active_jalur_keys.get().is_empty()>
+                                        <p class="field-hint" style="margin:8px 0 0;">
+                                            "Pilih jenis sekolah dan jurusan pada Langkah 2 terlebih dahulu untuk mengaktifkan Validator TKA."
+                                        </p>
+                                    </Show>
+
                                     <Show when=move || gunakan_validator_tka.get()>
                                         {
                                             let predikat_opts = Signal::derive(|| {
@@ -1548,6 +1554,7 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                 type="text"
                                                 inputmode="decimal"
                                                 disabled=move || active_jalur_keys.get().is_empty()
+                                                aria-invalid=move || if parsed_1.get().is_err() { "true" } else { "false" }
                                                 class=move || if parsed_1.get().is_err() { "input input-error" } else { "input" }
                                                 prop:value=move || bobot_1_str.get()
                                                 on:input=move |ev| {
@@ -1568,6 +1575,7 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                 type="text"
                                                 inputmode="decimal"
                                                 disabled=move || active_jalur_keys.get().is_empty() || !mapel_2_aktif.get()
+                                                aria-invalid=move || if parsed_2.get().is_err() { "true" } else { "false" }
                                                 class=move || if parsed_2.get().is_err() { "input input-error" } else { "input" }
                                                 prop:value=move || if mapel_2_aktif.get() { bobot_2_str.get() } else { "0,00".to_string() }
                                                 on:input=move |ev| {
@@ -1591,6 +1599,7 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                 type="text"
                                                 inputmode="decimal"
                                                 disabled=move || active_jalur_keys.get().is_empty()
+                                                aria-invalid=move || if parsed_p.get().is_err() { "true" } else { "false" }
                                                 class=move || if parsed_p.get().is_err() { "input input-error" } else { "input" }
                                                 prop:value=move || bobot_p_str.get()
                                                 on:input=move |ev| {
@@ -1820,51 +1829,16 @@ pub fn PemetaanFormPage() -> impl IntoView {
 
                                         view! {
                                             <svg class="donut-svg" viewBox="0 0 200 200" role="img" aria-label="Infografis akumulasi prosentase pemetaan program studi">
-                                                <defs>
-                                                    <linearGradient id="grad-donut-track" x1="0%" y1="0%" x2="100%" y2="100%">
-                                                        <stop offset="0%" stop-color="#cfdbe8" />
-                                                        <stop offset="100%" stop-color="#edf2f7" />
-                                                    </linearGradient>
-                                                    <linearGradient id="grad-sma-kurtilas" x1="0%" y1="0%" x2="100%" y2="100%">
-                                                        <stop offset="0%" stop-color="#14374d" />
-                                                        <stop offset="55%" stop-color="#1b4965" />
-                                                        <stop offset="100%" stop-color="#3889b0" />
-                                                    </linearGradient>
-                                                    <linearGradient id="grad-sma-km" x1="0%" y1="0%" x2="100%" y2="100%">
-                                                        <stop offset="0%" stop-color="#0f766e" />
-                                                        <stop offset="55%" stop-color="#14b8a6" />
-                                                        <stop offset="100%" stop-color="#5eead4" />
-                                                    </linearGradient>
-                                                    <linearGradient id="grad-smk" x1="0%" y1="0%" x2="100%" y2="100%">
-                                                        <stop offset="0%" stop-color="#1d4ed8" />
-                                                        <stop offset="55%" stop-color="#3b82f6" />
-                                                        <stop offset="100%" stop-color="#7dd3fc" />
-                                                    </linearGradient>
-                                                    <filter id="donut-groove" x="-15%" y="-15%" width="130%" height="130%">
-                                                        <feDropShadow dx="0" dy="1" stdDeviation="1.5" flood-color="#102138" flood-opacity="0.12" />
-                                                    </filter>
-                                                    <filter id="donut-emboss" x="-20%" y="-20%" width="140%" height="140%">
-                                                        <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#102138" flood-opacity="0.22" />
-                                                        <feGaussianBlur in="SourceAlpha" stdDeviation="2.2" result="blur" />
-                                                        <feSpecularLighting in="blur" surfaceScale="3.2" specularConstant="0.7" specularExponent="18" lighting-color="#ffffff" result="specOut">
-                                                            <fePointLight x="-80" y="-120" z="180" />
-                                                        </feSpecularLighting>
-                                                        <feComposite in="specOut" in2="SourceAlpha" operator="in" result="specMask" />
-                                                        <feComposite in="SourceGraphic" in2="specMask" operator="arithmetic" k1="0" k2="1" k3="0.65" k4="0" />
-                                                    </filter>
-                                                </defs>
-
                                                 <circle
                                                     cx="100"
                                                     cy="100"
                                                     r="72"
                                                     fill="none"
-                                                    stroke="url(#grad-donut-track)"
-                                                    stroke-width="24"
-                                                    filter="url(#donut-groove)"
+                                                    stroke="#e2e8f0"
+                                                    stroke-width="22"
                                                 />
 
-                                                <g transform="rotate(-90 100 100)" filter="url(#donut-emboss)">
+                                                <g transform="rotate(-90 100 100)">
                                                     {(stat.valid_kurtilas > 0).then(|| view! {
                                                         <circle
                                                             class="donut-arc"
@@ -1872,8 +1846,8 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                             cy="100"
                                                             r="72"
                                                             fill="none"
-                                                            stroke="url(#grad-sma-kurtilas)"
-                                                            stroke-width="24"
+                                                            stroke="#1b4965"
+                                                            stroke-width="22"
                                                             stroke-linecap="butt"
                                                             stroke-dasharray=format!("{:.3} {:.3}", len_kurtilas, circ)
                                                             stroke-dashoffset="0"
@@ -1886,8 +1860,8 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                             cy="100"
                                                             r="72"
                                                             fill="none"
-                                                            stroke="url(#grad-sma-km)"
-                                                            stroke-width="24"
+                                                            stroke="#2c7da0"
+                                                            stroke-width="22"
                                                             stroke-linecap="butt"
                                                             stroke-dasharray=format!("{:.3} {:.3}", len_km, circ)
                                                             stroke-dashoffset=format!("{:.3}", off_km)
@@ -1900,8 +1874,8 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                             cy="100"
                                                             r="72"
                                                             fill="none"
-                                                            stroke="url(#grad-smk)"
-                                                            stroke-width="24"
+                                                            stroke="#6290c8"
+                                                            stroke-width="22"
                                                             stroke-linecap="butt"
                                                             stroke-dasharray=format!("{:.3} {:.3}", len_smk, circ)
                                                             stroke-dashoffset=format!("{:.3}", off_smk)

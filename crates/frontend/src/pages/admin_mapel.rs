@@ -14,7 +14,10 @@ pub fn AdminMapelPage() -> impl IntoView {
     let ctx = expect_context::<AppContext>();
     let is_admin = move || ctx.user.get().is_some_and(|u| u.peran == Peran::Administrator);
 
-    let daftar = RwSignal::new(ctx.cache_mapel.get_untracked().unwrap_or_default());
+    let cached_mapel = ctx.cache_mapel.get_untracked();
+    let punya_cache_mapel = cached_mapel.is_some();
+    let daftar = RwSignal::new(cached_mapel.unwrap_or_default());
+    let sedang_memuat = RwSignal::new(!punya_cache_mapel);
     let edit_kode = RwSignal::new(Option::<String>::None);
     let kode = RwSignal::new(String::new());
     let nama = RwSignal::new(String::new());
@@ -27,8 +30,26 @@ pub fn AdminMapelPage() -> impl IntoView {
     let galat_impor = RwSignal::new(Vec::<String>::new());
 
     let target_hapus = RwSignal::new(Option::<MataPelajaranDto>::None);
+    let kata_kunci_tabel = RwSignal::new(String::new());
+    let filtered_daftar = Memo::new(move |_| {
+        let q = kata_kunci_tabel.get().trim().to_ascii_lowercase();
+        let all = daftar.get();
+        if q.is_empty() {
+            return all;
+        }
+        all.into_iter()
+            .filter(|m| {
+                m.kode_mapel.to_ascii_lowercase().contains(&q)
+                    || m.nama_mapel.to_ascii_lowercase().contains(&q)
+                    || m.kelompok
+                        .as_deref()
+                        .is_some_and(|k| k.to_ascii_lowercase().contains(&q))
+            })
+            .collect()
+    });
 
     let muat_data = Callback::new(move |_: ()| {
+        sedang_memuat.set(daftar.with_untracked(|list| list.is_empty()));
         spawn_local(async move {
             match api::list_mapel(false).await {
                 Ok(items) => {
@@ -37,12 +58,15 @@ pub fn AdminMapelPage() -> impl IntoView {
                 }
                 Err(e) => ctx.push_toast(JenisToast::Galat, e.ringkasan()),
             }
+            let _ = sedang_memuat.try_set(false);
         });
     });
 
     Effect::new(move |_| {
         if is_admin() {
             muat_data.run(());
+        } else {
+            sedang_memuat.set(false);
         }
     });
 
@@ -186,10 +210,18 @@ pub fn AdminMapelPage() -> impl IntoView {
 
                 <BannerDataContoh tampil=ada_contoh />
 
-                <section class="panel" style="margin-bottom: 16px;">
-                    <h2 class="section-title">
-                        {move || if edit_kode.get().is_some() { "Ubah Mata Pelajaran" } else { "Tambah Mata Pelajaran" }}
-                    </h2>
+                <section
+                    class=move || if edit_kode.get().is_some() { "panel is-editing" } else { "panel" }
+                    style="margin-bottom: 16px;"
+                >
+                    <div class="panel-title-row">
+                        <h2 class="section-title" style="margin:0;">
+                            {move || if edit_kode.get().is_some() { "Ubah Mata Pelajaran" } else { "Tambah Mata Pelajaran" }}
+                        </h2>
+                        <Show when=move || edit_kode.get().is_some()>
+                            <span class="editing-pill">"Mode Sunting"</span>
+                        </Show>
+                    </div>
                     <form on:submit=on_submit>
                         <div class="form-grid">
                             <div class="form-field">
@@ -247,7 +279,7 @@ pub fn AdminMapelPage() -> impl IntoView {
                     </p>
                     <div class="form-field" style="margin-bottom: 10px;">
                         <label class="field-label" for="csv-mapel-file">"Pilih Berkas CSV"</label>
-                        <input id="csv-mapel-file" type="file" accept=".csv,text/csv" on:change=on_file_change />
+                        <input id="csv-mapel-file" type="file" class="file-input" accept=".csv,text/csv" on:change=on_file_change />
                     </div>
                     <div class="form-field" style="margin-bottom: 12px;">
                         <label class="field-label" for="csv-mapel-input">"Isi CSV (Pratinjau)"</label>
@@ -295,21 +327,59 @@ pub fn AdminMapelPage() -> impl IntoView {
                     </button>
                 </section>
 
-                <div class="table-wrap">
-                    <table class="data-table">
-                        <thead>
-                            <tr>
-                                <th>"Kode Mapel"</th>
-                                <th>"Nama Mata Pelajaran"</th>
-                                <th>"Kelompok"</th>
-                                <th>"Status"</th>
-                                <th>"Aksi"</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <For
-                                each=move || daftar.get()
-                                key=|m| (m.kode_mapel.clone(), m.diubah_pada)
+                <Show
+                    when=move || !sedang_memuat.get()
+                    fallback=|| view! {
+                        <div class="panel">
+                            <div class="skeleton"></div>
+                            <div class="skeleton"></div>
+                            <div class="skeleton"></div>
+                        </div>
+                    }
+                >
+                    <div class="table-toolbar">
+                        <span class="field-hint">
+                            {move || format!("Menampilkan {} dari {} mata pelajaran", filtered_daftar.get().len(), daftar.get().len())}
+                        </span>
+                        <input
+                            id="cari-mapel-admin"
+                            type="search"
+                            class="input table-search-input"
+                            placeholder="Cari kode, nama mapel, atau kelompok..."
+                            prop:value=move || kata_kunci_tabel.get()
+                            on:input=move |ev| kata_kunci_tabel.set(event_target_value(&ev))
+                        />
+                    </div>
+
+                    <Show
+                        when=move || !filtered_daftar.get().is_empty()
+                        fallback=move || view! {
+                            <div class="panel empty-state">
+                                <h2 class="section-title">"Mata pelajaran tidak ditemukan"</h2>
+                                <p style="margin:0 0 12px;">"Ubah kata kunci pencarian atau tambahkan mata pelajaran baru."</p>
+                                <Show when=move || !kata_kunci_tabel.get().trim().is_empty()>
+                                    <button type="button" class="btn btn-secondary btn-sm" on:click=move |_| kata_kunci_tabel.set(String::new())>
+                                        "Reset Pencarian"
+                                    </button>
+                                </Show>
+                            </div>
+                        }
+                    >
+                        <div class="table-wrap">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>"Kode Mapel"</th>
+                                        <th>"Nama Mata Pelajaran"</th>
+                                        <th>"Kelompok"</th>
+                                        <th>"Status"</th>
+                                        <th>"Aksi"</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <For
+                                        each=move || filtered_daftar.get()
+                                        key=|m| (m.kode_mapel.clone(), m.diubah_pada)
                                 children=move |m| {
                                     let m_edit = m.clone();
                                     let m_del = m.clone();
@@ -335,6 +405,9 @@ pub fn AdminMapelPage() -> impl IntoView {
                                                         nama.set(m_edit.nama_mapel.clone());
                                                         kelompok.set(m_edit.kelompok.clone().unwrap_or_default());
                                                         aktif.set(m_edit.aktif);
+                                                        if let Some(w) = web_sys::window() {
+                                                            w.scroll_to_with_x_and_y(0.0, 0.0);
+                                                        }
                                                     }>"Ubah"</button>
                                                     <button type="button" class="btn btn-ghost-danger btn-sm" on:click=move |_| target_hapus.set(Some(m_del.clone()))>"Hapus"</button>
                                                 </div>
@@ -349,7 +422,7 @@ pub fn AdminMapelPage() -> impl IntoView {
 
                 <div class="mobile-card-list">
                     <For
-                        each=move || daftar.get()
+                        each=move || filtered_daftar.get()
                         key=|m| (m.kode_mapel.clone(), m.diubah_pada)
                         children=move |m| {
                             let m_edit = m.clone();
@@ -375,6 +448,9 @@ pub fn AdminMapelPage() -> impl IntoView {
                                             nama.set(m_edit.nama_mapel.clone());
                                             kelompok.set(m_edit.kelompok.clone().unwrap_or_default());
                                             aktif.set(m_edit.aktif);
+                                            if let Some(w) = web_sys::window() {
+                                                w.scroll_to_with_x_and_y(0.0, 0.0);
+                                            }
                                         }>"Ubah"</button>
                                         <button type="button" class="btn btn-ghost-danger btn-sm" on:click=move |_| target_hapus.set(Some(m_del.clone()))>"Hapus"</button>
                                     </div>
@@ -383,6 +459,8 @@ pub fn AdminMapelPage() -> impl IntoView {
                         }
                     />
                 </div>
+                    </Show>
+                </Show>
 
                 <ModalKonfirmasi
                     terbuka=modal_hapus

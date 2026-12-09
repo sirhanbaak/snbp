@@ -112,6 +112,7 @@ pub fn LoginPage() -> impl IntoView {
                         <input
                             id="input-nip"
                             type="text"
+                            autocomplete="username"
                             class="input mono"
                             placeholder="Masukkan NIP terdaftar"
                             prop:value=move || nip.get()
@@ -130,6 +131,15 @@ pub fn LoginPage() -> impl IntoView {
                         <input
                             id="input-kredensial"
                             type="password"
+                            autocomplete="current-password"
+                            inputmode=move || match metode.get() {
+                                MetodeVerifikasiNip::KataSandi => "text",
+                                MetodeVerifikasiNip::Pin => "numeric",
+                            }
+                            maxlength=move || match metode.get() {
+                                MetodeVerifikasiNip::KataSandi => None,
+                                MetodeVerifikasiNip::Pin => Some(6),
+                            }
                             class=move || if metode.get() == MetodeVerifikasiNip::Pin { "input mono" } else { "input" }
                             placeholder=move || match metode.get() {
                                 MetodeVerifikasiNip::KataSandi => "Masukkan kata sandi",
@@ -162,7 +172,7 @@ pub fn LoginPage() -> impl IntoView {
                     </svg>
                     <span>"Masuk dengan Google"</span>
                 </a>
-                <p class="field-hint" style="margin: 10px 0 0; text-align: center;">
+                <p class="login-notice">
                     "Gunakan akun Google (mis. @gmail.com) yang telah didaftarkan oleh Administrator. Pendaftaran mandiri tidak tersedia."
                 </p>
             </section>

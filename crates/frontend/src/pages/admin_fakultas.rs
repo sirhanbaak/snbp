@@ -145,10 +145,18 @@ pub fn AdminFakultasPage() -> impl IntoView {
                     </div>
                 </div>
 
-                <section class="panel" style="margin-bottom: 16px;">
-                    <h2 class="section-title">
-                        {move || if edit_id.get().is_some() { "Ubah Referensi Fakultas" } else { "Tambah Referensi Fakultas" }}
-                    </h2>
+                <section
+                    class=move || if edit_id.get().is_some() { "panel is-editing" } else { "panel" }
+                    style="margin-bottom: 16px;"
+                >
+                    <div class="panel-title-row">
+                        <h2 class="section-title" style="margin:0;">
+                            {move || if edit_id.get().is_some() { "Ubah Referensi Fakultas" } else { "Tambah Referensi Fakultas" }}
+                        </h2>
+                        <Show when=move || edit_id.get().is_some()>
+                            <span class="editing-pill">"Mode Sunting"</span>
+                        </Show>
+                    </div>
                     <form on:submit=on_submit>
                         <div class="form-grid">
                             <div class="form-field">
@@ -226,7 +234,22 @@ pub fn AdminFakultasPage() -> impl IntoView {
                         </div>
                     }
                 >
-                    <div class="table-wrap">
+                    <div class="table-toolbar">
+                        <span class="field-hint">
+                            {move || format!("Menampilkan {} fakultas referensi", daftar.get().len())}
+                        </span>
+                    </div>
+
+                    <Show
+                        when=move || !daftar.get().is_empty()
+                        fallback=|| view! {
+                            <div class="panel empty-state">
+                                <h2 class="section-title">"Belum ada data fakultas"</h2>
+                                <p style="margin:0;">"Tambahkan referensi fakultas melalui formulir di atas."</p>
+                            </div>
+                        }
+                    >
+                        <div class="table-wrap">
                         <table class="data-table">
                             <thead>
                                 <tr>
@@ -265,6 +288,9 @@ pub fn AdminFakultasPage() -> impl IntoView {
                                                                 kode.set(f_edit.kode_fakultas.clone());
                                                                 nama.set(f_edit.nama_fakultas.clone());
                                                                 aktif.set(f_edit.aktif);
+                                                                if let Some(w) = web_sys::window() {
+                                                                    w.scroll_to_with_x_and_y(0.0, 0.0);
+                                                                }
                                                             }
                                                         >
                                                             "Ubah"
@@ -316,6 +342,9 @@ pub fn AdminFakultasPage() -> impl IntoView {
                                                     kode.set(f_edit.kode_fakultas.clone());
                                                     nama.set(f_edit.nama_fakultas.clone());
                                                     aktif.set(f_edit.aktif);
+                                                    if let Some(w) = web_sys::window() {
+                                                        w.scroll_to_with_x_and_y(0.0, 0.0);
+                                                    }
                                                 }
                                             >
                                                 "Ubah"
@@ -333,6 +362,7 @@ pub fn AdminFakultasPage() -> impl IntoView {
                             }
                         />
                     </div>
+                    </Show>
                 </Show>
 
                 <ModalKonfirmasi

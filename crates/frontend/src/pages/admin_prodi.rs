@@ -5,7 +5,7 @@ use crate::components::{
 use crate::state::{AppContext, JenisToast};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use shared::{parse_csv_program_studi, FakultasDto, Peran, ProgramStudiDto, ProgramStudiInput};
+use shared::{parse_csv_program_studi, Peran, ProgramStudiDto, ProgramStudiInput};
 use uuid::Uuid;
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
@@ -35,6 +35,22 @@ pub fn AdminProdiPage() -> impl IntoView {
     let galat_impor = RwSignal::new(Vec::<String>::new());
 
     let target_hapus = RwSignal::new(Option::<ProgramStudiDto>::None);
+    let kata_kunci_tabel = RwSignal::new(String::new());
+    let filtered_daftar = Memo::new(move |_| {
+        let q = kata_kunci_tabel.get().trim().to_ascii_lowercase();
+        let all = daftar.get();
+        if q.is_empty() {
+            return all;
+        }
+        all.into_iter()
+            .filter(|p| {
+                p.kode_prodi.to_ascii_lowercase().contains(&q)
+                    || p.nama_prodi.to_ascii_lowercase().contains(&q)
+                    || p.fakultas.to_ascii_lowercase().contains(&q)
+                    || p.jenjang.to_ascii_lowercase().contains(&q)
+            })
+            .collect()
+    });
 
     let muat_data = Callback::new(move |_: ()| {
         sedang_memuat.set(daftar.with_untracked(|list| list.is_empty()));
@@ -222,10 +238,18 @@ pub fn AdminProdiPage() -> impl IntoView {
 
                 <BannerDataContoh tampil=ada_contoh />
 
-                <section class="panel" style="margin-bottom: 16px;">
-                    <h2 class="section-title">
-                        {move || if edit_id.get().is_some() { "Ubah Program Studi" } else { "Tambah Program Studi" }}
-                    </h2>
+                <section
+                    class=move || if edit_id.get().is_some() { "panel is-editing" } else { "panel" }
+                    style="margin-bottom: 16px;"
+                >
+                    <div class="panel-title-row">
+                        <h2 class="section-title" style="margin:0;">
+                            {move || if edit_id.get().is_some() { "Ubah Program Studi" } else { "Tambah Program Studi" }}
+                        </h2>
+                        <Show when=move || edit_id.get().is_some()>
+                            <span class="editing-pill">"Mode Sunting"</span>
+                        </Show>
+                    </div>
                     <form on:submit=on_submit>
                         <div class="form-grid">
                             <div class="form-field">
@@ -322,7 +346,7 @@ pub fn AdminProdiPage() -> impl IntoView {
                     </p>
                     <div class="form-field" style="margin-bottom: 10px;">
                         <label class="field-label" for="csv-prodi-file">"Pilih Berkas CSV"</label>
-                        <input id="csv-prodi-file" type="file" accept=".csv,text/csv" on:change=on_file_change />
+                        <input id="csv-prodi-file" type="file" class="file-input" accept=".csv,text/csv" on:change=on_file_change />
                     </div>
                     <div class="form-field" style="margin-bottom: 12px;">
                         <label class="field-label" for="csv-prodi-input">"Isi CSV (Pratinjau)"</label>
@@ -370,21 +394,59 @@ pub fn AdminProdiPage() -> impl IntoView {
                     </button>
                 </section>
 
-                <div class="table-wrap">
-                    <table class="data-table">
-                        <thead>
-                            <tr>
-                                <th>"Kode"</th>
-                                <th>"Program Studi"</th>
-                                <th>"Fakultas"</th>
-                                <th>"Status"</th>
-                                <th>"Aksi"</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <For
-                                each=move || daftar.get()
-                                key=|p| (p.id, p.diubah_pada)
+                <Show
+                    when=move || !sedang_memuat.get()
+                    fallback=|| view! {
+                        <div class="panel">
+                            <div class="skeleton"></div>
+                            <div class="skeleton"></div>
+                            <div class="skeleton"></div>
+                        </div>
+                    }
+                >
+                    <div class="table-toolbar">
+                        <span class="field-hint">
+                            {move || format!("Menampilkan {} dari {} program studi", filtered_daftar.get().len(), daftar.get().len())}
+                        </span>
+                        <input
+                            id="cari-prodi-admin"
+                            type="search"
+                            class="input table-search-input"
+                            placeholder="Cari kode, nama prodi, atau fakultas..."
+                            prop:value=move || kata_kunci_tabel.get()
+                            on:input=move |ev| kata_kunci_tabel.set(event_target_value(&ev))
+                        />
+                    </div>
+
+                    <Show
+                        when=move || !filtered_daftar.get().is_empty()
+                        fallback=move || view! {
+                            <div class="panel empty-state">
+                                <h2 class="section-title">"Program studi tidak ditemukan"</h2>
+                                <p style="margin:0 0 12px;">"Ubah kata kunci pencarian atau tambahkan program studi baru."</p>
+                                <Show when=move || !kata_kunci_tabel.get().trim().is_empty()>
+                                    <button type="button" class="btn btn-secondary btn-sm" on:click=move |_| kata_kunci_tabel.set(String::new())>
+                                        "Reset Pencarian"
+                                    </button>
+                                </Show>
+                            </div>
+                        }
+                    >
+                        <div class="table-wrap">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>"Kode"</th>
+                                        <th>"Program Studi"</th>
+                                        <th>"Fakultas"</th>
+                                        <th>"Status"</th>
+                                        <th>"Aksi"</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <For
+                                        each=move || filtered_daftar.get()
+                                        key=|p| (p.id, p.diubah_pada)
                                 children=move |p| {
                                     let p_edit = p.clone();
                                     let p_del = p.clone();
@@ -418,6 +480,9 @@ pub fn AdminProdiPage() -> impl IntoView {
                                                         fakultas_id_str.set(p_edit.fakultas_id.map(|id| id.to_string()).unwrap_or_default());
                                                         fakultas.set(p_edit.fakultas.clone());
                                                         aktif.set(p_edit.aktif);
+                                                        if let Some(w) = web_sys::window() {
+                                                            w.scroll_to_with_x_and_y(0.0, 0.0);
+                                                        }
                                                     }>"Ubah"</button>
                                                     <button type="button" class="btn btn-ghost-danger btn-sm" on:click=move |_| target_hapus.set(Some(p_del.clone()))>"Hapus"</button>
                                                 </div>
@@ -430,10 +495,10 @@ pub fn AdminProdiPage() -> impl IntoView {
                     </table>
                 </div>
 
-                <div class="mobile-card-list">
-                    <For
-                        each=move || daftar.get()
-                        key=|p| (p.id, p.diubah_pada)
+                    <div class="mobile-card-list">
+                        <For
+                            each=move || filtered_daftar.get()
+                            key=|p| (p.id, p.diubah_pada)
                         children=move |p| {
                             let p_edit = p.clone();
                             let p_del = p.clone();
@@ -460,6 +525,9 @@ pub fn AdminProdiPage() -> impl IntoView {
                                             fakultas_id_str.set(p_edit.fakultas_id.map(|id| id.to_string()).unwrap_or_default());
                                             fakultas.set(p_edit.fakultas.clone());
                                             aktif.set(p_edit.aktif);
+                                            if let Some(w) = web_sys::window() {
+                                                w.scroll_to_with_x_and_y(0.0, 0.0);
+                                            }
                                         }>"Ubah"</button>
                                         <button type="button" class="btn btn-ghost-danger btn-sm" on:click=move |_| target_hapus.set(Some(p_del.clone()))>"Hapus"</button>
                                     </div>
@@ -468,6 +536,8 @@ pub fn AdminProdiPage() -> impl IntoView {
                         }
                     />
                 </div>
+                    </Show>
+                </Show>
 
                 <ModalKonfirmasi
                     terbuka=modal_hapus

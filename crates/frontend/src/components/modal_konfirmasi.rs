@@ -15,9 +15,20 @@ pub fn ModalKonfirmasi(
 
     view! {
         <Show when=move || terbuka.get()>
-            <div class="modal-backdrop" role="dialog" aria-modal="true">
-                <div class="modal-card">
-                    <h2 class="section-title">{judul_clone.clone()}</h2>
+            <div
+                class="modal-backdrop"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="modal-konfirmasi-judul"
+                on:click=move |_| on_batal.run(())
+                on:keydown=move |ev: web_sys::KeyboardEvent| {
+                    if ev.key() == "Escape" {
+                        on_batal.run(());
+                    }
+                }
+            >
+                <div class="modal-card" on:click=move |ev: web_sys::MouseEvent| ev.stop_propagation()>
+                    <h2 id="modal-konfirmasi-judul" class="section-title">{judul_clone.clone()}</h2>
                     <p style="margin: 0; color: var(--color-ink-secondary);">{move || pesan.get()}</p>
                     <div class="modal-actions">
                         <button
