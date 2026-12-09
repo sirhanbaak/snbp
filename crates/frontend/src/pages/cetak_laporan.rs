@@ -224,7 +224,7 @@ fn render_sheet_footer(
             </div>
             <div class="signature-box">
                 <div>"Mengetahui,"</div>
-                <div class="signature-role">{format!("Pimpinan Fakultas {}", nama_fakultas)}</div>
+                <div class="signature-role">{format!("DEKAN FAKULTAS {}", nama_fakultas)}</div>
                 <div class="signature-line"></div>
                 <div class="signature-nip">"NIP. ____________________________"</div>
             </div>

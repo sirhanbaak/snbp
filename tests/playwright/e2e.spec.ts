@@ -506,6 +506,7 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     // Tambah 1 pemetaan jalur SMK pada prodi INFORMATIKA (Fakultas TEKNIK)
     await page.goto('/pemetaan/baru');
     await pilihDropdown(page, 'select-prodi', '711071', 'INFORMATIKA');
+    await expect(page.getByTestId('daftar-jalur-terkonfigurasi')).toBeVisible();
     await page.locator('#pilih-sekolah-smk').click();
     await page.locator('.smk-option input[value="Teknik Otomotif"]').check();
     await pilihDropdown(page, 'select-mapel-1', 'MAT-L');
@@ -537,6 +538,7 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await expect(smaSheet).toBeVisible();
     await expect(smaSheet).toContainText('Matriks Hasil Pemetaan Mata Pelajaran — Jalur SMA/MA');
     await expect(smaSheet).toContainText('Fakultas TEKNIK');
+    await expect(smaSheet).toContainText('DEKAN FAKULTAS TEKNIK');
     await expect(smaSheet.locator('thead')).toContainText('Kurtilas — IPA');
     await expect(smaSheet.locator('thead')).toContainText('Kurtilas — IPS');
     await expect(smaSheet.locator('thead')).toContainText('Kurtilas — BAHASA');
