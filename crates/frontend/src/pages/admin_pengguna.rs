@@ -19,7 +19,7 @@ pub fn AdminPenggunaPage() -> impl IntoView {
     let nip = RwSignal::new(String::new());
     let email = RwSignal::new(String::new());
     let nama = RwSignal::new(String::new());
-    let peran = RwSignal::new(Peran::Pengelola);
+    let peran = RwSignal::new(Peran::Staff);
     let fakultas_id_str = RwSignal::new(String::new());
     let kata_sandi = RwSignal::new(String::new());
     let pin = RwSignal::new(String::new());
@@ -60,7 +60,7 @@ pub fn AdminPenggunaPage() -> impl IntoView {
         nip.set(String::new());
         email.set(String::new());
         nama.set(String::new());
-        peran.set(Peran::Pengelola);
+        peran.set(Peran::Staff);
         fakultas_id_str.set(String::new());
         kata_sandi.set(String::new());
         pin.set(String::new());
@@ -81,7 +81,7 @@ pub fn AdminPenggunaPage() -> impl IntoView {
         if peran_val != Peran::Administrator && fakultas_id.is_none() {
             ctx.push_toast(
                 JenisToast::Galat,
-                "Fakultas wajib dipilih untuk akun Pengelola.",
+                "Fakultas wajib dipilih untuk peran di tingkat fakultas.",
             );
             return;
         }
@@ -121,6 +121,7 @@ pub fn AdminPenggunaPage() -> impl IntoView {
                             "Pengguna baru berhasil ditambahkan."
                         },
                     );
+                    let _ = ctx.cache_fakultas.try_set(None);
                     let _ = ctx.cache_riwayat.try_set(None);
                     reset_form.run(());
                     muat_data.run(());
@@ -198,10 +199,10 @@ pub fn AdminPenggunaPage() -> impl IntoView {
                                 <label class="field-label" for="user-peran">"Peran"</label>
                                 {
                                     let peran_opts = Signal::derive(|| {
-                                        vec![
-                                            DropdownOption::new("pengelola", "Pengelola"),
-                                            DropdownOption::new("administrator", "Administrator"),
-                                        ]
+                                        Peran::SEMUA
+                                            .iter()
+                                            .map(|p| DropdownOption::new(p.as_str(), p.label_id()))
+                                            .collect::<Vec<_>>()
                                     });
                                     view! {
                                         <DropdownSelect
@@ -268,7 +269,7 @@ pub fn AdminPenggunaPage() -> impl IntoView {
                                     {move || if peran.get() == Peran::Administrator {
                                         "Administrator berwenang mengelola seluruh program studi di semua fakultas."
                                     } else {
-                                        "Pengelola hanya dapat mengelola program studi di bawah fakultas terpilih."
+                                        "Pengguna fakultas hanya dapat mengelola program studi di bawah fakultas terpilih."
                                     }}
                                 </span>
                             </div>

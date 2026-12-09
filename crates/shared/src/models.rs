@@ -4,31 +4,57 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum Peran {
     Administrator,
-    Pengelola,
+    Dekan,
+    WakilDekan,
+    KepalaJurusan,
+    KepalaProgramStudi,
+    #[serde(alias = "pengelola")]
+    Staff,
 }
 
 impl Peran {
+    pub const SEMUA: &'static [Peran] = &[
+        Self::Dekan,
+        Self::WakilDekan,
+        Self::KepalaJurusan,
+        Self::KepalaProgramStudi,
+        Self::Staff,
+        Self::Administrator,
+    ];
+
     pub fn as_str(&self) -> &'static str {
         match self {
             Peran::Administrator => "administrator",
-            Peran::Pengelola => "pengelola",
+            Peran::Dekan => "dekan",
+            Peran::WakilDekan => "wakil_dekan",
+            Peran::KepalaJurusan => "kepala_jurusan",
+            Peran::KepalaProgramStudi => "kepala_program_studi",
+            Peran::Staff => "staff",
         }
     }
 
     pub fn label_id(&self) -> &'static str {
         match self {
             Peran::Administrator => "Administrator",
-            Peran::Pengelola => "Pengelola",
+            Peran::Dekan => "Dekan",
+            Peran::WakilDekan => "Wakil Dekan",
+            Peran::KepalaJurusan => "Kepala Jurusan",
+            Peran::KepalaProgramStudi => "Kepala Program Studi",
+            Peran::Staff => "Staff",
         }
     }
 
     pub fn dari_str(s: &str) -> Option<Self> {
         match s.trim().to_ascii_lowercase().as_str() {
             "administrator" => Some(Peran::Administrator),
-            "pengelola" => Some(Peran::Pengelola),
+            "dekan" => Some(Peran::Dekan),
+            "wakil_dekan" | "wakil dekan" => Some(Peran::WakilDekan),
+            "kepala_jurusan" | "kepala jurusan" => Some(Peran::KepalaJurusan),
+            "kepala_program_studi" | "kepala program studi" => Some(Peran::KepalaProgramStudi),
+            "staff" | "staf" | "pengelola" => Some(Peran::Staff),
             _ => None,
         }
     }
@@ -468,6 +494,10 @@ pub struct FakultasDto {
     pub nama_fakultas: String,
     pub kode_fakultas: String,
     pub aktif: bool,
+    #[serde(default)]
+    pub nama_dekan: Option<String>,
+    #[serde(default)]
+    pub nip_dekan: Option<String>,
     pub dibuat_pada: DateTime<Utc>,
     pub diubah_pada: DateTime<Utc>,
 }

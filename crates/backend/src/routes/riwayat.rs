@@ -21,23 +21,23 @@ pub async fn list_riwayat(
     Query(filter): Query<RiwayatFilterQuery>,
 ) -> Result<Json<Vec<LogPerubahanDto>>, AppError> {
     let tabel_target = match user.peran {
-        Peran::Pengelola => {
-            if let Some(ref t) = filter.tabel_target {
-                let trimmed = t.trim();
-                if !trimmed.is_empty() && trimmed != "pemetaan_mapel" && !trimmed.eq_ignore_ascii_case("semua") {
-                    return Err(AppError::forbidden(
-                        "Pengelola hanya dapat melihat riwayat perubahan pemetaan.",
-                    ));
-                }
-            }
-            Some("pemetaan_mapel".to_string())
-        }
         Peran::Administrator => filter
             .tabel_target
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("semua"))
             .map(str::to_string),
+        _ => {
+            if let Some(ref t) = filter.tabel_target {
+                let trimmed = t.trim();
+                if !trimmed.is_empty() && trimmed != "pemetaan_mapel" && !trimmed.eq_ignore_ascii_case("semua") {
+                    return Err(AppError::forbidden(
+                        "Pengguna fakultas hanya dapat melihat riwayat perubahan pemetaan.",
+                    ));
+                }
+            }
+            Some("pemetaan_mapel".to_string())
+        }
     };
 
     let aksi = filter
@@ -56,7 +56,7 @@ pub async fn list_riwayat(
 
     let batas_fakultas: Option<i32> = match user.peran {
         Peran::Administrator => None,
-        Peran::Pengelola => user.fakultas_id,
+        _ => user.fakultas_id,
     };
 
     let rows = sqlx::query(

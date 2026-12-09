@@ -92,7 +92,7 @@ pub async fn seed_data_contoh(pool: &PgPool) -> Result<(), anyhow::Error> {
 
     let pengelola_id: Uuid = sqlx::query_scalar(
         "INSERT INTO pengguna (nip, email, nama, peran, kata_sandi_hash, pin_hash, aktif, is_contoh)
-         VALUES ($1, $2, $3, 'pengelola', $4, $5, TRUE, TRUE)
+         VALUES ($1, $2, $3, 'staff', $4, $5, TRUE, TRUE)
          ON CONFLICT (nip) DO UPDATE SET
             email = EXCLUDED.email,
             nama = EXCLUDED.nama,

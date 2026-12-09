@@ -53,6 +53,8 @@ fn row_to_fakultas_dto(row: &sqlx::postgres::PgRow) -> Result<FakultasDto, AppEr
         nama_fakultas: row.try_get("nama_fakultas")?,
         kode_fakultas: row.try_get("kode_fakultas")?,
         aktif: row.try_get("aktif")?,
+        nama_dekan: row.try_get("nama_dekan").ok().flatten(),
+        nip_dekan: row.try_get("nip_dekan").ok().flatten(),
         dibuat_pada: row.try_get("dibuat_pada")?,
         diubah_pada: row.try_get("diubah_pada")?,
     })
@@ -289,9 +291,20 @@ pub async fn list_fakultas(
         cached
     } else {
         let rows = sqlx::query(
-            "SELECT fakultas_id, nama_fakultas, kode_fakultas, aktif, dibuat_pada, diubah_pada
-             FROM fakultas
-             ORDER BY fakultas_id ASC",
+            "SELECT f.fakultas_id, f.nama_fakultas, f.kode_fakultas, f.aktif,
+                    d.nama AS nama_dekan, d.nip AS nip_dekan,
+                    f.dibuat_pada, f.diubah_pada
+             FROM fakultas f
+             LEFT JOIN LATERAL (
+                 SELECT p.nama, p.nip
+                 FROM pengguna p
+                 WHERE p.fakultas_id = f.fakultas_id
+                   AND p.peran = 'dekan'
+                   AND p.aktif = TRUE
+                 ORDER BY p.is_contoh ASC, p.diubah_pada DESC
+                 LIMIT 1
+             ) d ON TRUE
+             ORDER BY f.fakultas_id ASC",
         )
         .fetch_all(&state.pool)
         .await?;

@@ -251,6 +251,7 @@ pub async fn create_pengguna(
     .await?;
 
     tx.commit().await?;
+    state.cache.invalidate_fakultas();
     Ok((StatusCode::CREATED, Json(dto)))
 }
 
@@ -414,6 +415,7 @@ pub async fn update_pengguna(
     .await?;
 
     tx.commit().await?;
+    state.cache.invalidate_fakultas();
     state.cache.clear_sessions();
     Ok(Json(dto))
 }

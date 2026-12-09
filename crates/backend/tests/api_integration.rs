@@ -96,7 +96,7 @@ async fn test_login_nip_sandi_dan_pin_berhasil_serta_lockout_5_gagal() {
         let cookie_header = extract_cookies(resp.headers());
         assert!(cookie_header.contains("snbp_session="));
         let user = body_json(resp).await;
-        assert_eq!(user["peran"], "pengelola");
+        assert_eq!(user["peran"], "staff");
 
         // 2. Cek /api/auth/me dengan cookie
         let me_req = Request::builder()
@@ -1275,7 +1275,7 @@ async fn test_admin_kelola_pengguna_dan_hapus_data_contoh() {
                     "nip": "199501012020121005",
                     "email": "resmi.pengelola@gmail.com",
                     "nama": "Budi Santoso",
-                    "peran": "pengelola",
+                    "peran": "staff",
                     "kata_sandi": "Rahasia#2026",
                     "pin": "789012",
                     "aktif": true
@@ -1435,7 +1435,7 @@ async fn test_update_pengguna_reset_google_sub_dan_wajib_minimal_satu_metode_log
                     "nip": "199601012022031001",
                     "email": "awal.google@gmail.com",
                     "nama": "User Google",
-                    "peran": "pengelola",
+                    "peran": "staff",
                     "kata_sandi": null,
                     "pin": null,
                     "aktif": true
@@ -1463,7 +1463,7 @@ async fn test_update_pengguna_reset_google_sub_dan_wajib_minimal_satu_metode_log
                     "nip": "199601012022031001",
                     "email": null,
                     "nama": "User Google",
-                    "peran": "pengelola",
+                    "peran": "staff",
                     "kata_sandi": null,
                     "pin": null,
                     "aktif": true
@@ -1487,7 +1487,7 @@ async fn test_update_pengguna_reset_google_sub_dan_wajib_minimal_satu_metode_log
                     "nip": "199601012022031001",
                     "email": "baru.google@gmail.com",
                     "nama": "User Google",
-                    "peran": "pengelola",
+                    "peran": "staff",
                     "kata_sandi": null,
                     "pin": null,
                     "aktif": true
@@ -1906,7 +1906,7 @@ async fn test_kewenangan_fakultas_pengelola_vs_admin() {
                     "nip": "199202022020031004",
                     "email": "pengelola.ft@gmail.com",
                     "nama": "Pengelola Teknik",
-                    "peran": "pengelola",
+                    "peran": "kepala_program_studi",
                     "fakultas_id": 4,
                     "kata_sandi": "Teknik#2026",
                     "pin": "224466",
@@ -2146,27 +2146,30 @@ async fn test_log_riwayat_terbatas_satu_fakultas_kecuali_admin() {
             .unwrap();
         let admin_cookie = extract_cookies(app.clone().oneshot(login_admin).await.unwrap().headers());
 
-        // Buat 2 pengelola Fakultas Teknik (fakultas_id = 4) dan 1 pengelola Fakultas Kedokteran (fakultas_id = 9)
-        for (nip, email, nama, fid, sandi) in [
+        // Buat 2 pengguna Fakultas Teknik (fakultas_id = 4) dan 1 pengguna Fakultas Kedokteran (fakultas_id = 9)
+        for (nip, email, nama, fid, peran_val, sandi) in [
             (
                 "199401012020031001",
                 "ft1@example.test",
-                "Pengelola Teknik 1",
+                "Dekan Teknik 1",
                 4,
+                "dekan",
                 "Teknik1#2026",
             ),
             (
                 "199401022020031002",
                 "ft2@example.test",
-                "Pengelola Teknik 2",
+                "Wakil Dekan Teknik 2",
                 4,
+                "wakil_dekan",
                 "Teknik2#2026",
             ),
             (
                 "199401032020031003",
                 "fk1@example.test",
-                "Pengelola Kedokteran 1",
+                "Kajur Kedokteran 1",
                 9,
+                "kepala_jurusan",
                 "Kedok1#2026",
             ),
         ] {
@@ -2180,7 +2183,7 @@ async fn test_log_riwayat_terbatas_satu_fakultas_kecuali_admin() {
                         "nip": nip,
                         "email": email,
                         "nama": nama,
-                        "peran": "pengelola",
+                        "peran": peran_val,
                         "fakultas_id": fid,
                         "kata_sandi": sandi,
                         "pin": "112233",
@@ -2634,6 +2637,136 @@ async fn test_pemetaan_validator_tka_dan_predikat() {
         assert_eq!(batch_off_json["hasil"][0]["gunakan_validator_tka"], false);
         assert_eq!(batch_off_json["hasil"][0]["predikat_tka_mapel_1"], "non_prasyarat");
         assert_eq!(batch_off_json["hasil"][0]["predikat_tka_mapel_2"], "non_prasyarat");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn test_peran_fakultas_detail_dan_nama_dekan_pada_referensi_fakultas() {
+    run_isolated(|app, _pool| async move {
+        let login_admin = Request::builder()
+            .method("POST")
+            .uri("/api/auth/login-nip")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "nip": "198001012005011001",
+                    "metode": "kata_sandi",
+                    "kredensial": "AdminContoh#2026"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let admin_cookie = extract_cookies(app.clone().oneshot(login_admin).await.unwrap().headers());
+
+        // Buat pengguna untuk kelima peran tingkat fakultas
+        let peran_list = [
+            ("197501012000011001", "dekan.ft@example.test", "Prof. Dr. Ir. Ahmad Dekan", "dekan", 4),
+            ("197601012001011002", "wadek.ft@example.test", "Dr. Sari Wakil Dekan", "wakil_dekan", 4),
+            ("197701012002011003", "kajur.ft@example.test", "Dr. Budi Kepala Jurusan", "kepala_jurusan", 4),
+            ("197801012003011004", "kaprodi.ft@example.test", "Rina, M.T. Kaprodi", "kepala_program_studi", 4),
+            ("198901012015011005", "staff.ft@example.test", "Andi Staff Fakultas", "staff", 4),
+        ];
+
+        for (nip, email, nama, peran_str, fid) in peran_list {
+            let create_resp = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/api/admin/pengguna")
+                        .header(header::COOKIE, &admin_cookie)
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(
+                            json!({
+                                "nip": nip,
+                                "email": email,
+                                "nama": nama,
+                                "peran": peran_str,
+                                "fakultas_id": fid,
+                                "kata_sandi": "Fakultas#2026",
+                                "pin": "112233",
+                                "aktif": true
+                            })
+                            .to_string(),
+                        ))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(create_resp.status(), StatusCode::CREATED);
+            let body = body_json(create_resp).await;
+            assert_eq!(body["peran"], peran_str);
+            assert_eq!(body["fakultas_id"], fid);
+        }
+
+        // Login sebagai Staff Fakultas -> ditolak (403) pada endpoint admin,
+        // namun /api/referensi/fakultas mengembalikan nama_dekan & nip_dekan Fakultas TEKNIK.
+        let staff_login = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/auth/login-nip")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "nip": "198901012015011005",
+                            "metode": "kata_sandi",
+                            "kredensial": "Fakultas#2026"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(staff_login.status(), StatusCode::OK);
+        let staff_cookie = extract_cookies(staff_login.headers());
+
+        let deny_admin = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/admin/pengguna")
+                    .header(header::COOKIE, &staff_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(deny_admin.status(), StatusCode::FORBIDDEN);
+
+        let fak_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/referensi/fakultas")
+                    .header(header::COOKIE, &staff_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(fak_resp.status(), StatusCode::OK);
+        let faks = body_json(fak_resp).await;
+        let teknik = faks
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["fakultas_id"] == 4)
+            .unwrap();
+        assert_eq!(teknik["nama_dekan"], "Prof. Dr. Ir. Ahmad Dekan");
+        assert_eq!(teknik["nip_dekan"], "197501012000011001");
+        let hukum = faks
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["fakultas_id"] == 1)
+            .unwrap();
+        assert!(hukum["nama_dekan"].is_null());
     })
     .await;
 }

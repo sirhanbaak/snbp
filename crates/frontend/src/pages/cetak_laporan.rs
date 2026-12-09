@@ -223,12 +223,23 @@ fn render_sheet_header(
 
 fn render_sheet_footer(
     nama_fakultas: &str,
+    nama_dekan: Option<&str>,
+    nip_dekan: Option<&str>,
     pencetak: &str,
     dicetak_pada: &str,
 ) -> AnyView {
     let nama_fakultas = nama_fakultas.to_string();
     let pencetak = pencetak.to_string();
     let dicetak_pada = dicetak_pada.to_string();
+    let nama_dekan_opt = nama_dekan
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let nip_dekan_line = nip_dekan
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|n| format!("NIP. {n}"))
+        .unwrap_or_else(|| "NIP. ____________________________".to_string());
     view! {
         <footer class="print-sheet-footer">
             <div class="print-footer-notes">
@@ -240,7 +251,11 @@ fn render_sheet_footer(
                 <div>"Mengetahui,"</div>
                 <div class="signature-role">{format!("DEKAN FAKULTAS {}", nama_fakultas)}</div>
                 <div class="signature-line"></div>
-                <div class="signature-nip">"NIP. ____________________________"</div>
+                {match nama_dekan_opt {
+                    Some(nama) => view! { <div class="signature-name">{nama}</div> }.into_any(),
+                    None => view! { <div class="signature-name is-placeholder">"____________________________"</div> }.into_any(),
+                }}
+                <div class="signature-nip">{nip_dekan_line}</div>
             </div>
         </footer>
     }
@@ -439,6 +454,8 @@ pub fn CetakLaporanPage() -> impl IntoView {
                     nama_fakultas: nama,
                     kode_fakultas: String::new(),
                     aktif: true,
+                    nama_dekan: None,
+                    nip_dekan: None,
                     dibuat_pada: chrono::DateTime::UNIX_EPOCH,
                     diubah_pada: chrono::DateTime::UNIX_EPOCH,
                 }];
@@ -756,8 +773,13 @@ pub fn CetakLaporanPage() -> impl IntoView {
                                 None,
                                 &dicetak_str,
                             );
-                            let footer_view =
-                                render_sheet_footer(&fak_nama, &pencetak, &dicetak_str);
+                            let footer_view = render_sheet_footer(
+                                &fak_nama,
+                                fak.nama_dekan.as_deref(),
+                                fak.nip_dekan.as_deref(),
+                                &pencetak,
+                                &dicetak_str,
+                            );
 
                             let table_view = if prodi_rows.is_empty() {
                                 view! {
@@ -902,8 +924,13 @@ pub fn CetakLaporanPage() -> impl IntoView {
                                     None,
                                     &dicetak_str,
                                 );
-                                let footer_view =
-                                    render_sheet_footer(&fak_nama, &pencetak, &dicetak_str);
+                                let footer_view = render_sheet_footer(
+                                    &fak_nama,
+                                    fak.nama_dekan.as_deref(),
+                                    fak.nip_dekan.as_deref(),
+                                    &pencetak,
+                                    &dicetak_str,
+                                );
                                 out.push(
                                     view! {
                                         <section
@@ -950,7 +977,13 @@ pub fn CetakLaporanPage() -> impl IntoView {
                                 );
                                 let is_last_chunk = chunk_idx + 1 == total_chunks;
                                 let footer_view = is_last_chunk.then(|| {
-                                    render_sheet_footer(&fak_nama, &pencetak, &dicetak_str)
+                                    render_sheet_footer(
+                                        &fak_nama,
+                                        fak.nama_dekan.as_deref(),
+                                        fak.nip_dekan.as_deref(),
+                                        &pencetak,
+                                        &dicetak_str,
+                                    )
                                 });
 
                                 let prodi_col_pct = format!("{:.2}%", 75.0 / (col_slice.len() as f64));

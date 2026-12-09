@@ -52,11 +52,11 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await page.getByRole('button', { name: 'Masuk dengan NIP' }).click();
     await expect(page.getByRole('alert')).toContainText('tidak valid');
 
-    // Berhasil login NIP + Kata Sandi (Pengelola)
+    // Berhasil login NIP + Kata Sandi (Staff)
     await page.fill('#input-kredensial', PENGELOLA_PASS);
     await page.getByRole('button', { name: 'Masuk dengan NIP' }).click();
     await expect(page).toHaveURL('/');
-    await expect(page.locator('.role-pill').first()).toHaveText('Pengelola');
+    await expect(page.locator('.role-pill').first()).toHaveText('Staff');
     await page.getByRole('button', { name: 'Keluar' }).click();
     await expect(page).toHaveURL('/masuk');
 
@@ -101,10 +101,10 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
       )}&mock_email=pengelola.contoh%40gmail.com&mock_verified=true&mock_sub=sub-pengelola-e2e`,
     );
     await expect(page).toHaveURL('/');
-    await expect(page.locator('.role-pill').first()).toHaveText('Pengelola');
+    await expect(page.locator('.role-pill').first()).toHaveText('Staff');
   });
 
-  test('2. Pembatasan akses peran: Pengelola ditolak mengakses halaman Admin', async ({ page }) => {
+  test('2. Pembatasan akses peran: Staff fakultas ditolak mengakses halaman Admin', async ({ page }) => {
     await page.goto('/masuk');
     await page.fill('#input-nip', PENGELOLA_NIP);
     await page.fill('#input-kredensial', PENGELOLA_PASS);
@@ -406,6 +406,7 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
   }) => {
     const nipFak = `19930505${RUN_ID}`;
     const passFak = 'TeknikFak#2026';
+    const namaDekanTeknik = `Prof. Dr. Dekan Teknik ${RUN_ID}`;
 
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/masuk');
@@ -414,8 +415,19 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await page.getByRole('button', { name: 'Masuk dengan NIP' }).click();
     await expect(page).toHaveURL('/');
 
-    // Admin menambahkan Pengelola yang terikat pada Fakultas TEKNIK (id = 4)
+    // Admin menambahkan Dekan yang terikat pada Fakultas TEKNIK (id = 4) dan memeriksa 6 pilihan peran
     await page.goto('/admin/pengguna');
+    await page.locator('#user-peran').click();
+    const peranListbox = page.locator('#user-peran-listbox');
+    await expect(peranListbox.locator('[role="option"]')).toHaveCount(6);
+    await expect(peranListbox).toContainText('Dekan');
+    await expect(peranListbox).toContainText('Wakil Dekan');
+    await expect(peranListbox).toContainText('Kepala Jurusan');
+    await expect(peranListbox).toContainText('Kepala Program Studi');
+    await expect(peranListbox).toContainText('Staff');
+    await expect(peranListbox).toContainText('Administrator');
+    await page.keyboard.press('Escape');
+
     await page.locator('#user-fakultas').click();
     await expect(page.locator('#user-fakultas-listbox [role="option"]')).toHaveCount(10);
     await expect(
@@ -423,13 +435,16 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     ).toHaveText('TEKNIK');
     await page.keyboard.press('Escape');
     await page.fill('#user-nip', nipFak);
-    await page.fill('#user-nama', `Pengelola Teknik ${RUN_ID}`);
-    await pilihDropdown(page, 'user-peran', 'pengelola');
+    await page.fill('#user-nama', namaDekanTeknik);
+    await pilihDropdown(page, 'user-peran', 'dekan');
     await pilihDropdown(page, 'user-fakultas', '4', 'TEKNIK');
     await page.fill('#user-sandi', passFak);
     await page.getByRole('button', { name: 'Tambah Pengguna' }).click();
     await expect(page.locator('.toast-item').last()).toContainText('Pengguna baru berhasil ditambahkan');
     await expect(page.locator('.data-table')).toContainText(nipFak);
+    await expect(
+      page.locator('.data-table tbody tr', { hasText: nipFak }).locator('td').nth(2),
+    ).toHaveText('Dekan');
     await expect(
       page.locator('.data-table tbody tr', { hasText: nipFak }).locator('td').nth(3),
     ).toHaveText('TEKNIK');
@@ -495,6 +510,7 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
   }) => {
     const nipFak = `19930505${RUN_ID}`;
     const passFak = 'TeknikFak#2026';
+    const namaDekanTeknik = `Prof. Dr. Dekan Teknik ${RUN_ID}`;
 
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/masuk');
@@ -539,6 +555,8 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await expect(smaSheet).toContainText('Matriks Hasil Pemetaan Mata Pelajaran — Jalur SMA/MA');
     await expect(smaSheet).toContainText('Fakultas TEKNIK');
     await expect(smaSheet).toContainText('DEKAN FAKULTAS TEKNIK');
+    await expect(smaSheet.locator('.signature-box')).toContainText(namaDekanTeknik);
+    await expect(smaSheet.locator('.signature-box')).toContainText(`NIP. ${nipFak}`);
     await expect(smaSheet.locator('thead')).toContainText('Kurtilas — IPA');
     await expect(smaSheet.locator('thead')).toContainText('Kurtilas — IPS');
     await expect(smaSheet.locator('thead')).toContainText('Kurtilas — BAHASA');
@@ -588,6 +606,12 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await expect(page.locator('#cetak-fakultas')).toBeDisabled();
     await expect(page.locator('#cetak-fakultas')).toContainText('TEKNIK');
     await expect(page.locator('.print-sheet[data-fakultas="TEKNIK"]')).toBeVisible();
+    await expect(page.locator('.print-sheet[data-fakultas="TEKNIK"] .signature-box')).toContainText(
+      namaDekanTeknik,
+    );
+    await expect(page.locator('.print-sheet[data-fakultas="TEKNIK"] .signature-box')).toContainText(
+      `NIP. ${nipFak}`,
+    );
     await expect(page.locator('.print-sheet[data-fakultas="HUKUM"]')).toHaveCount(0);
     await expect(page.locator('.print-sheet[data-fakultas="EKONOMI DAN BISNIS"]')).toHaveCount(0);
   });

@@ -9,7 +9,9 @@ CREATE TABLE IF NOT EXISTS pengguna (
     nip VARCHAR(30) UNIQUE NOT NULL,
     email VARCHAR(255) UNIQUE,
     nama VARCHAR(150) NOT NULL,
-    peran VARCHAR(20) NOT NULL CHECK (peran IN ('administrator', 'pengelola')),
+    peran VARCHAR(32) NOT NULL CHECK (
+        peran IN ('administrator', 'dekan', 'wakil_dekan', 'kepala_jurusan', 'kepala_program_studi', 'staff')
+    ),
     kata_sandi_hash TEXT,
     pin_hash TEXT,
     google_sub VARCHAR(255) UNIQUE,
@@ -73,6 +75,9 @@ ON CONFLICT (fakultas_id) DO UPDATE SET
     kode_fakultas = EXCLUDED.kode_fakultas;
 
 DO $$
+DECLARE
+    peran_len INTEGER;
+    peran_chk RECORD;
 BEGIN
     IF NOT EXISTS (
         SELECT 1 FROM information_schema.columns
@@ -82,6 +87,50 @@ BEGIN
     ) THEN
         ALTER TABLE pengguna
             ADD COLUMN fakultas_id INTEGER NULL REFERENCES fakultas(fakultas_id) ON DELETE RESTRICT;
+    END IF;
+
+    SELECT character_maximum_length
+    INTO peran_len
+    FROM information_schema.columns
+    WHERE table_schema = current_schema()
+      AND table_name = 'pengguna'
+      AND column_name = 'peran';
+
+    IF peran_len IS NOT NULL AND peran_len < 32 THEN
+        ALTER TABLE pengguna ALTER COLUMN peran TYPE VARCHAR(32);
+    END IF;
+
+    FOR peran_chk IN
+        SELECT c.conname
+        FROM pg_constraint c
+        JOIN pg_class t ON t.oid = c.conrelid
+        JOIN pg_namespace n ON n.oid = t.relnamespace
+        WHERE n.nspname = current_schema()
+          AND t.relname = 'pengguna'
+          AND c.contype = 'c'
+          AND POSITION('peran' IN pg_get_constraintdef(c.oid)) > 0
+          AND POSITION('kepala_program_studi' IN pg_get_constraintdef(c.oid)) = 0
+    LOOP
+        EXECUTE format('ALTER TABLE pengguna DROP CONSTRAINT %I', peran_chk.conname);
+    END LOOP;
+
+    UPDATE pengguna
+    SET peran = 'staff', diubah_pada = now()
+    WHERE LOWER(TRIM(peran)) = 'pengelola';
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint c
+        JOIN pg_class t ON t.oid = c.conrelid
+        JOIN pg_namespace n ON n.oid = t.relnamespace
+        WHERE n.nspname = current_schema()
+          AND t.relname = 'pengguna'
+          AND c.contype = 'c'
+          AND POSITION('kepala_program_studi' IN pg_get_constraintdef(c.oid)) > 0
+    ) THEN
+        ALTER TABLE pengguna
+            ADD CONSTRAINT pengguna_peran_check
+            CHECK (peran IN ('administrator', 'dekan', 'wakil_dekan', 'kepala_jurusan', 'kepala_program_studi', 'staff'));
     END IF;
 END $$;
 
