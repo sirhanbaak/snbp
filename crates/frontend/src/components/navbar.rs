@@ -118,6 +118,9 @@ pub fn AppShell(children: ChildrenFn) -> impl IntoView {
                         <A href="/pemetaan/baru" attr:class="nav-link" on:click=move |_| ctx.menu_terbuka.set(false)>
                             "Buat Pemetaan Baru"
                         </A>
+                        <A href="/cetak" attr:class="nav-link" on:click=move |_| ctx.menu_terbuka.set(false)>
+                            "Cetak Matriks"
+                        </A>
                         <A href="/riwayat" attr:class="nav-link" on:click=move |_| ctx.menu_terbuka.set(false)>
                             "Log Perubahan"
                         </A>

@@ -156,9 +156,14 @@ pub fn PemetaanListPage() -> impl IntoView {
                         "Kelola pemetaan program studi dengan 1 atau maksimal 2 mata pelajaran rapor SMA/MA/SMK dan bobot penilaian (total wajib 50,00%)."
                     </p>
                 </div>
-                <A href="/pemetaan/baru" attr:class="btn btn-primary">
-                    "+ Tambah Pemetaan"
-                </A>
+                <div class="page-header-actions">
+                    <A href="/cetak" attr:class="btn btn-secondary">
+                        "Cetak Matriks"
+                    </A>
+                    <A href="/pemetaan/baru" attr:class="btn btn-primary">
+                        "+ Tambah Pemetaan"
+                    </A>
+                </div>
             </div>
 
             <BannerDataContoh tampil=ada_contoh />

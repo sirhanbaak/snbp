@@ -489,4 +489,104 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await expect(page.locator('.data-table')).toContainText(ADMIN_NIP);
     await expect(page.locator('.data-table')).toContainText(nipFak);
   });
+
+  test('7. Cetak matriks A4 lanskap per fakultas terpisah antara SMA/MA dan SMK', async ({
+    page,
+  }) => {
+    const nipFak = `19930505${RUN_ID}`;
+    const passFak = 'TeknikFak#2026';
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/masuk');
+    await page.fill('#input-nip', ADMIN_NIP);
+    await page.fill('#input-kredensial', ADMIN_PASS);
+    await page.getByRole('button', { name: 'Masuk dengan NIP' }).click();
+    await expect(page).toHaveURL('/');
+
+    // Tambah 1 pemetaan jalur SMK pada prodi INFORMATIKA (Fakultas TEKNIK)
+    await page.goto('/pemetaan/baru');
+    await pilihDropdown(page, 'select-prodi', '711071', 'INFORMATIKA');
+    await page.locator('#pilih-sekolah-smk').click();
+    await page.locator('.smk-option input[value="Teknik Otomotif"]').check();
+    await pilihDropdown(page, 'select-mapel-1', 'MAT-L');
+    await pilihDropdown(page, 'select-mapel-2', 'FIS');
+    await page.fill('#input-bobot-1', '30,00');
+    await page.fill('#input-bobot-2', '10,00');
+    await page.fill('#input-bobot-prestasi', '10,00');
+    await page.getByRole('button', { name: 'Simpan Pemetaan' }).click();
+    const modal = page.getByRole('dialog');
+    await modal.getByRole('button', { name: 'Konfirmasi & Simpan' }).click();
+    await expect(page).toHaveURL('/');
+    await expect(page.locator('.toast-item').last()).toContainText('Pemetaan berhasil disimpan');
+
+    // Buka halaman Cetak Matriks melalui sidebar
+    await page.locator('aside.sidebar').getByRole('link', { name: 'Cetak Matriks' }).click();
+    await expect(page).toHaveURL('/cetak');
+    await expect(page.locator('#btn-cetak-matriks')).toBeVisible();
+
+    // Default tab adalah Laporan SMA/MA
+    await expect(page.locator('#tab-laporan-sma')).toHaveAttribute('aria-selected', 'true');
+    await page.locator('#cetak-fakultas').click();
+    await expect(
+      page.locator('#cetak-fakultas-listbox [role="option"][data-value="4"]'),
+    ).toHaveText('TEKNIK');
+    await page.keyboard.press('Escape');
+    await pilihDropdown(page, 'cetak-fakultas', '4', 'TEKNIK');
+
+    const smaSheet = page.locator('.print-sheet[data-report-type="sma"][data-fakultas="TEKNIK"]');
+    await expect(smaSheet).toBeVisible();
+    await expect(smaSheet).toContainText('Matriks Hasil Pemetaan Mata Pelajaran — Jalur SMA/MA');
+    await expect(smaSheet).toContainText('Fakultas TEKNIK');
+    await expect(smaSheet.locator('thead')).toContainText('Kurtilas — IPA');
+    await expect(smaSheet.locator('thead')).toContainText('Kurtilas — IPS');
+    await expect(smaSheet.locator('thead')).toContainText('Kurtilas — BAHASA');
+    await expect(smaSheet.locator('thead')).toContainText('Kurtilas — AGAMA');
+    await expect(smaSheet.locator('thead')).toContainText('Tanpa Jurusan (KM)');
+    await expect(smaSheet).toContainText('INFORMATIKA');
+    await expect(smaSheet).not.toContainText('711071');
+    await expect(smaSheet).not.toContainText('Teknik Otomotif');
+
+    // Beralih ke tab Laporan SMK dan pastikan terpisah dari SMA/MA
+    await page.locator('#tab-laporan-smk').click();
+    await expect(page.locator('#tab-laporan-smk')).toHaveAttribute('aria-selected', 'true');
+
+    const smkSheet = page.locator('.print-sheet[data-report-type="smk"][data-fakultas="TEKNIK"]');
+    await expect(smkSheet).toBeVisible();
+    await expect(smkSheet).toContainText('Matriks Hasil Pemetaan Mata Pelajaran — Jalur SMK');
+    await expect(smkSheet).toContainText('Teknik Otomotif');
+    await expect(smkSheet.locator('thead')).toContainText('INFORMATIKA');
+    await expect(smkSheet.locator('thead')).not.toContainText('Kurtilas — IPA');
+
+    // Uji media cetak A4 lanskap: kontrol UI tersembunyi & tabel muat tanpa overflow horizontal
+    await page.setViewportSize({ width: 1122, height: 794 });
+    await page.emulateMedia({ media: 'print' });
+    await expect(page.locator('.topbar')).toBeHidden();
+    await expect(page.locator('.sidebar')).toBeHidden();
+    await expect(page.locator('.no-print').first()).toBeHidden();
+    await expect(smkSheet).toBeVisible();
+    const printOverflow = await page.evaluate(() => {
+      const sheet = document.querySelector('.print-sheet[data-report-type="smk"]');
+      const tbl = sheet?.querySelector('.matrix-table');
+      if (!sheet || !tbl) return true;
+      return tbl.scrollWidth > sheet.clientWidth + 2;
+    });
+    expect(printOverflow).toBe(false);
+    await page.emulateMedia({ media: 'screen' });
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    // Login sebagai Pengelola terikat Fakultas TEKNIK: pilihan fakultas terkunci ke TEKNIK
+    await page.getByRole('button', { name: 'Keluar' }).click();
+    await expect(page).toHaveURL('/masuk');
+    await page.fill('#input-nip', nipFak);
+    await page.fill('#input-kredensial', passFak);
+    await page.getByRole('button', { name: 'Masuk dengan NIP' }).click();
+    await expect(page).toHaveURL('/');
+
+    await page.goto('/cetak');
+    await expect(page.locator('#cetak-fakultas')).toBeDisabled();
+    await expect(page.locator('#cetak-fakultas')).toContainText('TEKNIK');
+    await expect(page.locator('.print-sheet[data-fakultas="TEKNIK"]')).toBeVisible();
+    await expect(page.locator('.print-sheet[data-fakultas="HUKUM"]')).toHaveCount(0);
+    await expect(page.locator('.print-sheet[data-fakultas="EKONOMI DAN BISNIS"]')).toHaveCount(0);
+  });
 });
