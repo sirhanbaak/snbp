@@ -1,4 +1,5 @@
 use crate::api;
+use crate::components::{DropdownDot, DropdownOption, DropdownSelect};
 use crate::state::{AppContext, JenisToast};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -720,46 +721,33 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                 </div>
                                 <div class="form-field">
                                     <label class="field-label" for="select-prodi">"Program Studi Tujuan"</label>
-                                    <select
-                                        id="select-prodi"
-                                        class="select"
-                                        disabled=move || edit_id.get().is_some()
-                                        prop:value=move || kode_prodi_str.get()
-                                        on:change=move |ev| {
-                                            let val = event_target_value(&ev);
-                                            kode_prodi_str.set(val.clone());
-                                            jalur_terkonfigurasi_terbuka.set(false);
-                                            muat_pemetaan_prodi(val, None);
+                                    {
+                                        let prodi_opts = Signal::derive(move || {
+                                            let selected = kode_prodi_str.get();
+                                            daftar_prodi
+                                                .get()
+                                                .into_iter()
+                                                .filter(|p| p.aktif || p.kode_prodi == selected)
+                                                .map(|p| DropdownOption::new(p.kode_prodi, p.nama_prodi))
+                                                .collect::<Vec<_>>()
+                                        });
+                                        view! {
+                                            <DropdownSelect
+                                                id="select-prodi"
+                                                value=Signal::derive(move || kode_prodi_str.get())
+                                                options=prodi_opts
+                                                placeholder=Signal::derive(|| "-- Pilih Program Studi --".to_string())
+                                                searchable=true
+                                                search_placeholder="Cari program studi..."
+                                                disabled=Signal::derive(move || edit_id.get().is_some())
+                                                on_change=Callback::new(move |val: String| {
+                                                    kode_prodi_str.set(val.clone());
+                                                    jalur_terkonfigurasi_terbuka.set(false);
+                                                    muat_pemetaan_prodi(val, None);
+                                                })
+                                            />
                                         }
-                                        required
-                                    >
-                                        <option value="" prop:selected=move || kode_prodi_str.get().is_empty()>"-- Pilih Program Studi --"</option>
-                                        <For
-                                            each=move || {
-                                                let selected = kode_prodi_str.get();
-                                                daftar_prodi
-                                                    .get()
-                                                    .into_iter()
-                                                    .filter(move |p| p.aktif || p.kode_prodi == selected)
-                                            }
-                                            key=|p| p.kode_prodi.clone()
-                                            children=move |p| {
-                                                let val = p.kode_prodi.clone();
-                                                let val_attr = val.clone();
-                                                let val_prop = val.clone();
-                                                let label = p.nama_prodi.clone();
-                                                view! {
-                                                    <option
-                                                        value=val
-                                                        selected=move || kode_prodi_str.get() == val_attr
-                                                        prop:selected=move || kode_prodi_str.get() == val_prop
-                                                    >
-                                                        {label}
-                                                    </option>
-                                                }
-                                            }
-                                        />
-                                    </select>
+                                    }
                                 </div>
                             </section>
 
@@ -1229,110 +1217,93 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                 <div class="form-grid">
                                     <div class="form-field">
                                         <label class="field-label" for="select-mapel-1">"Mata Pelajaran 1 (Wajib)"</label>
-                                        <select
-                                            id="select-mapel-1"
-                                            class="select"
-                                            disabled=move || active_jalur_keys.get().is_empty()
-                                            prop:value=move || kode_mapel_1.get()
-                                            on:change=move |ev| {
-                                                kode_mapel_1.set(event_target_value(&ev));
-                                                sinkron_ke_draf();
-                                            }
-                                        >
-                                            <option value="" prop:selected=move || kode_mapel_1.get().is_empty()>"-- Pilih Mata Pelajaran 1 --"</option>
-                                            <For
-                                                each=move || {
-                                                    let sel = kode_mapel_1.get();
-                                                    daftar_mapel
-                                                        .get()
-                                                        .into_iter()
-                                                        .filter(move |m| m.aktif || m.kode_mapel.eq_ignore_ascii_case(&sel))
-                                                }
-                                                key=|m| m.kode_mapel.clone()
-                                                children=move |m| {
-                                                    let kode = m.kode_mapel.clone();
-                                                    let kode_cmp = m.kode_mapel.clone();
-                                                    let kode_attr = m.kode_mapel.clone();
-                                                    let kode_prop = m.kode_mapel.clone();
-                                                    let disabled = move || {
-                                                        let k2 = kode_mapel_2.get();
-                                                        !k2.is_empty() && k2.eq_ignore_ascii_case(&kode_cmp)
-                                                    };
+                                        {
+                                            let mapel1_opts = Signal::derive(move || {
+                                                let sel = kode_mapel_1.get();
+                                                let k2 = kode_mapel_2.get();
+                                                let mut opts = vec![DropdownOption::new("", "-- Pilih Mata Pelajaran 1 --")];
+                                                for m in daftar_mapel
+                                                    .get()
+                                                    .into_iter()
+                                                    .filter(|m| m.aktif || m.kode_mapel.eq_ignore_ascii_case(&sel))
+                                                {
+                                                    let is_dup = !k2.is_empty() && k2.eq_ignore_ascii_case(&m.kode_mapel);
                                                     let suffix = if m.aktif { "" } else { " (Nonaktif)" };
-                                                    let label = format!("{} — {}{}", m.kode_mapel, m.nama_mapel, suffix);
-                                                    view! {
-                                                        <option
-                                                            value=kode
-                                                            disabled=disabled
-                                                            selected=move || kode_mapel_1.get().eq_ignore_ascii_case(&kode_attr)
-                                                            prop:selected=move || kode_mapel_1.get().eq_ignore_ascii_case(&kode_prop)
-                                                        >
-                                                            {label}
-                                                        </option>
+                                                    let mut opt = DropdownOption::new(
+                                                        m.kode_mapel.clone(),
+                                                        format!("{} — {}{}", m.kode_mapel, m.nama_mapel, suffix),
+                                                    )
+                                                    .with_disabled(is_dup);
+                                                    if is_dup {
+                                                        opt = opt.with_hint("Sudah dipilih sebagai Mapel 2");
                                                     }
+                                                    opts.push(opt);
                                                 }
-                                            />
-                                        </select>
+                                                opts
+                                            });
+                                            view! {
+                                                <DropdownSelect
+                                                    id="select-mapel-1"
+                                                    value=Signal::derive(move || kode_mapel_1.get())
+                                                    options=mapel1_opts
+                                                    searchable=true
+                                                    search_placeholder="Cari mata pelajaran..."
+                                                    case_insensitive_match=true
+                                                    disabled=Signal::derive(move || active_jalur_keys.get().is_empty())
+                                                    on_change=Callback::new(move |val: String| {
+                                                        kode_mapel_1.set(val);
+                                                        sinkron_ke_draf();
+                                                    })
+                                                />
+                                            }
+                                        }
                                     </div>
 
                                     <div class="form-field">
                                         <label class="field-label" for="select-mapel-2">"Mata Pelajaran 2 (Opsional)"</label>
-                                        <select
-                                            id="select-mapel-2"
-                                            class="select"
-                                            disabled=move || active_jalur_keys.get().is_empty()
-                                            prop:value=move || kode_mapel_2.get()
-                                            on:change=move |ev| {
-                                                let val = event_target_value(&ev);
-                                                kode_mapel_2.set(val.clone());
-                                                if val.trim().is_empty() {
-                                                    bobot_2_str.set("0,00".to_string());
-                                                }
-                                                sinkron_ke_draf();
-                                            }
-                                        >
-                                            <option value="" prop:selected=move || kode_mapel_2.get().is_empty()>"-- Tidak ada (hanya 1 mata pelajaran) --"</option>
-                                            <For
-                                                each=move || {
-                                                    let sel = kode_mapel_2.get();
-                                                    daftar_mapel
-                                                        .get()
-                                                        .into_iter()
-                                                        .filter(move |m| m.aktif || (!sel.is_empty() && m.kode_mapel.eq_ignore_ascii_case(&sel)))
-                                                }
-                                                key=|m| m.kode_mapel.clone()
-                                                children=move |m| {
-                                                    let kode = m.kode_mapel.clone();
-                                                    let kode_cmp = m.kode_mapel.clone();
-                                                    let kode_attr = m.kode_mapel.clone();
-                                                    let kode_prop = m.kode_mapel.clone();
-                                                    let nama = m.nama_mapel.clone();
-                                                    let aktif_m = m.aktif;
-                                                    let disabled = Memo::new(move |_| {
-                                                        let k1 = kode_mapel_1.get();
-                                                        !k1.is_empty() && k1.eq_ignore_ascii_case(&kode_cmp)
-                                                    });
-                                                    let label = move || {
-                                                        let nonaktif_suf = if aktif_m { "" } else { " (Nonaktif)" };
-                                                        if disabled.get() {
-                                                            format!("{} — {}{} (Sudah dipilih sebagai Mapel 1)", kode, nama, nonaktif_suf)
-                                                        } else {
-                                                            format!("{} — {}{}", kode, nama, nonaktif_suf)
-                                                        }
-                                                    };
-                                                    view! {
-                                                        <option
-                                                            value=m.kode_mapel.clone()
-                                                            disabled=move || disabled.get()
-                                                            selected=move || kode_mapel_2.get().eq_ignore_ascii_case(&kode_attr)
-                                                            prop:selected=move || kode_mapel_2.get().eq_ignore_ascii_case(&kode_prop)
-                                                        >
-                                                            {label}
-                                                        </option>
+                                        {
+                                            let mapel2_opts = Signal::derive(move || {
+                                                let sel = kode_mapel_2.get();
+                                                let k1 = kode_mapel_1.get();
+                                                let mut opts = vec![DropdownOption::new("", "Tidak ada (hanya 1 mata pelajaran)")];
+                                                for m in daftar_mapel
+                                                    .get()
+                                                    .into_iter()
+                                                    .filter(|m| m.aktif || (!sel.is_empty() && m.kode_mapel.eq_ignore_ascii_case(&sel)))
+                                                {
+                                                    let is_dup = !k1.is_empty() && k1.eq_ignore_ascii_case(&m.kode_mapel);
+                                                    let suffix = if m.aktif { "" } else { " (Nonaktif)" };
+                                                    let mut opt = DropdownOption::new(
+                                                        m.kode_mapel.clone(),
+                                                        format!("{} — {}{}", m.kode_mapel, m.nama_mapel, suffix),
+                                                    )
+                                                    .with_disabled(is_dup);
+                                                    if is_dup {
+                                                        opt = opt.with_hint("Sudah dipilih sebagai Mapel 1");
                                                     }
+                                                    opts.push(opt);
                                                 }
-                                            />
-                                        </select>
+                                                opts
+                                            });
+                                            view! {
+                                                <DropdownSelect
+                                                    id="select-mapel-2"
+                                                    value=Signal::derive(move || kode_mapel_2.get())
+                                                    options=mapel2_opts
+                                                    searchable=true
+                                                    search_placeholder="Cari mata pelajaran..."
+                                                    case_insensitive_match=true
+                                                    disabled=Signal::derive(move || active_jalur_keys.get().is_empty())
+                                                    on_change=Callback::new(move |val: String| {
+                                                        kode_mapel_2.set(val.clone());
+                                                        if val.trim().is_empty() {
+                                                            bobot_2_str.set("0,00".to_string());
+                                                        }
+                                                        sinkron_ke_draf();
+                                                    })
+                                                />
+                                            }
+                                        }
                                     </div>
                                 </div>
                             </section>
@@ -1413,21 +1384,29 @@ pub fn PemetaanFormPage() -> impl IntoView {
 
                                     <div class="form-field">
                                         <label class="field-label" for="select-status">"Status Pemetaan"</label>
-                                        <select
-                                            id="select-status"
-                                            class="select"
-                                            disabled=move || active_jalur_keys.get().is_empty()
-                                            prop:value=move || status.get().as_str().to_string()
-                                            on:change=move |ev| {
-                                                if let Some(st) = StatusPemetaan::dari_str(&event_target_value(&ev)) {
-                                                    status.set(st);
-                                                    sinkron_ke_draf();
-                                                }
+                                        {
+                                            let status_opts = Signal::derive(|| {
+                                                vec![
+                                                    DropdownOption::new("aktif", "Aktif").with_dot(DropdownDot::Aktif),
+                                                    DropdownOption::new("nonaktif", "Nonaktif (hentikan sementara)")
+                                                        .with_dot(DropdownDot::Nonaktif),
+                                                ]
+                                            });
+                                            view! {
+                                                <DropdownSelect
+                                                    id="select-status"
+                                                    value=Signal::derive(move || status.get().as_str().to_string())
+                                                    options=status_opts
+                                                    disabled=Signal::derive(move || active_jalur_keys.get().is_empty())
+                                                    on_change=Callback::new(move |val: String| {
+                                                        if let Some(st) = StatusPemetaan::dari_str(&val) {
+                                                            status.set(st);
+                                                            sinkron_ke_draf();
+                                                        }
+                                                    })
+                                                />
                                             }
-                                        >
-                                            <option value="aktif" prop:selected=move || status.get() == StatusPemetaan::Aktif>"Aktif"</option>
-                                            <option value="nonaktif" prop:selected=move || status.get() == StatusPemetaan::Nonaktif>"Nonaktif (hentikan sementara)"</option>
-                                        </select>
+                                        }
                                     </div>
 
                                     <div class="form-field full">

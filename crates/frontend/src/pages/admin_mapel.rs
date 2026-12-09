@@ -1,5 +1,7 @@
 use crate::api;
-use crate::components::{BadgeContoh, BannerDataContoh, ModalKonfirmasi};
+use crate::components::{
+    BadgeContoh, BannerDataContoh, DropdownDot, DropdownOption, DropdownSelect, ModalKonfirmasi,
+};
 use crate::state::{AppContext, JenisToast};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -198,10 +200,22 @@ pub fn AdminMapelPage() -> impl IntoView {
                             </div>
                             <div class="form-field">
                                 <label class="field-label" for="mapel-aktif">"Status"</label>
-                                <select id="mapel-aktif" class="select" prop:value=move || if aktif.get() { "true" } else { "false" } on:change=move |ev| aktif.set(event_target_value(&ev) == "true")>
-                                    <option value="true">"Aktif"</option>
-                                    <option value="false">"Nonaktif"</option>
-                                </select>
+                                {
+                                    let aktif_opts = Signal::derive(|| {
+                                        vec![
+                                            DropdownOption::new("true", "Aktif").with_dot(DropdownDot::Aktif),
+                                            DropdownOption::new("false", "Nonaktif").with_dot(DropdownDot::Nonaktif),
+                                        ]
+                                    });
+                                    view! {
+                                        <DropdownSelect
+                                            id="mapel-aktif"
+                                            value=Signal::derive(move || if aktif.get() { "true".to_string() } else { "false".to_string() })
+                                            options=aktif_opts
+                                            on_change=Callback::new(move |val: String| aktif.set(val == "true"))
+                                        />
+                                    }
+                                }
                             </div>
                         </div>
                         <div style="display:flex; gap:10px; margin-top:16px;">

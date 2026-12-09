@@ -1,4 +1,27 @@
-import { expect, test } from '@playwright/test';
+import { expect, Page, test } from '@playwright/test';
+
+async function pilihDropdown(
+  page: Page,
+  id: string,
+  value: string,
+  searchText?: string,
+) {
+  const trigger = page.locator(`#${id}`);
+  await expect(trigger).toBeEnabled();
+  await trigger.click();
+  const listbox = page.locator(`#${id}-listbox`);
+  await expect(listbox).toBeVisible();
+  if (searchText !== undefined) {
+    const searchInput = page.locator(`#${id}-search`);
+    await expect(searchInput).toBeVisible();
+    await searchInput.fill(searchText);
+  }
+  const opt = listbox.locator(`[role="option"][data-value="${value}"]`);
+  await expect(opt).toBeVisible();
+  await expect(opt).toBeEnabled();
+  await opt.click();
+  await expect(listbox).toBeHidden();
+}
 
 const ADMIN_NIP = '198001012005011001';
 const ADMIN_PASS = 'AdminContoh#2026';
@@ -125,8 +148,13 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
 
     // Impor Program Studi (dan verifikasi dropdown referensi fakultas)
     await page.goto('/admin/prodi');
-    await expect(page.locator('#prodi-fakultas option')).toHaveCount(10);
-    await expect(page.locator('#prodi-fakultas option[value="4"]')).toHaveText('TEKNIK');
+    await page.locator('#prodi-fakultas').click();
+    await expect(page.locator('#prodi-fakultas-listbox [role="option"]')).toHaveCount(10);
+    await expect(
+      page.locator('#prodi-fakultas-listbox [role="option"][data-value="4"]'),
+    ).toHaveText('TEKNIK');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#prodi-fakultas-listbox')).toBeHidden();
     await page.fill(
       '#csv-prodi-input',
       `kode_prodi,nama_prodi,jenjang,fakultas,aktif\n${KODE_PRODI_E2E},${NAMA_PRODI_E2E},S1,Fakultas Teknik,true`,
@@ -155,11 +183,22 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
 
     // Buka formulir pemetaan baru
     await page.goto('/pemetaan/baru');
-    await expect(page.locator('#select-prodi option[value="711071"]')).toHaveText('INFORMATIKA');
-    const prodiOption = page.locator('#select-prodi option', { hasText: NAMA_PRODI_E2E });
-    const prodiVal = await prodiOption.getAttribute('value');
+    await page.locator('#select-prodi').click();
+    await expect(page.locator('#select-prodi-listbox')).toBeVisible();
+    await expect(
+      page.locator('#select-prodi-listbox [role="option"][data-value="711071"]'),
+    ).toHaveText('INFORMATIKA');
+    await page.fill('#select-prodi-search', NAMA_PRODI_E2E);
+    const prodiOption = page.locator('#select-prodi-listbox [role="option"]', {
+      hasText: NAMA_PRODI_E2E,
+    });
+    await expect(prodiOption).toHaveCount(1);
+    const prodiVal = await prodiOption.getAttribute('data-value');
     expect(prodiVal).toBe(KODE_PRODI_E2E);
-    await page.selectOption('#select-prodi', prodiVal!);
+    await prodiOption.click();
+    await expect(page.locator('#select-prodi-listbox')).toBeHidden();
+    await expect(page.locator('#select-prodi')).toHaveAttribute('data-value', KODE_PRODI_E2E);
+    await expect(page.locator('#select-prodi')).toContainText(NAMA_PRODI_E2E);
     await expect(page.getByTestId('prodi-donut-chart')).toBeVisible();
     await expect(page.getByTestId('prodi-donut-pct')).toHaveText('0,00%');
 
@@ -204,9 +243,16 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
       'SMA/MA · Jurusan (Kurtilas) · IPA',
     );
 
-    await page.selectOption('#select-mapel-1', KODE_MAPEL_E2E);
-    // Cegah duplikasi: mapel yang dipilih di Mapel 1 harus disabled di Mapel 2
-    await expect(page.locator(`#select-mapel-2 option[value="${KODE_MAPEL_E2E}"]`)).toBeDisabled();
+    await pilihDropdown(page, 'select-mapel-1', KODE_MAPEL_E2E);
+    // Cegah duplikasi: mapel yang dipilih di Mapel 1 harus disabled & beri petunjuk di Mapel 2
+    await page.locator('#select-mapel-2').click();
+    const dupMapel2Opt = page.locator(
+      `#select-mapel-2-listbox [role="option"][data-value="${KODE_MAPEL_E2E}"]`,
+    );
+    await expect(dupMapel2Opt).toBeDisabled();
+    await expect(dupMapel2Opt).toContainText('Sudah dipilih sebagai Mapel 1');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#select-mapel-2-listbox')).toBeHidden();
 
     // Saat hanya 1 mapel dipilih, Bobot Mapel 2 harus disabled dan bernilai 0,00
     await expect(page.locator('#input-bobot-2')).toBeDisabled();
@@ -220,7 +266,7 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await expect(page.getByRole('button', { name: 'Simpan Pemetaan' })).toBeDisabled();
 
     // Pilih Mapel 2 dan uji live sum belum 100,00%
-    await page.selectOption('#select-mapel-2', 'MAT-L');
+    await pilihDropdown(page, 'select-mapel-2', 'MAT-L');
     await expect(page.locator('#input-bobot-2')).toBeEnabled();
     await page.fill('#input-bobot-1', '40,00');
     await page.fill('#input-bobot-2', '40,00');
@@ -243,7 +289,7 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
       .locator('#daftar-jurusan-smk input[value="Teknik Jaringan Komputer dan Telekomunikasi"]')
       .check();
     await expect(page.getByTestId('jalur-sekolah-terpilih')).toContainText('2 jurusan dipilih');
-    await page.selectOption('#select-mapel-1', 'MAT-L');
+    await pilihDropdown(page, 'select-mapel-1', 'MAT-L');
     await page.fill('#input-bobot-1', '75,00');
     await page.fill('#input-bobot-prestasi', '25,00');
     await expect(page.getByTestId('live-total-status')).toContainText('100,00% (Tepat & Valid)');
@@ -275,10 +321,15 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await expect(page.locator('.toast-item')).toContainText('Pemetaan berhasil disimpan');
 
     // Pencarian & filter berdasarkan prodi / mapel
-    await expect(page.locator('#filter-prodi option[value="711071"]')).toHaveText('INFORMATIKA');
+    await page.locator('#filter-prodi').click();
+    await expect(
+      page.locator('#filter-prodi-listbox [role="option"][data-value="711071"]'),
+    ).toHaveText('INFORMATIKA');
+    await page.keyboard.press('Escape');
     await page.fill('#cari-pemetaan', NAMA_PRODI_E2E);
     await expect(page.locator('.data-table tbody tr', { hasText: NAMA_PRODI_E2E })).toHaveCount(3);
-    await page.selectOption('#filter-mapel', KODE_MAPEL_E2E);
+    await pilihDropdown(page, 'filter-mapel', KODE_MAPEL_E2E);
+    await expect(page.locator('#filter-mapel')).toHaveClass(/dropdown-trigger--active/);
     const row = page.locator('.data-table tbody tr', { hasText: NAMA_PRODI_E2E });
     await expect(row).toHaveCount(1);
     await expect(row.locator('td').first()).toHaveText(NAMA_PRODI_E2E);
@@ -288,13 +339,14 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await row.getByRole('link', { name: 'Ubah' }).click();
     await expect(page).toHaveURL(/\/pemetaan\/[0-9a-f-]+\/ubah$/);
     await expect(page.locator('#select-prodi')).toBeDisabled();
-    await expect(page.locator('#select-prodi')).toHaveValue(prodiVal!);
-    await expect(page.locator('#select-mapel-1')).toHaveValue(KODE_MAPEL_E2E);
-    await expect(page.locator('#select-mapel-2')).toHaveValue('MAT-L');
+    await expect(page.locator('#select-prodi')).toHaveAttribute('data-value', prodiVal!);
+    await expect(page.locator('#select-prodi')).toContainText(NAMA_PRODI_E2E);
+    await expect(page.locator('#select-mapel-1')).toHaveAttribute('data-value', KODE_MAPEL_E2E);
+    await expect(page.locator('#select-mapel-2')).toHaveAttribute('data-value', 'MAT-L');
     await page.goto('/');
     await page.fill('#cari-pemetaan', NAMA_PRODI_E2E);
     await expect(row).toHaveCount(3);
-    await page.selectOption('#filter-mapel', KODE_MAPEL_E2E);
+    await pilihDropdown(page, 'filter-mapel', KODE_MAPEL_E2E);
     await expect(row).toHaveCount(1);
 
     // Toggle status aktif -> nonaktif
@@ -364,12 +416,16 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
 
     // Admin menambahkan Pengelola yang terikat pada Fakultas TEKNIK (id = 4)
     await page.goto('/admin/pengguna');
-    await expect(page.locator('#user-fakultas option')).toHaveCount(10);
-    await expect(page.locator('#user-fakultas option[value="4"]')).toHaveText('TEKNIK');
+    await page.locator('#user-fakultas').click();
+    await expect(page.locator('#user-fakultas-listbox [role="option"]')).toHaveCount(10);
+    await expect(
+      page.locator('#user-fakultas-listbox [role="option"][data-value="4"]'),
+    ).toHaveText('TEKNIK');
+    await page.keyboard.press('Escape');
     await page.fill('#user-nip', nipFak);
     await page.fill('#user-nama', `Pengelola Teknik ${RUN_ID}`);
-    await page.selectOption('#user-peran', 'pengelola');
-    await page.selectOption('#user-fakultas', '4');
+    await pilihDropdown(page, 'user-peran', 'pengelola');
+    await pilihDropdown(page, 'user-fakultas', '4', 'TEKNIK');
     await page.fill('#user-sandi', passFak);
     await page.getByRole('button', { name: 'Tambah Pengguna' }).click();
     await expect(page.locator('.toast-item').last()).toContainText('Pengguna baru berhasil ditambahkan');
@@ -390,16 +446,22 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
 
     // Di formulir pemetaan, prodi Fakultas Teknik (711071) tersedia sedangkan Kedokteran (711203) tidak tersedia
     await page.goto('/pemetaan/baru');
-    await expect(page.locator('#select-prodi option[value="711071"]')).toHaveText('INFORMATIKA');
-    await expect(page.locator('#select-prodi option[value="711203"]')).toHaveCount(0);
+    await page.locator('#select-prodi').click();
+    await expect(
+      page.locator('#select-prodi-listbox [role="option"][data-value="711071"]'),
+    ).toHaveText('INFORMATIKA');
+    await expect(
+      page.locator('#select-prodi-listbox [role="option"][data-value="711203"]'),
+    ).toHaveCount(0);
+    await page.keyboard.press('Escape');
 
     // Simpan 1 pemetaan prodi Teknik lalu verifikasi Log Historis hanya menampilkan perubahan satu fakultas
-    await page.selectOption('#select-prodi', '711071');
+    await pilihDropdown(page, 'select-prodi', '711071', 'INFORMATIKA');
     await page.locator('#pilih-sekolah-sma').click();
     await page.locator('#pilih-kurikulum-kurtilas').click();
     await page.locator('#pilih-jurusan-ipa').click();
-    await page.selectOption('#select-mapel-1', 'MAT-L');
-    await page.selectOption('#select-mapel-2', 'FIS');
+    await pilihDropdown(page, 'select-mapel-1', 'MAT-L');
+    await pilihDropdown(page, 'select-mapel-2', 'FIS');
     await page.fill('#input-bobot-1', '50,00');
     await page.fill('#input-bobot-2', '30,00');
     await page.fill('#input-bobot-prestasi', '20,00');

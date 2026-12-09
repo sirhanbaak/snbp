@@ -1,5 +1,7 @@
 use crate::api;
-use crate::components::{BadgeContoh, BannerDataContoh, ModalKonfirmasi};
+use crate::components::{
+    BadgeContoh, BannerDataContoh, DropdownDot, DropdownOption, DropdownSelect, ModalKonfirmasi,
+};
 use crate::state::{AppContext, JenisToast};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -227,55 +229,61 @@ pub fn AdminProdiPage() -> impl IntoView {
                             </div>
                             <div class="form-field">
                                 <label class="field-label" for="prodi-fakultas">"Fakultas (Referensi)"</label>
-                                <select
-                                    id="prodi-fakultas"
-                                    class="select"
-                                    required
-                                    prop:value=move || fakultas_id_str.get()
-                                    on:change=move |ev| {
-                                        let val = event_target_value(&ev);
-                                        fakultas_id_str.set(val.clone());
-                                        if let Ok(fid) = val.parse::<i32>() {
-                                            if let Some(found) = daftar_fakultas.get_untracked().into_iter().find(|f| f.fakultas_id == fid) {
-                                                fakultas.set(found.nama_fakultas);
-                                            }
+                                {
+                                    let prodi_fak_opts = Signal::derive(move || {
+                                        let cur = fakultas_id_str.get();
+                                        let mut opts = vec![DropdownOption::new("", "-- Pilih Fakultas --")];
+                                        for f in daftar_fakultas
+                                            .get()
+                                            .into_iter()
+                                            .filter(|f| f.aktif || f.fakultas_id.to_string() == cur)
+                                        {
+                                            opts.push(DropdownOption::new(
+                                                f.fakultas_id.to_string(),
+                                                f.nama_fakultas,
+                                            ));
                                         }
+                                        opts
+                                    });
+                                    view! {
+                                        <DropdownSelect
+                                            id="prodi-fakultas"
+                                            value=Signal::derive(move || fakultas_id_str.get())
+                                            options=prodi_fak_opts
+                                            searchable=true
+                                            search_placeholder="Cari fakultas..."
+                                            on_change=Callback::new(move |val: String| {
+                                                fakultas_id_str.set(val.clone());
+                                                if let Ok(fid) = val.parse::<i32>() {
+                                                    if let Some(found) = daftar_fakultas.get_untracked().into_iter().find(|f| f.fakultas_id == fid) {
+                                                        fakultas.set(found.nama_fakultas);
+                                                    }
+                                                } else {
+                                                    fakultas.set(String::new());
+                                                }
+                                            })
+                                        />
                                     }
-                                >
-                                    <option value="" prop:selected=move || fakultas_id_str.get().is_empty()>"-- Pilih Fakultas --"</option>
-                                    <For
-                                        each=move || {
-                                            let cur = fakultas_id_str.get();
-                                            daftar_fakultas
-                                                .get()
-                                                .into_iter()
-                                                .filter(move |f| f.aktif || f.fakultas_id.to_string() == cur)
-                                        }
-                                        key=|f| f.fakultas_id
-                                        children=move |f| {
-                                            let val = f.fakultas_id.to_string();
-                                            let val_attr = val.clone();
-                                            let val_prop = val.clone();
-                                            let label = f.nama_fakultas.clone();
-                                            view! {
-                                                <option
-                                                    value=val
-                                                    selected=move || fakultas_id_str.get() == val_attr
-                                                    prop:selected=move || fakultas_id_str.get() == val_prop
-                                                >
-                                                    {label}
-                                                </option>
-                                            }
-                                        }
-                                    />
-                                </select>
+                                }
                             </div>
                             <div class="form-field">
                                 <label class="field-label" for="prodi-aktif">"Status"</label>
-                                <select id="prodi-aktif" class="select" prop:value=move || if aktif.get() { "true" } else { "false" } on:change=move |ev| aktif.set(event_target_value(&ev) == "true")>
-                                    <option value="true">"Aktif"</option>
-                                    <option value="false">"Nonaktif"</option>
-                                </select>
+                                {
+                                    let aktif_opts = Signal::derive(|| {
+                                        vec![
+                                            DropdownOption::new("true", "Aktif").with_dot(DropdownDot::Aktif),
+                                            DropdownOption::new("false", "Nonaktif").with_dot(DropdownDot::Nonaktif),
+                                        ]
+                                    });
+                                    view! {
+                                        <DropdownSelect
+                                            id="prodi-aktif"
+                                            value=Signal::derive(move || if aktif.get() { "true".to_string() } else { "false".to_string() })
+                                            options=aktif_opts
+                                            on_change=Callback::new(move |val: String| aktif.set(val == "true"))
+                                        />
+                                    }
+                                }
                             </div>
                         </div>
                         <div style="display:flex; gap:10px; margin-top:16px;">

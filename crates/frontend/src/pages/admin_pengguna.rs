@@ -1,5 +1,7 @@
 use crate::api;
-use crate::components::{BadgeContoh, BannerDataContoh, ModalKonfirmasi};
+use crate::components::{
+    BadgeContoh, BannerDataContoh, DropdownDot, DropdownOption, DropdownSelect, ModalKonfirmasi,
+};
 use crate::state::{AppContext, JenisToast};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -68,6 +70,13 @@ pub fn AdminPenggunaPage() -> impl IntoView {
         } else {
             fakultas_id_str.get_untracked().trim().parse::<i32>().ok()
         };
+        if peran_val != Peran::Administrator && fakultas_id.is_none() {
+            ctx.push_toast(
+                JenisToast::Galat,
+                "Fakultas wajib dipilih untuk akun Pengelola.",
+            );
+            return;
+        }
         sedang_simpan.set(true);
         let id_opt = edit_id.get_untracked();
         let input = PenggunaInput {
@@ -177,75 +186,74 @@ pub fn AdminPenggunaPage() -> impl IntoView {
                             </div>
                             <div class="form-field">
                                 <label class="field-label" for="user-peran">"Peran"</label>
-                                <select
-                                    id="user-peran"
-                                    class="select"
-                                    prop:value=move || peran.get().as_str().to_string()
-                                    on:change=move |ev| {
-                                        if let Some(p) = Peran::dari_str(&event_target_value(&ev)) {
-                                            peran.set(p);
-                                            if p == Peran::Administrator {
-                                                fakultas_id_str.set(String::new());
-                                            }
-                                        }
+                                {
+                                    let peran_opts = Signal::derive(|| {
+                                        vec![
+                                            DropdownOption::new("pengelola", "Pengelola"),
+                                            DropdownOption::new("administrator", "Administrator"),
+                                        ]
+                                    });
+                                    view! {
+                                        <DropdownSelect
+                                            id="user-peran"
+                                            value=Signal::derive(move || peran.get().as_str().to_string())
+                                            options=peran_opts
+                                            on_change=Callback::new(move |val: String| {
+                                                if let Some(p) = Peran::dari_str(&val) {
+                                                    peran.set(p);
+                                                    if p == Peran::Administrator {
+                                                        fakultas_id_str.set(String::new());
+                                                    }
+                                                }
+                                            })
+                                        />
                                     }
-                                >
-                                    <option value="pengelola" prop:selected=move || peran.get() == Peran::Pengelola>"Pengelola"</option>
-                                    <option value="administrator" prop:selected=move || peran.get() == Peran::Administrator>"Administrator"</option>
-                                </select>
+                                }
                             </div>
                             <div class="form-field">
                                 <label class="field-label" for="user-fakultas">"Fakultas (Kewenangan Prodi)"</label>
-                                <select
-                                    id="user-fakultas"
-                                    class="select"
-                                    disabled=move || peran.get() == Peran::Administrator
-                                    required=move || peran.get() == Peran::Pengelola
-                                    prop:value=move || {
+                                {
+                                    let fak_opts = Signal::derive(move || {
+                                        let cur = fakultas_id_str.get();
+                                        let mut opts = vec![DropdownOption::new("", "-- Pilih Fakultas --")];
+                                        for f in daftar_fakultas
+                                            .get()
+                                            .into_iter()
+                                            .filter(|f| f.aktif || f.fakultas_id.to_string() == cur)
+                                        {
+                                            opts.push(DropdownOption::new(
+                                                f.fakultas_id.to_string(),
+                                                f.nama_fakultas,
+                                            ));
+                                        }
+                                        opts
+                                    });
+                                    let fak_placeholder = Signal::derive(move || {
                                         if peran.get() == Peran::Administrator {
-                                            String::new()
+                                            "Semua Fakultas (Kewenangan Administrator)".to_string()
                                         } else {
-                                            fakultas_id_str.get()
+                                            "-- Pilih Fakultas --".to_string()
                                         }
+                                    });
+                                    view! {
+                                        <DropdownSelect
+                                            id="user-fakultas"
+                                            value=Signal::derive(move || {
+                                                if peran.get() == Peran::Administrator {
+                                                    String::new()
+                                                } else {
+                                                    fakultas_id_str.get()
+                                                }
+                                            })
+                                            options=fak_opts
+                                            placeholder=fak_placeholder
+                                            disabled=Signal::derive(move || peran.get() == Peran::Administrator)
+                                            searchable=true
+                                            search_placeholder="Cari fakultas..."
+                                            on_change=Callback::new(move |val: String| fakultas_id_str.set(val))
+                                        />
                                     }
-                                    on:change=move |ev| fakultas_id_str.set(event_target_value(&ev))
-                                >
-                                    <option
-                                        value=""
-                                        prop:selected=move || peran.get() == Peran::Administrator || fakultas_id_str.get().is_empty()
-                                    >
-                                        {move || if peran.get() == Peran::Administrator {
-                                            "Semua Fakultas (Kewenangan Administrator)"
-                                        } else {
-                                            "-- Pilih Fakultas --"
-                                        }}
-                                    </option>
-                                    <For
-                                        each=move || {
-                                            let cur = fakultas_id_str.get();
-                                            daftar_fakultas
-                                                .get()
-                                                .into_iter()
-                                                .filter(move |f| f.aktif || f.fakultas_id.to_string() == cur)
-                                        }
-                                        key=|f| f.fakultas_id
-                                        children=move |f| {
-                                            let val = f.fakultas_id.to_string();
-                                            let val_attr = val.clone();
-                                            let val_prop = val.clone();
-                                            let label = f.nama_fakultas.clone();
-                                            view! {
-                                                <option
-                                                    value=val
-                                                    selected=move || peran.get() != Peran::Administrator && fakultas_id_str.get() == val_attr
-                                                    prop:selected=move || peran.get() != Peran::Administrator && fakultas_id_str.get() == val_prop
-                                                >
-                                                    {label}
-                                                </option>
-                                            }
-                                        }
-                                    />
-                                </select>
+                                }
                                 <span class="field-hint">
                                     {move || if peran.get() == Peran::Administrator {
                                         "Administrator berwenang mengelola seluruh program studi di semua fakultas."
@@ -268,10 +276,22 @@ pub fn AdminPenggunaPage() -> impl IntoView {
                             </div>
                             <div class="form-field">
                                 <label class="field-label" for="user-aktif">"Status Akun"</label>
-                                <select id="user-aktif" class="select" prop:value=move || if aktif.get() { "true" } else { "false" } on:change=move |ev| aktif.set(event_target_value(&ev) == "true")>
-                                    <option value="true">"Aktif"</option>
-                                    <option value="false">"Nonaktif"</option>
-                                </select>
+                                {
+                                    let aktif_opts = Signal::derive(|| {
+                                        vec![
+                                            DropdownOption::new("true", "Aktif").with_dot(DropdownDot::Aktif),
+                                            DropdownOption::new("false", "Nonaktif").with_dot(DropdownDot::Nonaktif),
+                                        ]
+                                    });
+                                    view! {
+                                        <DropdownSelect
+                                            id="user-aktif"
+                                            value=Signal::derive(move || if aktif.get() { "true".to_string() } else { "false".to_string() })
+                                            options=aktif_opts
+                                            on_change=Callback::new(move |val: String| aktif.set(val == "true"))
+                                        />
+                                    }
+                                }
                             </div>
                         </div>
                         <div style="display:flex; gap:10px; margin-top:16px;">

@@ -1,5 +1,7 @@
 use crate::api;
-use crate::components::{BadgeContoh, BannerDataContoh, ModalKonfirmasi};
+use crate::components::{
+    BadgeContoh, BannerDataContoh, DropdownDot, DropdownOption, DropdownSelect, ModalKonfirmasi,
+};
 use crate::state::{AppContext, JenisToast};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -157,81 +159,110 @@ pub fn PemetaanListPage() -> impl IntoView {
                     </div>
                     <div class="form-field">
                         <label class="field-label" for="filter-prodi">"Program Studi"</label>
-                        <select
-                            id="filter-prodi"
-                            class="select"
-                            prop:value=move || filter_prodi.get()
-                            on:change=move |ev| {
-                                filter_prodi.set(event_target_value(&ev));
-                                muat_pemetaan.run(());
-                            }
-                        >
-                            <option value="">"Semua Program Studi"</option>
-                            <For
-                                each=move || daftar_prodi.get()
-                                key=|p| p.kode_prodi.clone()
-                                children=move |p| {
-                                    let val = p.kode_prodi.clone();
-                                    let label = p.nama_prodi.clone();
-                                    view! { <option value=val>{label}</option> }
+                        {
+                            let prodi_filter_opts = Signal::derive(move || {
+                                let mut opts = vec![DropdownOption::new("", "Semua Program Studi")];
+                                for p in daftar_prodi.get() {
+                                    opts.push(DropdownOption::new(p.kode_prodi, p.nama_prodi));
                                 }
-                            />
-                        </select>
+                                opts
+                            });
+                            view! {
+                                <DropdownSelect
+                                    id="filter-prodi"
+                                    value=Signal::derive(move || filter_prodi.get())
+                                    options=prodi_filter_opts
+                                    searchable=true
+                                    search_placeholder="Cari program studi..."
+                                    highlight_active=true
+                                    inactive_value=""
+                                    on_change=Callback::new(move |val: String| {
+                                        filter_prodi.set(val);
+                                        muat_pemetaan.run(());
+                                    })
+                                />
+                            }
+                        }
                     </div>
                     <div class="form-field">
                         <label class="field-label" for="filter-mapel">"Mata Pelajaran"</label>
-                        <select
-                            id="filter-mapel"
-                            class="select"
-                            prop:value=move || filter_mapel.get()
-                            on:change=move |ev| {
-                                filter_mapel.set(event_target_value(&ev));
-                                muat_pemetaan.run(());
-                            }
-                        >
-                            <option value="">"Semua Mata Pelajaran"</option>
-                            <For
-                                each=move || daftar_mapel.get()
-                                key=|m| m.kode_mapel.clone()
-                                children=move |m| {
-                                    let val = m.kode_mapel.clone();
-                                    let label = format!("{} — {}", m.kode_mapel, m.nama_mapel);
-                                    view! { <option value=val>{label}</option> }
+                        {
+                            let mapel_filter_opts = Signal::derive(move || {
+                                let mut opts = vec![DropdownOption::new("", "Semua Mata Pelajaran")];
+                                for m in daftar_mapel.get() {
+                                    opts.push(DropdownOption::new(
+                                        m.kode_mapel.clone(),
+                                        format!("{} — {}", m.kode_mapel, m.nama_mapel),
+                                    ));
                                 }
-                            />
-                        </select>
+                                opts
+                            });
+                            view! {
+                                <DropdownSelect
+                                    id="filter-mapel"
+                                    value=Signal::derive(move || filter_mapel.get())
+                                    options=mapel_filter_opts
+                                    searchable=true
+                                    search_placeholder="Cari mata pelajaran..."
+                                    highlight_active=true
+                                    inactive_value=""
+                                    on_change=Callback::new(move |val: String| {
+                                        filter_mapel.set(val);
+                                        muat_pemetaan.run(());
+                                    })
+                                />
+                            }
+                        }
                     </div>
                     <div class="form-field">
                         <label class="field-label" for="filter-jenis-sekolah">"Jenis Sekolah"</label>
-                        <select
-                            id="filter-jenis-sekolah"
-                            class="select"
-                            prop:value=move || filter_jenis_sekolah.get()
-                            on:change=move |ev| {
-                                filter_jenis_sekolah.set(event_target_value(&ev));
-                                muat_pemetaan.run(());
+                        {
+                            let sekolah_opts = Signal::derive(|| {
+                                vec![
+                                    DropdownOption::new("semua", "Semua Jenis Sekolah"),
+                                    DropdownOption::new("SMA", "SMA/MA"),
+                                    DropdownOption::new("SMK", "SMK"),
+                                ]
+                            });
+                            view! {
+                                <DropdownSelect
+                                    id="filter-jenis-sekolah"
+                                    value=Signal::derive(move || filter_jenis_sekolah.get())
+                                    options=sekolah_opts
+                                    highlight_active=true
+                                    inactive_value="semua"
+                                    on_change=Callback::new(move |val: String| {
+                                        filter_jenis_sekolah.set(val);
+                                        muat_pemetaan.run(());
+                                    })
+                                />
                             }
-                        >
-                            <option value="semua">"Semua Jenis Sekolah"</option>
-                            <option value="SMA">"SMA/MA"</option>
-                            <option value="SMK">"SMK"</option>
-                        </select>
+                        }
                     </div>
                     <div class="form-field">
                         <label class="field-label" for="filter-status">"Status"</label>
-                        <select
-                            id="filter-status"
-                            class="select"
-                            prop:value=move || filter_status.get()
-                            on:change=move |ev| {
-                                filter_status.set(event_target_value(&ev));
-                                muat_pemetaan.run(());
+                        {
+                            let status_filter_opts = Signal::derive(|| {
+                                vec![
+                                    DropdownOption::new("semua", "Semua Status"),
+                                    DropdownOption::new("aktif", "Aktif").with_dot(DropdownDot::Aktif),
+                                    DropdownOption::new("nonaktif", "Nonaktif").with_dot(DropdownDot::Nonaktif),
+                                ]
+                            });
+                            view! {
+                                <DropdownSelect
+                                    id="filter-status"
+                                    value=Signal::derive(move || filter_status.get())
+                                    options=status_filter_opts
+                                    highlight_active=true
+                                    inactive_value="semua"
+                                    on_change=Callback::new(move |val: String| {
+                                        filter_status.set(val);
+                                        muat_pemetaan.run(());
+                                    })
+                                />
                             }
-                        >
-                            <option value="semua">"Semua Status"</option>
-                            <option value="aktif">"Aktif"</option>
-                            <option value="nonaktif">"Nonaktif"</option>
-                        </select>
+                        }
                     </div>
                 </div>
                 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">

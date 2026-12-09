@@ -1,4 +1,5 @@
 use crate::api;
+use crate::components::{DropdownOption, DropdownSelect};
 use crate::state::{AppContext, JenisToast};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -94,42 +95,60 @@ pub fn RiwayatPage() -> impl IntoView {
                     <Show when=is_admin>
                         <div class="form-field">
                             <label class="field-label" for="filter-tabel">"Tabel Target"</label>
-                            <select
-                                id="filter-tabel"
-                                class="select"
-                                prop:value=move || filter_tabel.get()
-                                on:change=move |ev| {
-                                    filter_tabel.set(event_target_value(&ev));
-                                    muat_riwayat.run(());
+                            {
+                                let tabel_opts = Signal::derive(|| {
+                                    vec![
+                                        DropdownOption::new("semua", "Semua Tabel"),
+                                        DropdownOption::new("pemetaan_mapel", "Pemetaan Mapel"),
+                                        DropdownOption::new("program_studi", "Program Studi"),
+                                        DropdownOption::new("fakultas", "Fakultas"),
+                                        DropdownOption::new("mata_pelajaran", "Mata Pelajaran"),
+                                        DropdownOption::new("pengguna", "Pengguna"),
+                                    ]
+                                });
+                                view! {
+                                    <DropdownSelect
+                                        id="filter-tabel"
+                                        value=Signal::derive(move || filter_tabel.get())
+                                        options=tabel_opts
+                                        highlight_active=true
+                                        inactive_value="semua"
+                                        on_change=Callback::new(move |val: String| {
+                                            filter_tabel.set(val);
+                                            muat_riwayat.run(());
+                                        })
+                                    />
                                 }
-                            >
-                                <option value="semua">"Semua Tabel"</option>
-                                <option value="pemetaan_mapel">"Pemetaan Mapel"</option>
-                                <option value="program_studi">"Program Studi"</option>
-                                <option value="fakultas">"Fakultas"</option>
-                                <option value="mata_pelajaran">"Mata Pelajaran"</option>
-                                <option value="pengguna">"Pengguna"</option>
-                            </select>
+                            }
                         </div>
                     </Show>
                     <div class="form-field">
                         <label class="field-label" for="filter-aksi">"Aksi"</label>
-                        <select
-                            id="filter-aksi"
-                            class="select"
-                            prop:value=move || filter_aksi.get()
-                            on:change=move |ev| {
-                                filter_aksi.set(event_target_value(&ev));
-                                muat_riwayat.run(());
+                        {
+                            let aksi_opts = Signal::derive(|| {
+                                vec![
+                                    DropdownOption::new("semua", "Semua Aksi"),
+                                    DropdownOption::new("TAMBAH", "TAMBAH"),
+                                    DropdownOption::new("UBAH", "UBAH"),
+                                    DropdownOption::new("UBAH_STATUS", "UBAH_STATUS"),
+                                    DropdownOption::new("HAPUS", "HAPUS"),
+                                    DropdownOption::new("IMPOR", "IMPOR"),
+                                ]
+                            });
+                            view! {
+                                <DropdownSelect
+                                    id="filter-aksi"
+                                    value=Signal::derive(move || filter_aksi.get())
+                                    options=aksi_opts
+                                    highlight_active=true
+                                    inactive_value="semua"
+                                    on_change=Callback::new(move |val: String| {
+                                        filter_aksi.set(val);
+                                        muat_riwayat.run(());
+                                    })
+                                />
                             }
-                        >
-                            <option value="semua">"Semua Aksi"</option>
-                            <option value="TAMBAH">"TAMBAH"</option>
-                            <option value="UBAH">"UBAH"</option>
-                            <option value="UBAH_STATUS">"UBAH_STATUS"</option>
-                            <option value="HAPUS">"HAPUS"</option>
-                            <option value="IMPOR">"IMPOR"</option>
-                        </select>
+                        }
                     </div>
                 </div>
             </div>
