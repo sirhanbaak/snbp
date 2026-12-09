@@ -167,9 +167,9 @@ pub async fn seed_data_contoh(pool: &PgPool) -> Result<(), anyhow::Error> {
              ON CONFLICT (kode_prodi, jenis_sekolah, COALESCE(kurikulum_sma, ''), COALESCE(jurusan_sma, ''), COALESCE(jurusan_smk, '')) DO NOTHING",
         )
         .bind(pid)
-        .bind(Decimal::from_str("45.00")?)
-        .bind(Decimal::from_str("35.00")?)
-        .bind(Decimal::from_str("20.00")?)
+        .bind(Decimal::from_str("22.50")?)
+        .bind(Decimal::from_str("17.50")?)
+        .bind(Decimal::from_str("10.00")?)
         .bind(pengelola_id)
         .execute(&mut *tx)
         .await?;
@@ -187,9 +187,9 @@ pub async fn seed_data_contoh(pool: &PgPool) -> Result<(), anyhow::Error> {
              ON CONFLICT (kode_prodi, jenis_sekolah, COALESCE(kurikulum_sma, ''), COALESCE(jurusan_sma, ''), COALESCE(jurusan_smk, '')) DO NOTHING",
         )
         .bind(pid)
-        .bind(Decimal::from_str("80.00")?)
+        .bind(Decimal::from_str("40.00")?)
         .bind(Decimal::from_str("0.00")?)
-        .bind(Decimal::from_str("20.00")?)
+        .bind(Decimal::from_str("10.00")?)
         .bind(admin_id)
         .execute(&mut *tx)
         .await?;

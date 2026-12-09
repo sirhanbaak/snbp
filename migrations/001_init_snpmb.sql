@@ -267,19 +267,19 @@ CREATE TABLE IF NOT EXISTS pemetaan_mapel (
         kode_mapel_2 IS NULL OR kode_mapel_2 <> kode_mapel_1
     ),
     CONSTRAINT pemetaan_bobot_1_rentang_chk CHECK (
-        bobot_mapel_1 >= 0.00 AND bobot_mapel_1 <= 100.00
+        bobot_mapel_1 >= 0.00 AND bobot_mapel_1 <= 50.00
     ),
     CONSTRAINT pemetaan_bobot_2_rentang_chk CHECK (
-        bobot_mapel_2 >= 0.00 AND bobot_mapel_2 <= 100.00
+        bobot_mapel_2 >= 0.00 AND bobot_mapel_2 <= 50.00
     ),
     CONSTRAINT pemetaan_bobot_prestasi_rentang_chk CHECK (
-        bobot_prestasi >= 0.00 AND bobot_prestasi <= 100.00
+        bobot_prestasi >= 0.00 AND bobot_prestasi <= 50.00
     ),
     CONSTRAINT pemetaan_satu_mapel_bobot_2_nol_chk CHECK (
         kode_mapel_2 IS NOT NULL OR bobot_mapel_2 = 0.00
     ),
-    CONSTRAINT pemetaan_total_bobot_100_chk CHECK (
-        (bobot_mapel_1 + bobot_mapel_2 + bobot_prestasi) = 100.00
+    CONSTRAINT pemetaan_total_bobot_50_chk CHECK (
+        (bobot_mapel_1 + bobot_mapel_2 + bobot_prestasi) = 50.00
     )
 );
 
@@ -380,6 +380,90 @@ BEGIN
 
     DELETE FROM pemetaan_mapel
     WHERE LOWER(TRIM(COALESCE(jurusan_smk, ''))) = LOWER('Produk atau Projek Kreatif dan Kewirausahaan');
+
+    -- Migrasi aturan total pembobotan dari 100,00% menjadi 50,00%
+    ALTER TABLE pemetaan_mapel DROP CONSTRAINT IF EXISTS pemetaan_total_bobot_100_chk;
+    FOR chk_def IN
+        SELECT c.conname
+        FROM pg_constraint c
+        JOIN pg_class t ON t.oid = c.conrelid
+        JOIN pg_namespace n ON n.oid = t.relnamespace
+        WHERE n.nspname = current_schema()
+          AND t.relname = 'pemetaan_mapel'
+          AND c.conname IN (
+              'pemetaan_bobot_1_rentang_chk',
+              'pemetaan_bobot_2_rentang_chk',
+              'pemetaan_bobot_prestasi_rentang_chk'
+          )
+          AND POSITION('100' IN pg_get_constraintdef(c.oid)) > 0
+    LOOP
+        EXECUTE format('ALTER TABLE pemetaan_mapel DROP CONSTRAINT IF EXISTS %I', chk_def);
+    END LOOP;
+
+    UPDATE pemetaan_mapel
+    SET
+        bobot_mapel_1 = ROUND(bobot_mapel_1 / 2.0, 2),
+        bobot_mapel_2 = CASE
+            WHEN kode_mapel_2 IS NULL THEN 0.00
+            ELSE ROUND(bobot_mapel_2 / 2.0, 2)
+        END,
+        bobot_prestasi = 50.00
+            - ROUND(bobot_mapel_1 / 2.0, 2)
+            - (CASE WHEN kode_mapel_2 IS NULL THEN 0.00 ELSE ROUND(bobot_mapel_2 / 2.0, 2) END),
+        diubah_pada = now()
+    WHERE (bobot_mapel_1 + bobot_mapel_2 + bobot_prestasi) = 100.00;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint c
+        JOIN pg_class t ON t.oid = c.conrelid
+        JOIN pg_namespace n ON n.oid = t.relnamespace
+        WHERE n.nspname = current_schema()
+          AND t.relname = 'pemetaan_mapel'
+          AND c.conname = 'pemetaan_bobot_1_rentang_chk'
+    ) THEN
+        ALTER TABLE pemetaan_mapel
+            ADD CONSTRAINT pemetaan_bobot_1_rentang_chk
+            CHECK (bobot_mapel_1 >= 0.00 AND bobot_mapel_1 <= 50.00);
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint c
+        JOIN pg_class t ON t.oid = c.conrelid
+        JOIN pg_namespace n ON n.oid = t.relnamespace
+        WHERE n.nspname = current_schema()
+          AND t.relname = 'pemetaan_mapel'
+          AND c.conname = 'pemetaan_bobot_2_rentang_chk'
+    ) THEN
+        ALTER TABLE pemetaan_mapel
+            ADD CONSTRAINT pemetaan_bobot_2_rentang_chk
+            CHECK (bobot_mapel_2 >= 0.00 AND bobot_mapel_2 <= 50.00);
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint c
+        JOIN pg_class t ON t.oid = c.conrelid
+        JOIN pg_namespace n ON n.oid = t.relnamespace
+        WHERE n.nspname = current_schema()
+          AND t.relname = 'pemetaan_mapel'
+          AND c.conname = 'pemetaan_bobot_prestasi_rentang_chk'
+    ) THEN
+        ALTER TABLE pemetaan_mapel
+            ADD CONSTRAINT pemetaan_bobot_prestasi_rentang_chk
+            CHECK (bobot_prestasi >= 0.00 AND bobot_prestasi <= 50.00);
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint c
+        JOIN pg_class t ON t.oid = c.conrelid
+        JOIN pg_namespace n ON n.oid = t.relnamespace
+        WHERE n.nspname = current_schema()
+          AND t.relname = 'pemetaan_mapel'
+          AND c.conname = 'pemetaan_total_bobot_50_chk'
+    ) THEN
+        ALTER TABLE pemetaan_mapel
+            ADD CONSTRAINT pemetaan_total_bobot_50_chk
+            CHECK ((bobot_mapel_1 + bobot_mapel_2 + bobot_prestasi) = 50.00);
+    END IF;
 END $$;
 
 CREATE UNIQUE INDEX IF NOT EXISTS pemetaan_mapel_prodi_jalur_unik_idx

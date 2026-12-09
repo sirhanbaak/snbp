@@ -7,13 +7,13 @@ use std::str::FromStr;
 pub fn parse_bobot_desimal(raw: &str) -> Result<Decimal, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err("Bobot wajib diisi (0,00 sampai 100,00).".to_string());
+        return Err("Bobot wajib diisi (0,00 sampai 50,00).".to_string());
     }
 
     // Tolak tanda '+' atau eksponen/karakter tak lazim, hanya izinkan angka dengan koma atau titik
     let normalized = trimmed.replace(',', ".");
     if normalized.starts_with('+') {
-        return Err("Format bobot tidak valid. Gunakan angka 0,00 sampai 100,00.".to_string());
+        return Err("Format bobot tidak valid. Gunakan angka 0,00 sampai 50,00.".to_string());
     }
     if normalized.matches('.').count() > 1 {
         return Err(format!(
@@ -22,12 +22,12 @@ pub fn parse_bobot_desimal(raw: &str) -> Result<Decimal, String> {
     }
 
     let val = Decimal::from_str(&normalized).map_err(|_| {
-        format!("Bobot \"{trimmed}\" bukan angka desimal yang valid (contoh: 45,50).")
+        format!("Bobot \"{trimmed}\" bukan angka desimal yang valid (contoh: 25,50).")
     })?;
 
-    if val.is_sign_negative() || val > Decimal::new(10_000, 2) {
+    if val.is_sign_negative() || val > Decimal::new(5_000, 2) {
         return Err(format!(
-            "Bobot \"{trimmed}\" berada di luar rentang 0,00 sampai 100,00%."
+            "Bobot \"{trimmed}\" berada di luar rentang 0,00 sampai 50,00%."
         ));
     }
 
@@ -182,18 +182,18 @@ pub fn validasi_pemetaan(input: &PemetaanInput) -> Result<PemetaanTervalidasi, V
 
     if let (Some(v1), Some(v2), Some(vp)) = (b1, b2, bp) {
         let total = hitung_total_bobot(v1, v2, vp);
-        let seratus = Decimal::new(10_000, 2);
-        if total != seratus {
-            let selisih = seratus - total;
+        let lima_puluh = Decimal::new(5_000, 2);
+        if total != lima_puluh {
+            let selisih = lima_puluh - total;
             if selisih.is_sign_positive() {
                 errors.push(format!(
-                    "Jumlah ketiga bobot saat ini {}% (kurang {}% untuk mencapai tepat 100,00%).",
+                    "Jumlah ketiga bobot saat ini {}% (kurang {}% untuk mencapai tepat 50,00%).",
                     format_bobot_id(total),
                     format_bobot_id(selisih)
                 ));
             } else {
                 errors.push(format!(
-                    "Jumlah ketiga bobot saat ini {}% (kelebihan {}% dari 100,00%).",
+                    "Jumlah ketiga bobot saat ini {}% (kelebihan {}% dari 50,00%).",
                     format_bobot_id(total),
                     format_bobot_id(-selisih)
                 ));
@@ -294,9 +294,9 @@ mod tests {
             jurusan_smk: jurusan_smk.map(str::to_string),
             kode_mapel_1: "MAT-L".to_string(),
             kode_mapel_2: None,
-            bobot_mapel_1: "70,00".to_string(),
+            bobot_mapel_1: "35,00".to_string(),
             bobot_mapel_2: "0,00".to_string(),
-            bobot_prestasi: "30,00".to_string(),
+            bobot_prestasi: "15,00".to_string(),
             status: StatusPemetaan::Aktif,
             catatan: None,
         }
@@ -394,16 +394,16 @@ mod tests {
         assert!(parse_bobot_desimal("33.333").is_err());
         assert!(parse_bobot_desimal("33.330").is_err());
         assert!(parse_bobot_desimal("-0.01").is_err());
-        assert!(parse_bobot_desimal("100.01").is_err());
+        assert!(parse_bobot_desimal("50.01").is_err());
         assert!(parse_bobot_desimal("").is_err());
 
-        let v1 = parse_bobot_desimal("50,5").expect("50,5 harus valid");
-        assert_eq!(v1, Decimal::from_str("50.50").unwrap());
-        assert_eq!(format_bobot_id(v1), "50,50");
+        let v1 = parse_bobot_desimal("25,5").expect("25,5 harus valid");
+        assert_eq!(v1, Decimal::from_str("25.50").unwrap());
+        assert_eq!(format_bobot_id(v1), "25,50");
 
-        let v2 = parse_bobot_desimal("100,00").expect("100,00 harus valid");
-        assert_eq!(v2, Decimal::from_str("100.00").unwrap());
-        assert_eq!(format_bobot_id(v2), "100,00");
+        let v2 = parse_bobot_desimal("50,00").expect("50,00 harus valid");
+        assert_eq!(v2, Decimal::from_str("50.00").unwrap());
+        assert_eq!(format_bobot_id(v2), "50,00");
     }
 
     #[test]
@@ -418,9 +418,9 @@ mod tests {
             jurusan_smk: None,
             kode_mapel_1: "MAT-L".to_string(),
             kode_mapel_2: None,
-            bobot_mapel_1: "60.00".to_string(),
-            bobot_mapel_2: "10.00".to_string(),
-            bobot_prestasi: "30.00".to_string(),
+            bobot_mapel_1: "30.00".to_string(),
+            bobot_mapel_2: "5.00".to_string(),
+            bobot_prestasi: "15.00".to_string(),
             status: StatusPemetaan::Aktif,
             catatan: None,
         };
@@ -436,9 +436,9 @@ mod tests {
             jurusan_smk: None,
             kode_mapel_1: "MAT-L".to_string(),
             kode_mapel_2: Some("   ".to_string()),
-            bobot_mapel_1: "70,00".to_string(),
+            bobot_mapel_1: "35,00".to_string(),
             bobot_mapel_2: "0,00".to_string(),
-            bobot_prestasi: "30,00".to_string(),
+            bobot_prestasi: "15,00".to_string(),
             status: StatusPemetaan::Aktif,
             catatan: None,
         };
@@ -449,7 +449,7 @@ mod tests {
     }
 
     #[test]
-    fn test_tolak_mapel_sama_dan_jumlah_tidak_tepat_100() {
+    fn test_tolak_mapel_sama_dan_jumlah_tidak_tepat_50() {
         let prodi_id = Uuid::nil();
         let duplikat = PemetaanInput {
             program_studi_id: Some(prodi_id),
@@ -460,9 +460,9 @@ mod tests {
             jurusan_smk: Some("Teknik Mesin".to_string()),
             kode_mapel_1: "FIS".to_string(),
             kode_mapel_2: Some("fis".to_string()),
-            bobot_mapel_1: "40.00".to_string(),
-            bobot_mapel_2: "40.00".to_string(),
-            bobot_prestasi: "20.00".to_string(),
+            bobot_mapel_1: "20.00".to_string(),
+            bobot_mapel_2: "20.00".to_string(),
+            bobot_prestasi: "10.00".to_string(),
             status: StatusPemetaan::Aktif,
             catatan: None,
         };
@@ -478,9 +478,9 @@ mod tests {
             jurusan_smk: None,
             kode_mapel_1: "MAT-L".to_string(),
             kode_mapel_2: Some("FIS".to_string()),
-            bobot_mapel_1: "40.00".to_string(),
-            bobot_mapel_2: "40.00".to_string(),
-            bobot_prestasi: "19.99".to_string(),
+            bobot_mapel_1: "20.00".to_string(),
+            bobot_mapel_2: "20.00".to_string(),
+            bobot_prestasi: "9.99".to_string(),
             status: StatusPemetaan::Aktif,
             catatan: None,
         };
@@ -488,7 +488,7 @@ mod tests {
         assert!(err_kurang.iter().any(|m| m.contains("kurang 0,01%")));
 
         let lebih = PemetaanInput {
-            bobot_prestasi: "20.01".to_string(),
+            bobot_prestasi: "10.01".to_string(),
             ..kurang
         };
         let err_lebih = validasi_pemetaan(&lebih).unwrap_err();
@@ -503,14 +503,14 @@ mod tests {
             jurusan_smk: None,
             kode_mapel_1: "MAT-L".to_string(),
             kode_mapel_2: Some("FIS".to_string()),
-            bobot_mapel_1: "45,50".to_string(),
-            bobot_mapel_2: "34,50".to_string(),
-            bobot_prestasi: "20,00".to_string(),
+            bobot_mapel_1: "22,50".to_string(),
+            bobot_mapel_2: "17,50".to_string(),
+            bobot_prestasi: "10,00".to_string(),
             status: StatusPemetaan::Aktif,
             catatan: Some(" Peminatan MIPA ".to_string()),
         };
-        let parsed = validasi_pemetaan(&valid_dua).expect("2 mapel total 100,00 harus valid");
-        assert_eq!(parsed.bobot_mapel_1, Decimal::from_str("45.50").unwrap());
+        let parsed = validasi_pemetaan(&valid_dua).expect("2 mapel total 50,00 harus valid");
+        assert_eq!(parsed.bobot_mapel_1, Decimal::from_str("22.50").unwrap());
         assert_eq!(parsed.catatan.as_deref(), Some("Peminatan MIPA"));
     }
 

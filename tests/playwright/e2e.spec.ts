@@ -265,18 +265,18 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     ).toBeVisible();
     await expect(page.getByRole('button', { name: 'Simpan Pemetaan' })).toBeDisabled();
 
-    // Pilih Mapel 2 dan uji live sum belum 100,00%
+    // Pilih Mapel 2 dan uji live sum belum 50,00%
     await pilihDropdown(page, 'select-mapel-2', 'MAT-L');
     await expect(page.locator('#input-bobot-2')).toBeEnabled();
-    await page.fill('#input-bobot-1', '40,00');
-    await page.fill('#input-bobot-2', '40,00');
-    await page.fill('#input-bobot-prestasi', '19,99');
-    await expect(page.getByTestId('live-total-status')).toContainText('99,99%');
+    await page.fill('#input-bobot-1', '20,00');
+    await page.fill('#input-bobot-2', '20,00');
+    await page.fill('#input-bobot-prestasi', '9,99');
+    await expect(page.getByTestId('live-total-status')).toContainText('49,99%');
     await expect(page.getByRole('button', { name: 'Simpan Pemetaan' })).toBeDisabled();
 
-    // Perbaiki menjadi tepat 100,00%
-    await page.fill('#input-bobot-prestasi', '20,00');
-    await expect(page.getByTestId('live-total-status')).toContainText('100,00% (Tepat & Valid)');
+    // Perbaiki menjadi tepat 50,00%
+    await page.fill('#input-bobot-prestasi', '10,00');
+    await expect(page.getByTestId('live-total-status')).toContainText('50,00% (Tepat & Valid)');
     await expect(page.getByTestId('prodi-donut-pct')).toHaveText('1,82%');
 
     // Tambahkan 2 jurusan SMK sekaligus dengan pemetaan mapel & bobot seragam pada Prodi yang sama
@@ -290,9 +290,9 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
       .check();
     await expect(page.getByTestId('jalur-sekolah-terpilih')).toContainText('2 jurusan dipilih');
     await pilihDropdown(page, 'select-mapel-1', 'MAT-L');
-    await page.fill('#input-bobot-1', '75,00');
-    await page.fill('#input-bobot-prestasi', '25,00');
-    await expect(page.getByTestId('live-total-status')).toContainText('100,00% (Tepat & Valid)');
+    await page.fill('#input-bobot-1', '37,50');
+    await page.fill('#input-bobot-prestasi', '12,50');
+    await expect(page.getByTestId('live-total-status')).toContainText('50,00% (Tepat & Valid)');
     await expect(page.getByTestId('prodi-donut-pct')).toHaveText('5,45%');
     await expect(page.getByTestId('daftar-jalur-terkonfigurasi')).toContainText(
       'Jalur yang Dikonfigurasi untuk Prodi Ini (3)',
@@ -462,9 +462,9 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await page.locator('#pilih-jurusan-ipa').click();
     await pilihDropdown(page, 'select-mapel-1', 'MAT-L');
     await pilihDropdown(page, 'select-mapel-2', 'FIS');
-    await page.fill('#input-bobot-1', '50,00');
-    await page.fill('#input-bobot-2', '30,00');
-    await page.fill('#input-bobot-prestasi', '20,00');
+    await page.fill('#input-bobot-1', '25,00');
+    await page.fill('#input-bobot-2', '15,00');
+    await page.fill('#input-bobot-prestasi', '10,00');
     await page.getByRole('button', { name: 'Simpan Pemetaan' }).click();
     const modal = page.getByRole('dialog');
     await modal.getByRole('button', { name: 'Konfirmasi & Simpan' }).click();

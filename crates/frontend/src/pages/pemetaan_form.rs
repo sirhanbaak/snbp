@@ -30,8 +30,9 @@ fn dec_to_pct_width(val: Option<Decimal>) -> String {
     let clamped = val
         .unwrap_or(Decimal::ZERO)
         .max(Decimal::ZERO)
-        .min(Decimal::new(10_000, 2));
-    format!("{clamped}%")
+        .min(Decimal::new(5_000, 2));
+    let scaled = (clamped * Decimal::from(2)).min(Decimal::new(10_000, 2));
+    format!("{scaled}%")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -178,9 +179,9 @@ pub fn PemetaanFormPage() -> impl IntoView {
 
     let kode_mapel_1 = RwSignal::new(String::new());
     let kode_mapel_2 = RwSignal::new(String::new());
-    let bobot_1_str = RwSignal::new("50,00".to_string());
+    let bobot_1_str = RwSignal::new("25,00".to_string());
     let bobot_2_str = RwSignal::new("0,00".to_string());
-    let bobot_p_str = RwSignal::new("50,00".to_string());
+    let bobot_p_str = RwSignal::new("25,00".to_string());
     let status = RwSignal::new(StatusPemetaan::Aktif);
     let catatan = RwSignal::new(String::new());
 
@@ -226,9 +227,9 @@ pub fn PemetaanFormPage() -> impl IntoView {
     let reset_editor_kosong = move || {
         kode_mapel_1.set(String::new());
         kode_mapel_2.set(String::new());
-        bobot_1_str.set("50,00".to_string());
+        bobot_1_str.set("25,00".to_string());
         bobot_2_str.set("0,00".to_string());
-        bobot_p_str.set("50,00".to_string());
+        bobot_p_str.set("25,00".to_string());
         status.set(StatusPemetaan::Aktif);
         catatan.set(String::new());
     };
@@ -1196,7 +1197,7 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                                                                 {if sudah_tersimpan { "Tersimpan" } else { "Draf Baru" }}
                                                                             </span>
                                                                             <span class=if valid { "badge badge-aktif" } else { "badge badge-nonaktif" }>
-                                                                                {if valid { "Valid 100,00%" } else { "Perlu dilengkapi" }}
+                                                                                {if valid { "Valid 50,00%" } else { "Perlu dilengkapi" }}
                                                                             </span>
                                                                         </div>
                                                                         <div class="field-hint mono" style="margin-top:4px;">{ringkas_mapel}</div>
@@ -1348,7 +1349,7 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                 <div class="step-header" style="justify-content:space-between; flex-wrap:wrap;">
                                     <div style="display:flex; align-items:center; gap:10px;">
                                         <span class="step-num">"4"</span>
-                                        <h2 class="section-title" style="margin:0;">"Atur Bobot Penilaian (Total Wajib 100,00%)"</h2>
+                                        <h2 class="section-title" style="margin:0;">"Atur Bobot Penilaian (Total Wajib 50,00%)"</h2>
                                     </div>
                                     <span class="active-track-pill">
                                         {move || active_track_pill_label.get()}
@@ -1465,21 +1466,21 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                     <div class="meter-header">
                                         <strong class="meter-title">"Meteran Bobot Langsung"</strong>
                                         {move || {
-                                            let seratus = Decimal::new(10_000, 2);
+                                            let lima_puluh = Decimal::new(5_000, 2);
                                             match live_total.get() {
-                                                Some(tot) if tot == seratus => view! {
+                                                Some(tot) if tot == lima_puluh => view! {
                                                     <span class="badge meter-status-ok mono" data-testid="live-total-status">
-                                                        "Total Bobot: 100,00% (Tepat & Valid)"
+                                                        "Total Bobot: 50,00% (Tepat & Valid)"
                                                     </span>
                                                 }.into_any(),
-                                                Some(tot) if tot < seratus => view! {
+                                                Some(tot) if tot < lima_puluh => view! {
                                                     <span class="badge meter-status-warn mono" data-testid="live-total-status">
-                                                        {format!("Total Bobot: {}% (Kurang {}%)", format_bobot_id(tot), format_bobot_id(seratus - tot))}
+                                                        {format!("Total Bobot: {}% (Kurang {}%)", format_bobot_id(tot), format_bobot_id(lima_puluh - tot))}
                                                     </span>
                                                 }.into_any(),
                                                 Some(tot) => view! {
                                                     <span class="badge meter-status-err mono" data-testid="live-total-status">
-                                                        {format!("Total Bobot: {}% (Kelebihan {}%)", format_bobot_id(tot), format_bobot_id(tot - seratus))}
+                                                        {format!("Total Bobot: {}% (Kelebihan {}%)", format_bobot_id(tot), format_bobot_id(tot - lima_puluh))}
                                                     </span>
                                                 }.into_any(),
                                                 None => view! {
@@ -1492,13 +1493,13 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                     </div>
                                     <div class="meter-bar" aria-hidden="true">
                                         <div class="meter-seg-1 mono" style:width=move || dec_to_pct_width(parsed_1.get().ok())>
-                                            {move || parsed_1.get().ok().filter(|&v| v >= Decimal::new(1200, 2)).map(|v| format!("{}%", format_bobot_id(v))).unwrap_or_default()}
+                                            {move || parsed_1.get().ok().filter(|&v| v >= Decimal::new(600, 2)).map(|v| format!("{}%", format_bobot_id(v))).unwrap_or_default()}
                                         </div>
                                         <div class="meter-seg-2 mono" style:width=move || dec_to_pct_width(parsed_2.get().ok())>
-                                            {move || parsed_2.get().ok().filter(|&v| v >= Decimal::new(1200, 2)).map(|v| format!("{}%", format_bobot_id(v))).unwrap_or_default()}
+                                            {move || parsed_2.get().ok().filter(|&v| v >= Decimal::new(600, 2)).map(|v| format!("{}%", format_bobot_id(v))).unwrap_or_default()}
                                         </div>
                                         <div class="meter-seg-p mono" style:width=move || dec_to_pct_width(parsed_p.get().ok())>
-                                            {move || parsed_p.get().ok().filter(|&v| v >= Decimal::new(1200, 2)).map(|v| format!("{}%", format_bobot_id(v))).unwrap_or_default()}
+                                            {move || parsed_p.get().ok().filter(|&v| v >= Decimal::new(600, 2)).map(|v| format!("{}%", format_bobot_id(v))).unwrap_or_default()}
                                         </div>
                                     </div>
                                     <div class="meter-legend">
@@ -1795,7 +1796,7 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                             <div style="font-size:0.8125rem; display:flex; flex-direction:column; gap:2px;">
                                                 <span>{format!("Mapel 1: {m1} ({}%)", d.bobot_1_str)}</span>
                                                 <span>{format!("Mapel 2: {m2}")}</span>
-                                                <span class="mono">{format!("Prestasi: {}% · Total: 100,00%", d.bobot_p_str)}</span>
+                                                <span class="mono">{format!("Prestasi: {}% · Total: 50,00%", d.bobot_p_str)}</span>
                                             </div>
                                         </div>
                                     }

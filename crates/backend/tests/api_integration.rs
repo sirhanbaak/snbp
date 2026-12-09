@@ -335,9 +335,9 @@ async fn test_crud_pemetaan_pencarian_filter_dan_riwayat() {
                     "jurusan_sma": "IPA",
                     "kode_mapel_1": "MAT-L",
                     "kode_mapel_2": "EKO",
-                    "bobot_mapel_1": "50,00",
-                    "bobot_mapel_2": "30,00",
-                    "bobot_prestasi": "20,00",
+                    "bobot_mapel_1": "25,00",
+                    "bobot_mapel_2": "15,00",
+                    "bobot_prestasi": "10,00",
                     "status": "aktif",
                     "catatan": "Pemetaan awal SI"
                 })
@@ -349,7 +349,7 @@ async fn test_crud_pemetaan_pencarian_filter_dan_riwayat() {
         let created = body_json(create_resp).await;
         let pemetaan_id = created["id"].as_str().unwrap().to_string();
         assert_eq!(created["kode_prodi"], "SI-S1");
-        assert_eq!(created["bobot_mapel_1"], "50.00");
+        assert_eq!(created["bobot_mapel_1"], "25.00");
 
         // 2. Cari & filter berdasarkan prodi / mapel / status
         let list_req = Request::builder()
@@ -377,9 +377,9 @@ async fn test_crud_pemetaan_pencarian_filter_dan_riwayat() {
                     "jurusan_sma": null,
                     "kode_mapel_1": "MAT-L",
                     "kode_mapel_2": null,
-                    "bobot_mapel_1": "75,50",
+                    "bobot_mapel_1": "37,50",
                     "bobot_mapel_2": "0,00",
-                    "bobot_prestasi": "24,50",
+                    "bobot_prestasi": "12,50",
                     "status": "aktif",
                     "catatan": "Diubah ke 1 mapel"
                 })
@@ -389,7 +389,7 @@ async fn test_crud_pemetaan_pencarian_filter_dan_riwayat() {
         let update_resp = app.clone().oneshot(update_req).await.unwrap();
         assert_eq!(update_resp.status(), StatusCode::OK);
         let updated = body_json(update_resp).await;
-        assert_eq!(updated["bobot_mapel_1"], "75.50");
+        assert_eq!(updated["bobot_mapel_1"], "37.50");
         assert!(updated["kode_mapel_2"].is_null());
 
         // 4. Toggle status ke nonaktif -> aktif
@@ -476,9 +476,9 @@ async fn test_api_tolak_bobot_mapel_2_non_nol_jika_satu_mapel() {
                     "jurusan_sma": "IPA",
                     "kode_mapel_1": "BIO",
                     "kode_mapel_2": null,
-                    "bobot_mapel_1": "60.00",
-                    "bobot_mapel_2": "10.00",
-                    "bobot_prestasi": "30.00",
+                    "bobot_mapel_1": "30.00",
+                    "bobot_mapel_2": "5.00",
+                    "bobot_prestasi": "15.00",
                     "status": "aktif",
                     "catatan": null
                 })
@@ -527,9 +527,9 @@ async fn test_api_tolak_mapel_duplikat_dan_mapel_non_referensi() {
                     "jurusan_sma": "IPA",
                     "kode_mapel_1": "BIO",
                     "kode_mapel_2": "BIO",
-                    "bobot_mapel_1": "50.00",
-                    "bobot_mapel_2": "30.00",
-                    "bobot_prestasi": "20.00",
+                    "bobot_mapel_1": "25.00",
+                    "bobot_mapel_2": "15.00",
+                    "bobot_prestasi": "10.00",
                     "status": "aktif",
                     "catatan": null
                 })
@@ -555,9 +555,9 @@ async fn test_api_tolak_mapel_duplikat_dan_mapel_non_referensi() {
                     "jurusan_smk": "Teknik Mesin",
                     "kode_mapel_1": "TIDAK-ADA",
                     "kode_mapel_2": null,
-                    "bobot_mapel_1": "80.00",
+                    "bobot_mapel_1": "40.00",
                     "bobot_mapel_2": "0.00",
-                    "bobot_prestasi": "20.00",
+                    "bobot_prestasi": "10.00",
                     "status": "aktif",
                     "catatan": null
                 })
@@ -604,9 +604,9 @@ async fn test_pemetaan_jenis_sekolah_dan_jurusan_unik_per_jalur() {
             "jurusan_sma": "IPA",
             "kode_mapel_1": "MAT-L",
             "kode_mapel_2": "FIS",
-            "bobot_mapel_1": "50,00",
-            "bobot_mapel_2": "30,00",
-            "bobot_prestasi": "20,00",
+            "bobot_mapel_1": "25,00",
+            "bobot_mapel_2": "15,00",
+            "bobot_prestasi": "10,00",
             "status": "aktif",
             "catatan": null
         });
@@ -633,9 +633,9 @@ async fn test_pemetaan_jenis_sekolah_dan_jurusan_unik_per_jalur() {
             "jurusan_sma": "AGAMA",
             "kode_mapel_1": "BING",
             "kode_mapel_2": null,
-            "bobot_mapel_1": "80,00",
+            "bobot_mapel_1": "40,00",
             "bobot_mapel_2": "0,00",
-            "bobot_prestasi": "20,00",
+            "bobot_prestasi": "10,00",
             "status": "aktif",
             "catatan": null
         });
@@ -671,9 +671,9 @@ async fn test_pemetaan_jenis_sekolah_dan_jurusan_unik_per_jalur() {
                             "jurusan_sma": null,
                             "kode_mapel_1": "MAT-L",
                             "kode_mapel_2": null,
-                            "bobot_mapel_1": "80,00",
+                            "bobot_mapel_1": "40,00",
                             "bobot_mapel_2": "0,00",
-                            "bobot_prestasi": "20,00",
+                            "bobot_prestasi": "10,00",
                             "status": "aktif",
                             "catatan": null
                         })
@@ -694,9 +694,9 @@ async fn test_pemetaan_jenis_sekolah_dan_jurusan_unik_per_jalur() {
             "jurusan_smk": "Pengembangan Perangkat Lunak dan Gim",
             "kode_mapel_1": "BING",
             "kode_mapel_2": null,
-            "bobot_mapel_1": "70,00",
+            "bobot_mapel_1": "35,00",
             "bobot_mapel_2": "0,00",
-            "bobot_prestasi": "30,00",
+            "bobot_prestasi": "15,00",
             "status": "aktif",
             "catatan": null
         });
@@ -733,9 +733,9 @@ async fn test_pemetaan_jenis_sekolah_dan_jurusan_unik_per_jalur() {
                             "jurusan_smk": "Teknik Jaringan Komputer dan Telekomunikasi",
                             "kode_mapel_1": "MAT-L",
                             "kode_mapel_2": null,
-                            "bobot_mapel_1": "75,00",
+                            "bobot_mapel_1": "37,50",
                             "bobot_mapel_2": "0,00",
-                            "bobot_prestasi": "25,00",
+                            "bobot_prestasi": "12,50",
                             "status": "aktif",
                             "catatan": null
                         })
@@ -796,9 +796,9 @@ async fn test_pemetaan_jenis_sekolah_dan_jurusan_unik_per_jalur() {
                 "jurusan_sma": null,
                 "kode_mapel_1": "BIO",
                 "kode_mapel_2": null,
-                "bobot_mapel_1": "80,00",
+                "bobot_mapel_1": "40,00",
                 "bobot_mapel_2": "0,00",
-                "bobot_prestasi": "20,00",
+                "bobot_prestasi": "10,00",
                 "status": "aktif",
                 "catatan": null
             }),
@@ -809,9 +809,9 @@ async fn test_pemetaan_jenis_sekolah_dan_jurusan_unik_per_jalur() {
                 "jurusan_sma": null,
                 "kode_mapel_1": "BIO",
                 "kode_mapel_2": null,
-                "bobot_mapel_1": "80,00",
+                "bobot_mapel_1": "40,00",
                 "bobot_mapel_2": "0,00",
-                "bobot_prestasi": "20,00",
+                "bobot_prestasi": "10,00",
                 "status": "aktif",
                 "catatan": null
             }),
@@ -823,9 +823,9 @@ async fn test_pemetaan_jenis_sekolah_dan_jurusan_unik_per_jalur() {
                 "jurusan_smk": "Teknik Mesin",
                 "kode_mapel_1": "BIO",
                 "kode_mapel_2": null,
-                "bobot_mapel_1": "80,00",
+                "bobot_mapel_1": "40,00",
                 "bobot_mapel_2": "0,00",
-                "bobot_prestasi": "20,00",
+                "bobot_prestasi": "10,00",
                 "status": "aktif",
                 "catatan": null
             }),
@@ -837,9 +837,9 @@ async fn test_pemetaan_jenis_sekolah_dan_jurusan_unik_per_jalur() {
                 "jurusan_smk": null,
                 "kode_mapel_1": "BIO",
                 "kode_mapel_2": null,
-                "bobot_mapel_1": "80,00",
+                "bobot_mapel_1": "40,00",
                 "bobot_mapel_2": "0,00",
-                "bobot_prestasi": "20,00",
+                "bobot_prestasi": "10,00",
                 "status": "aktif",
                 "catatan": null
             }),
@@ -851,9 +851,9 @@ async fn test_pemetaan_jenis_sekolah_dan_jurusan_unik_per_jalur() {
                 "jurusan_smk": "Jurusan Tidak Resmi",
                 "kode_mapel_1": "BIO",
                 "kode_mapel_2": null,
-                "bobot_mapel_1": "80,00",
+                "bobot_mapel_1": "40,00",
                 "bobot_mapel_2": "0,00",
-                "bobot_prestasi": "20,00",
+                "bobot_prestasi": "10,00",
                 "status": "aktif",
                 "catatan": null
             }),
@@ -865,9 +865,9 @@ async fn test_pemetaan_jenis_sekolah_dan_jurusan_unik_per_jalur() {
                 "jurusan_smk": "Teknik Mesin",
                 "kode_mapel_1": "BIO",
                 "kode_mapel_2": null,
-                "bobot_mapel_1": "80,00",
+                "bobot_mapel_1": "40,00",
                 "bobot_mapel_2": "0,00",
-                "bobot_prestasi": "20,00",
+                "bobot_prestasi": "10,00",
                 "status": "aktif",
                 "catatan": null
             }),
@@ -925,9 +925,9 @@ async fn test_batch_upsert_pemetaan_multi_jalur_per_prodi() {
                     "jurusan_sma": "IPA",
                     "kode_mapel_1": "MAT-L",
                     "kode_mapel_2": "FIS",
-                    "bobot_mapel_1": "50,00",
-                    "bobot_mapel_2": "30,00",
-                    "bobot_prestasi": "20,00",
+                    "bobot_mapel_1": "25,00",
+                    "bobot_mapel_2": "15,00",
+                    "bobot_prestasi": "10,00",
                     "status": "aktif",
                     "catatan": null
                 },
@@ -938,9 +938,9 @@ async fn test_batch_upsert_pemetaan_multi_jalur_per_prodi() {
                     "jurusan_sma": null,
                     "kode_mapel_1": "MAT-L",
                     "kode_mapel_2": null,
-                    "bobot_mapel_1": "80,00",
+                    "bobot_mapel_1": "40,00",
                     "bobot_mapel_2": "0,00",
-                    "bobot_prestasi": "20,00",
+                    "bobot_prestasi": "10,00",
                     "status": "aktif",
                     "catatan": null
                 },
@@ -952,9 +952,9 @@ async fn test_batch_upsert_pemetaan_multi_jalur_per_prodi() {
                     "jurusan_smk": "Pengembangan Perangkat Lunak dan Gim",
                     "kode_mapel_1": "BING",
                     "kode_mapel_2": null,
-                    "bobot_mapel_1": "70,00",
+                    "bobot_mapel_1": "35,00",
                     "bobot_mapel_2": "0,00",
-                    "bobot_prestasi": "30,00",
+                    "bobot_prestasi": "15,00",
                     "status": "aktif",
                     "catatan": null
                 }
@@ -989,9 +989,9 @@ async fn test_batch_upsert_pemetaan_multi_jalur_per_prodi() {
                     "jurusan_sma": "IPA",
                     "kode_mapel_1": "MAT-L",
                     "kode_mapel_2": "FIS",
-                    "bobot_mapel_1": "50,00",
-                    "bobot_mapel_2": "30,00",
-                    "bobot_prestasi": "20,00",
+                    "bobot_mapel_1": "25,00",
+                    "bobot_mapel_2": "15,00",
+                    "bobot_prestasi": "10,00",
                     "status": "aktif",
                     "catatan": null
                 },
@@ -1002,9 +1002,9 @@ async fn test_batch_upsert_pemetaan_multi_jalur_per_prodi() {
                     "jurusan_sma": null,
                     "kode_mapel_1": "MAT-L",
                     "kode_mapel_2": null,
-                    "bobot_mapel_1": "75,00",
+                    "bobot_mapel_1": "37,50",
                     "bobot_mapel_2": "0,00",
-                    "bobot_prestasi": "25,00",
+                    "bobot_prestasi": "12,50",
                     "status": "aktif",
                     "catatan": "Diperbarui lewat batch"
                 },
@@ -1016,9 +1016,9 @@ async fn test_batch_upsert_pemetaan_multi_jalur_per_prodi() {
                     "jurusan_smk": "Teknik Mesin",
                     "kode_mapel_1": "FIS",
                     "kode_mapel_2": null,
-                    "bobot_mapel_1": "80,00",
+                    "bobot_mapel_1": "40,00",
                     "bobot_mapel_2": "0,00",
-                    "bobot_prestasi": "20,00",
+                    "bobot_prestasi": "10,00",
                     "status": "aktif",
                     "catatan": null
                 }
@@ -1055,9 +1055,9 @@ async fn test_batch_upsert_pemetaan_multi_jalur_per_prodi() {
                     "jurusan_smk": "Animasi",
                     "kode_mapel_1": "BING",
                     "kode_mapel_2": null,
-                    "bobot_mapel_1": "80,00",
+                    "bobot_mapel_1": "40,00",
                     "bobot_mapel_2": "0,00",
-                    "bobot_prestasi": "20,00",
+                    "bobot_prestasi": "10,00",
                     "status": "aktif",
                     "catatan": null
                 },
@@ -1068,9 +1068,9 @@ async fn test_batch_upsert_pemetaan_multi_jalur_per_prodi() {
                     "jurusan_sma": "BAHASA",
                     "kode_mapel_1": "BING",
                     "kode_mapel_2": null,
-                    "bobot_mapel_1": "50,00",
+                    "bobot_mapel_1": "25,00",
                     "bobot_mapel_2": "0,00",
-                    "bobot_prestasi": "40,00",
+                    "bobot_prestasi": "20,00",
                     "status": "aktif",
                     "catatan": null
                 }
@@ -1112,9 +1112,9 @@ async fn test_batch_upsert_pemetaan_multi_jalur_per_prodi() {
                     "jurusan_smk": "Animasi",
                     "kode_mapel_1": "BING",
                     "kode_mapel_2": null,
-                    "bobot_mapel_1": "80,00",
+                    "bobot_mapel_1": "40,00",
                     "bobot_mapel_2": "0,00",
-                    "bobot_prestasi": "20,00",
+                    "bobot_prestasi": "10,00",
                     "status": "aktif",
                     "catatan": null
                 },
@@ -1126,9 +1126,9 @@ async fn test_batch_upsert_pemetaan_multi_jalur_per_prodi() {
                     "jurusan_smk": "Animasi",
                     "kode_mapel_1": "MAT-L",
                     "kode_mapel_2": null,
-                    "bobot_mapel_1": "70,00",
+                    "bobot_mapel_1": "35,00",
                     "bobot_mapel_2": "0,00",
-                    "bobot_prestasi": "30,00",
+                    "bobot_prestasi": "15,00",
                     "status": "aktif",
                     "catatan": null
                 }
@@ -1600,9 +1600,9 @@ async fn test_upsert_pemetaan_batch_50_smk_cepat_dan_idempoten() {
             "jurusan_smk": null,
             "kode_mapel_1": "BIO",
             "kode_mapel_2": "KIM",
-            "bobot_mapel_1": "40,00",
-            "bobot_mapel_2": "40,00",
-            "bobot_prestasi": "20,00",
+            "bobot_mapel_1": "20,00",
+            "bobot_mapel_2": "20,00",
+            "bobot_prestasi": "10,00",
             "status": "aktif",
             "catatan": "Batch awal SMA IPA"
         }));
@@ -1616,9 +1616,9 @@ async fn test_upsert_pemetaan_batch_50_smk_cepat_dan_idempoten() {
                 "jurusan_smk": smk,
                 "kode_mapel_1": "MAT-L",
                 "kode_mapel_2": null,
-                "bobot_mapel_1": "70,00",
+                "bobot_mapel_1": "35,00",
                 "bobot_mapel_2": "0,00",
-                "bobot_prestasi": "30,00",
+                "bobot_prestasi": "15,00",
                 "status": "aktif",
                 "catatan": "Seragam SMK"
             }));
@@ -1656,12 +1656,12 @@ async fn test_upsert_pemetaan_batch_50_smk_cepat_dan_idempoten() {
         assert_eq!(log_tambah_cnt, 51);
 
         // 2. Kirim ulang 51 jalur dengan 2 baris diubah & 49 baris tidak berubah
-        daftar[0]["bobot_mapel_1"] = json!("45,00");
-        daftar[0]["bobot_mapel_2"] = json!("35,00");
+        daftar[0]["bobot_mapel_1"] = json!("22,50");
+        daftar[0]["bobot_mapel_2"] = json!("17,50");
         daftar[50]["kode_mapel_2"] = json!("FIS");
-        daftar[50]["bobot_mapel_1"] = json!("50,00");
-        daftar[50]["bobot_mapel_2"] = json!("30,00");
-        daftar[50]["bobot_prestasi"] = json!("20,00");
+        daftar[50]["bobot_mapel_1"] = json!("25,00");
+        daftar[50]["bobot_mapel_2"] = json!("15,00");
+        daftar[50]["bobot_prestasi"] = json!("10,00");
 
         let batch_req_2 = Request::builder()
             .method("POST")
@@ -1683,7 +1683,7 @@ async fn test_upsert_pemetaan_batch_50_smk_cepat_dan_idempoten() {
         assert_eq!(body_2["jumlah_diperbarui"], 2);
         assert_eq!(body_2["jumlah_tidak_berubah"], 49);
         assert_eq!(body_2["hasil"].as_array().unwrap().len(), 51);
-        assert_eq!(body_2["hasil"][0]["bobot_mapel_1"], "45.00");
+        assert_eq!(body_2["hasil"][0]["bobot_mapel_1"], "22.50");
         assert_eq!(body_2["hasil"][50]["kode_mapel_2"], "FIS");
 
         let log_ubah_cnt: i64 = sqlx::query_scalar(
@@ -1842,9 +1842,9 @@ async fn test_impor_69_prodi_dan_pemetaan_berbasis_kode_prodi() {
                         "jurusan_sma": "IPA",
                         "kode_mapel_1": "MAT-L",
                         "kode_mapel_2": "FIS",
-                        "bobot_mapel_1": "60,00",
-                        "bobot_mapel_2": "20,00",
-                        "bobot_prestasi": "20,00",
+                        "bobot_mapel_1": "30,00",
+                        "bobot_mapel_2": "10,00",
+                        "bobot_prestasi": "10,00",
                         "status": "aktif",
                         "catatan": "Referensi kode_prodi"
                     }]
@@ -1937,9 +1937,9 @@ async fn test_kewenangan_fakultas_pengelola_vs_admin() {
                         "jurusan_sma": "IPA",
                         "kode_mapel_1": "BIO",
                         "kode_mapel_2": "KIM",
-                        "bobot_mapel_1": "50,00",
-                        "bobot_mapel_2": "30,00",
-                        "bobot_prestasi": "20,00",
+                        "bobot_mapel_1": "25,00",
+                        "bobot_mapel_2": "15,00",
+                        "bobot_prestasi": "10,00",
                         "status": "aktif"
                     }]
                 })
@@ -2012,9 +2012,9 @@ async fn test_kewenangan_fakultas_pengelola_vs_admin() {
                                 "jurusan_sma": "IPA",
                                 "kode_mapel_1": "MAT-L",
                                 "kode_mapel_2": null,
-                                "bobot_mapel_1": "70,00",
+                                "bobot_mapel_1": "35,00",
                                 "bobot_mapel_2": "0,00",
-                                "bobot_prestasi": "30,00",
+                                "bobot_prestasi": "15,00",
                                 "status": "aktif"
                             }]
                         })
@@ -2044,9 +2044,9 @@ async fn test_kewenangan_fakultas_pengelola_vs_admin() {
                                 "kurikulum_sma": "km",
                                 "kode_mapel_1": "BIO",
                                 "kode_mapel_2": null,
-                                "bobot_mapel_1": "80,00",
+                                "bobot_mapel_1": "40,00",
                                 "bobot_mapel_2": "0,00",
-                                "bobot_prestasi": "20,00",
+                                "bobot_prestasi": "10,00",
                                 "status": "aktif"
                             }]
                         })
@@ -2237,9 +2237,9 @@ async fn test_log_riwayat_terbatas_satu_fakultas_kecuali_admin() {
                                 "jurusan_sma": "IPA",
                                 "kode_mapel_1": "BIO",
                                 "kode_mapel_2": "KIM",
-                                "bobot_mapel_1": "50,00",
-                                "bobot_mapel_2": "30,00",
-                                "bobot_prestasi": "20,00",
+                                "bobot_mapel_1": "25,00",
+                                "bobot_mapel_2": "15,00",
+                                "bobot_prestasi": "10,00",
                                 "status": "aktif"
                             }]
                         })
@@ -2269,9 +2269,9 @@ async fn test_log_riwayat_terbatas_satu_fakultas_kecuali_admin() {
                                 "jurusan_sma": "IPS",
                                 "kode_mapel_1": "MAT-L",
                                 "kode_mapel_2": "FIS",
-                                "bobot_mapel_1": "50,00",
-                                "bobot_mapel_2": "30,00",
-                                "bobot_prestasi": "20,00",
+                                "bobot_mapel_1": "25,00",
+                                "bobot_mapel_2": "15,00",
+                                "bobot_prestasi": "10,00",
                                 "status": "aktif"
                             }]
                         })
@@ -2301,9 +2301,9 @@ async fn test_log_riwayat_terbatas_satu_fakultas_kecuali_admin() {
                                 "jurusan_sma": "IPA",
                                 "kode_mapel_1": "MAT-L",
                                 "kode_mapel_2": "FIS",
-                                "bobot_mapel_1": "50,00",
-                                "bobot_mapel_2": "30,00",
-                                "bobot_prestasi": "20,00",
+                                "bobot_mapel_1": "25,00",
+                                "bobot_mapel_2": "15,00",
+                                "bobot_prestasi": "10,00",
                                 "status": "aktif"
                             }]
                         })
@@ -2332,9 +2332,9 @@ async fn test_log_riwayat_terbatas_satu_fakultas_kecuali_admin() {
                                 "kurikulum_sma": "km",
                                 "kode_mapel_1": "MAT-L",
                                 "kode_mapel_2": null,
-                                "bobot_mapel_1": "75,00",
+                                "bobot_mapel_1": "37,50",
                                 "bobot_mapel_2": "0,00",
-                                "bobot_prestasi": "25,00",
+                                "bobot_prestasi": "12,50",
                                 "status": "aktif"
                             }]
                         })
@@ -2363,9 +2363,9 @@ async fn test_log_riwayat_terbatas_satu_fakultas_kecuali_admin() {
                                 "kurikulum_sma": "km",
                                 "kode_mapel_1": "BIO",
                                 "kode_mapel_2": null,
-                                "bobot_mapel_1": "80,00",
+                                "bobot_mapel_1": "40,00",
                                 "bobot_mapel_2": "0,00",
-                                "bobot_prestasi": "20,00",
+                                "bobot_prestasi": "10,00",
                                 "status": "aktif"
                             }]
                         })
