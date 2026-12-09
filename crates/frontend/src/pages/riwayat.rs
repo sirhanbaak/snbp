@@ -26,21 +26,34 @@ pub fn RiwayatPage() -> impl IntoView {
     let query = use_query_map();
     let is_admin = move || ctx.user.get().is_some_and(|u| u.peran == Peran::Administrator);
 
-    let daftar = RwSignal::new(Vec::<LogPerubahanDto>::new());
-    let sedang_memuat = RwSignal::new(true);
-
     let filter_tabel = RwSignal::new("semua".to_string());
     let filter_aksi = RwSignal::new("semua".to_string());
-    let kata_kunci = RwSignal::new(query.get_untracked().get("q").unwrap_or_default());
+    let init_q = query.get_untracked().get("q").unwrap_or_default();
+    let kata_kunci = RwSignal::new(init_q.clone());
+
+    let cached_rw = if init_q.trim().is_empty() {
+        ctx.cache_riwayat.get_untracked()
+    } else {
+        None
+    };
+    let punya_cache_rw = cached_rw.is_some();
+    let daftar = RwSignal::new(cached_rw.unwrap_or_default());
+    let sedang_memuat = RwSignal::new(!punya_cache_rw);
 
     let muat_riwayat = Callback::new(move |_: ()| {
         let tabel = filter_tabel.get_untracked();
         let aksi = filter_aksi.get_untracked();
         let q = kata_kunci.get_untracked();
-        sedang_memuat.set(true);
+        let is_default = tabel == "semua" && aksi == "semua" && q.trim().is_empty();
+        sedang_memuat.set(daftar.with_untracked(|list| list.is_empty()));
         spawn_local(async move {
             match api::list_riwayat(&tabel, &aksi, &q).await {
-                Ok(items) => daftar.set(items),
+                Ok(items) => {
+                    if is_default {
+                        let _ = ctx.cache_riwayat.try_set(Some(items.clone()));
+                    }
+                    daftar.set(items);
+                }
                 Err(e) => ctx.push_toast(JenisToast::Galat, e.ringkasan()),
             }
             sedang_memuat.set(false);

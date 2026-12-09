@@ -14,7 +14,7 @@ pub fn AdminMapelPage() -> impl IntoView {
     let ctx = expect_context::<AppContext>();
     let is_admin = move || ctx.user.get().is_some_and(|u| u.peran == Peran::Administrator);
 
-    let daftar = RwSignal::new(Vec::<MataPelajaranDto>::new());
+    let daftar = RwSignal::new(ctx.cache_mapel.get_untracked().unwrap_or_default());
     let edit_kode = RwSignal::new(Option::<String>::None);
     let kode = RwSignal::new(String::new());
     let nama = RwSignal::new(String::new());
@@ -31,7 +31,10 @@ pub fn AdminMapelPage() -> impl IntoView {
     let muat_data = Callback::new(move |_: ()| {
         spawn_local(async move {
             match api::list_mapel(false).await {
-                Ok(items) => daftar.set(items),
+                Ok(items) => {
+                    let _ = ctx.cache_mapel.try_set(Some(items.clone()));
+                    let _ = daftar.try_set(items);
+                }
                 Err(e) => ctx.push_toast(JenisToast::Galat, e.ringkasan()),
             }
         });
@@ -82,6 +85,7 @@ pub fn AdminMapelPage() -> impl IntoView {
                             "Mata pelajaran referensi berhasil ditambahkan."
                         },
                     );
+                    let _ = ctx.cache_riwayat.try_set(None);
                     reset_form.run(());
                     muat_data.run(());
                 }
@@ -125,6 +129,7 @@ pub fn AdminMapelPage() -> impl IntoView {
         spawn_local(async move {
             match api::import_mapel(raw).await {
                 Ok(res) => {
+                    let _ = ctx.cache_riwayat.try_set(None);
                     ctx.push_toast(JenisToast::Sukses, res.pesan);
                     isi_csv.set(String::new());
                     muat_data.run(());
@@ -151,6 +156,7 @@ pub fn AdminMapelPage() -> impl IntoView {
             spawn_local(async move {
                 match api::delete_mapel(&m.kode_mapel).await {
                     Ok(()) => {
+                        let _ = ctx.cache_riwayat.try_set(None);
                         ctx.push_toast(JenisToast::Sukses, "Mata pelajaran berhasil dihapus.");
                         muat_data.run(());
                     }

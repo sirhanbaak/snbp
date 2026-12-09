@@ -162,9 +162,12 @@ pub fn PemetaanFormPage() -> impl IntoView {
             .and_then(|s| Uuid::parse_str(&s).ok())
     });
 
-    let daftar_prodi = RwSignal::new(Vec::<ProgramStudiDto>::new());
-    let daftar_mapel = RwSignal::new(Vec::<MataPelajaranDto>::new());
-    let sedang_memuat = RwSignal::new(true);
+    let cached_prodi = ctx.cache_prodi.get_untracked();
+    let cached_mapel = ctx.cache_mapel.get_untracked();
+    let punya_keduanya = cached_prodi.is_some() && cached_mapel.is_some();
+    let daftar_prodi = RwSignal::new(cached_prodi.unwrap_or_default());
+    let daftar_mapel = RwSignal::new(cached_mapel.unwrap_or_default());
+    let sedang_memuat = RwSignal::new(!punya_keduanya);
 
     let kode_prodi_str = RwSignal::new(String::new());
     let jenis_sekolah = RwSignal::new(Option::<JenisSekolah>::None);
@@ -372,20 +375,51 @@ pub fn PemetaanFormPage() -> impl IntoView {
             return;
         }
         let id_opt = edit_id.get();
-        sedang_memuat.set(true);
+        let has_refs = daftar_prodi.with_untracked(|v| !v.is_empty())
+            && daftar_mapel.with_untracked(|v| !v.is_empty());
+
+        if id_opt.is_some() || !has_refs {
+            sedang_memuat.set(true);
+        }
+
+        let remaining_refs = std::rc::Rc::new(std::cell::Cell::new(if id_opt.is_none() && !has_refs { 2usize } else { 0usize }));
+        let dec_ref = move |rem: &std::rc::Rc<std::cell::Cell<usize>>| {
+            let cur = rem.get();
+            if cur > 0 {
+                let next = cur - 1;
+                rem.set(next);
+                if next == 0 {
+                    let _ = sedang_memuat.try_set(false);
+                }
+            }
+        };
+
+        let rem1 = remaining_refs.clone();
         spawn_local(async move {
             if let Ok(p) = api::list_prodi(false).await {
-                daftar_prodi.set(p);
+                let _ = ctx.cache_prodi.try_set(Some(p.clone()));
+                let _ = daftar_prodi.try_set(p);
             }
+            dec_ref(&rem1);
+        });
+
+        let rem2 = remaining_refs;
+        spawn_local(async move {
             if let Ok(m) = api::list_mapel(false).await {
-                daftar_mapel.set(m);
+                let _ = ctx.cache_mapel.try_set(Some(m.clone()));
+                let _ = daftar_mapel.try_set(m);
             }
-            if let Some(id) = id_opt {
+            dec_ref(&rem2);
+        });
+
+        if let Some(id) = id_opt {
+            spawn_local(async move {
                 match api::get_pemetaan(id).await {
                     Ok(existing) => {
                         let kode_p = existing.kode_prodi.clone();
                         kode_prodi_str.set(kode_p.clone());
-                        if let Ok(items) = api::list_pemetaan("", &kode_p, "", "semua", "semua").await
+                        if let Ok(items) =
+                            api::list_pemetaan("", &kode_p, "", "semua", "semua").await
                         {
                             let drafts: Vec<DrafJalur> =
                                 items.iter().map(DrafJalur::from_dto).collect();
@@ -402,9 +436,9 @@ pub fn PemetaanFormPage() -> impl IntoView {
                         galat_server.set(vec![e.ringkasan()]);
                     }
                 }
-            }
-            sedang_memuat.set(false);
-        });
+                let _ = sedang_memuat.try_set(false);
+            });
+        }
     });
 
     let mapel_2_aktif = Memo::new(move |_| !kode_mapel_2.get().trim().is_empty());
@@ -644,6 +678,8 @@ pub fn PemetaanFormPage() -> impl IntoView {
             match api::upsert_pemetaan_batch(&req).await {
                 Ok(resp) => {
                     modal_ringkasan_terbuka.set(false);
+                    let _ = ctx.cache_pemetaan.try_set(None);
+                    let _ = ctx.cache_riwayat.try_set(None);
                     let total_sentuh = resp.jumlah_ditambah + resp.jumlah_diperbarui;
                     let pesan = if resp.hasil.len() > 1 || total_sentuh > 1 {
                         format!(

@@ -14,26 +14,29 @@ const MIGRATION_SQL: &str = include_str!("../../../migrations/001_init_snpmb.sql
 pub async fn buat_pool(database_url: &str, schema: &str) -> Result<PgPool, anyhow::Error> {
     validasi_nama_skema(schema)?;
     let schema_owned = schema.to_string();
-    let pool = PgPoolOptions::new()
-        .max_connections(5)
-        .test_before_acquire(true)
-        .idle_timeout(Duration::from_secs(45))
-        .max_lifetime(Duration::from_secs(300))
-        .acquire_timeout(Duration::from_secs(30))
-        .after_connect(move |conn, _meta| {
-            let s = schema_owned.clone();
+    let mut opts = PgPoolOptions::new()
+        .max_connections(10)
+        .min_connections(if schema == "public" { 2 } else { 1 })
+        .test_before_acquire(false)
+        .idle_timeout(Duration::from_secs(180))
+        .max_lifetime(Duration::from_secs(600))
+        .acquire_timeout(Duration::from_secs(30));
+
+    if schema_owned != "public" {
+        let s = schema_owned;
+        opts = opts.after_connect(move |conn, _meta| {
+            let s = s.clone();
             Box::pin(async move {
-                let stmt = if s == "public" {
-                    "SET search_path TO public".to_string()
-                } else {
-                    format!("CREATE SCHEMA IF NOT EXISTS \"{s}\"; SET search_path TO \"{s}\", public;")
-                };
+                let stmt = format!(
+                    "CREATE SCHEMA IF NOT EXISTS \"{s}\"; SET search_path TO \"{s}\", public;"
+                );
                 conn.execute(stmt.as_str()).await?;
                 Ok(())
             })
-        })
-        .connect(database_url)
-        .await?;
+        });
+    }
+
+    let pool = opts.connect(database_url).await?;
 
     Ok(pool)
 }

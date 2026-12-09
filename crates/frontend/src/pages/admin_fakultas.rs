@@ -10,8 +10,10 @@ pub fn AdminFakultasPage() -> impl IntoView {
     let ctx = expect_context::<AppContext>();
     let is_admin = move || ctx.user.get().is_some_and(|u| u.peran == Peran::Administrator);
 
-    let daftar = RwSignal::new(Vec::<FakultasDto>::new());
-    let sedang_memuat = RwSignal::new(true);
+    let cached_fak = ctx.cache_fakultas.get_untracked();
+    let punya_cache_fak = cached_fak.is_some();
+    let daftar = RwSignal::new(cached_fak.unwrap_or_default());
+    let sedang_memuat = RwSignal::new(!punya_cache_fak);
 
     let edit_id = RwSignal::new(Option::<i32>::None);
     let fakultas_id_str = RwSignal::new(String::new());
@@ -23,13 +25,16 @@ pub fn AdminFakultasPage() -> impl IntoView {
     let target_hapus = RwSignal::new(Option::<FakultasDto>::None);
 
     let muat_data = Callback::new(move |_: ()| {
-        sedang_memuat.set(true);
+        sedang_memuat.set(daftar.with_untracked(|list| list.is_empty()));
         spawn_local(async move {
             match api::list_fakultas(false).await {
-                Ok(items) => daftar.set(items),
+                Ok(items) => {
+                    let _ = ctx.cache_fakultas.try_set(Some(items.clone()));
+                    let _ = daftar.try_set(items);
+                }
                 Err(e) => ctx.push_toast(JenisToast::Galat, e.ringkasan()),
             }
-            sedang_memuat.set(false);
+            let _ = sedang_memuat.try_set(false);
         });
     });
 
@@ -84,6 +89,8 @@ pub fn AdminFakultasPage() -> impl IntoView {
                             "Referensi fakultas berhasil ditambahkan."
                         },
                     );
+                    let _ = ctx.cache_prodi.try_set(None);
+                    let _ = ctx.cache_riwayat.try_set(None);
                     reset_form.run(());
                     muat_data.run(());
                 }
@@ -107,6 +114,8 @@ pub fn AdminFakultasPage() -> impl IntoView {
             spawn_local(async move {
                 match api::delete_fakultas(f.fakultas_id).await {
                     Ok(()) => {
+                        let _ = ctx.cache_prodi.try_set(None);
+                        let _ = ctx.cache_riwayat.try_set(None);
                         ctx.push_toast(JenisToast::Sukses, "Referensi fakultas berhasil dihapus.");
                         muat_data.run(());
                     }

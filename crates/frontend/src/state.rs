@@ -1,7 +1,10 @@
 use crate::api;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use shared::PenggunaRingkas;
+use shared::{
+    FakultasDto, LogPerubahanDto, MataPelajaranDto, PemetaanDto, PenggunaDto, PenggunaRingkas,
+    Peran, ProgramStudiDto,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JenisToast {
@@ -24,6 +27,12 @@ pub struct AppContext {
     pub toasts: RwSignal<Vec<ToastItem>>,
     pub next_toast_id: RwSignal<u64>,
     pub menu_terbuka: RwSignal<bool>,
+    pub cache_prodi: RwSignal<Option<Vec<ProgramStudiDto>>>,
+    pub cache_mapel: RwSignal<Option<Vec<MataPelajaranDto>>>,
+    pub cache_fakultas: RwSignal<Option<Vec<FakultasDto>>>,
+    pub cache_pemetaan: RwSignal<Option<Vec<PemetaanDto>>>,
+    pub cache_riwayat: RwSignal<Option<Vec<LogPerubahanDto>>>,
+    pub cache_pengguna: RwSignal<Option<Vec<PenggunaDto>>>,
 }
 
 impl AppContext {
@@ -34,6 +43,50 @@ impl AppContext {
             toasts: RwSignal::new(Vec::new()),
             next_toast_id: RwSignal::new(1),
             menu_terbuka: RwSignal::new(false),
+            cache_prodi: RwSignal::new(None),
+            cache_mapel: RwSignal::new(None),
+            cache_fakultas: RwSignal::new(None),
+            cache_pemetaan: RwSignal::new(None),
+            cache_riwayat: RwSignal::new(None),
+            cache_pengguna: RwSignal::new(None),
+        }
+    }
+
+    pub fn bersihkan_cache(&self) {
+        let _ = self.cache_prodi.try_set(None);
+        let _ = self.cache_mapel.try_set(None);
+        let _ = self.cache_fakultas.try_set(None);
+        let _ = self.cache_pemetaan.try_set(None);
+        let _ = self.cache_riwayat.try_set(None);
+        let _ = self.cache_pengguna.try_set(None);
+    }
+
+    pub fn prefetch_referensi(&self, is_admin: bool) {
+        let cache_prodi = self.cache_prodi;
+        if cache_prodi.with_untracked(|v| v.is_none()) {
+            spawn_local(async move {
+                if let Ok(items) = api::list_prodi(false).await {
+                    let _ = cache_prodi.try_set(Some(items));
+                }
+            });
+        }
+        let cache_mapel = self.cache_mapel;
+        if cache_mapel.with_untracked(|v| v.is_none()) {
+            spawn_local(async move {
+                if let Ok(items) = api::list_mapel(false).await {
+                    let _ = cache_mapel.try_set(Some(items));
+                }
+            });
+        }
+        if is_admin {
+            let cache_fakultas = self.cache_fakultas;
+            if cache_fakultas.with_untracked(|v| v.is_none()) {
+                spawn_local(async move {
+                    if let Ok(items) = api::list_fakultas(false).await {
+                        let _ = cache_fakultas.try_set(Some(items));
+                    }
+                });
+            }
         }
     }
 
@@ -59,13 +112,27 @@ impl AppContext {
     }
 
     pub fn muat_sesi(&self) {
+        let ctx_copy = *self;
         let user_sig = self.user;
         let loading_sig = self.auth_loading;
         loading_sig.set(true);
         spawn_local(async move {
             match api::get_me().await {
-                Ok(u) => user_sig.set(Some(u)),
-                Err(_) => user_sig.set(None),
+                Ok(u) => {
+                    let changed = user_sig
+                        .get_untracked()
+                        .is_some_and(|prev| prev.id != u.id);
+                    if changed {
+                        ctx_copy.bersihkan_cache();
+                    }
+                    let is_admin = u.peran == Peran::Administrator;
+                    user_sig.set(Some(u));
+                    ctx_copy.prefetch_referensi(is_admin);
+                }
+                Err(_) => {
+                    ctx_copy.bersihkan_cache();
+                    user_sig.set(None);
+                }
             }
             loading_sig.set(false);
         });

@@ -573,6 +573,7 @@ pub async fn logout(
 ) -> Result<(CookieJar, StatusCode), AppError> {
     if let Some(cookie) = jar.get(SESSION_COOKIE_NAME) {
         let token_hash = hash_sha256_hex(cookie.value());
+        state.cache.invalidate_session(&token_hash);
         sqlx::query("UPDATE sesi_pengguna SET dicabut = TRUE WHERE token_hash = $1")
             .bind(&token_hash)
             .execute(&state.pool)

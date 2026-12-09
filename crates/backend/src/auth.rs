@@ -138,6 +138,10 @@ impl FromRequestParts<AppState> for PenggunaTerautentikasi {
         };
 
         let token_hash = hash_sha256_hex(cookie.value());
+        if let Some(cached_user) = state.cache.get_session(&token_hash) {
+            return Ok(PenggunaTerautentikasi(cached_user));
+        }
+
         let row = sqlx::query(
             "SELECT p.id, p.nip, p.email, p.nama, p.peran, p.fakultas_id,
                     f.nama_fakultas, f.kode_fakultas,
@@ -175,7 +179,7 @@ impl FromRequestParts<AppState> for PenggunaTerautentikasi {
         let peran = Peran::dari_str(&peran_str)
             .ok_or_else(|| AppError::internal("Peran pengguna di basis data tidak valid."))?;
 
-        Ok(PenggunaTerautentikasi(PenggunaRingkas {
+        let user = PenggunaRingkas {
             id: row.try_get("id")?,
             nip: row.try_get("nip")?,
             email: row.try_get("email")?,
@@ -198,7 +202,10 @@ impl FromRequestParts<AppState> for PenggunaTerautentikasi {
             },
             aktif,
             is_contoh: row.try_get("is_contoh")?,
-        }))
+        };
+        state.cache.put_session(token_hash, user.clone(), kedaluwarsa);
+
+        Ok(PenggunaTerautentikasi(user))
     }
 }
 

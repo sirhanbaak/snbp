@@ -21,10 +21,12 @@ fn format_waktu(dt: chrono::DateTime<chrono::Utc>) -> String {
 pub fn PemetaanListPage() -> impl IntoView {
     let ctx = expect_context::<AppContext>();
 
-    let daftar = RwSignal::new(Vec::<PemetaanDto>::new());
-    let daftar_prodi = RwSignal::new(Vec::<ProgramStudiDto>::new());
-    let daftar_mapel = RwSignal::new(Vec::<MataPelajaranDto>::new());
-    let sedang_memuat = RwSignal::new(true);
+    let cached_pm = ctx.cache_pemetaan.get_untracked();
+    let punya_cache_pm = cached_pm.is_some();
+    let daftar = RwSignal::new(cached_pm.unwrap_or_default());
+    let daftar_prodi = RwSignal::new(ctx.cache_prodi.get_untracked().unwrap_or_default());
+    let daftar_mapel = RwSignal::new(ctx.cache_mapel.get_untracked().unwrap_or_default());
+    let sedang_memuat = RwSignal::new(!punya_cache_pm);
     let galat_muat = RwSignal::new(Option::<String>::None);
 
     let kata_kunci = RwSignal::new(String::new());
@@ -41,11 +43,19 @@ pub fn PemetaanListPage() -> impl IntoView {
         let mapel = filter_mapel.get_untracked();
         let jenis_sekolah = filter_jenis_sekolah.get_untracked();
         let status = filter_status.get_untracked();
-        let _ = sedang_memuat.try_set(true);
+        let _ = sedang_memuat.try_set(daftar.with_untracked(|list| list.is_empty()));
         let _ = galat_muat.try_set(None);
+        let default_filter = q.trim().is_empty()
+            && prodi.trim().is_empty()
+            && mapel.trim().is_empty()
+            && jenis_sekolah == "semua"
+            && status == "semua";
         spawn_local(async move {
             match api::list_pemetaan(&q, &prodi, &mapel, &jenis_sekolah, &status).await {
                 Ok(items) => {
+                    if default_filter {
+                        let _ = ctx.cache_pemetaan.try_set(Some(items.clone()));
+                    }
                     let _ = daftar.try_set(items);
                 }
                 Err(e) => {
@@ -60,9 +70,13 @@ pub fn PemetaanListPage() -> impl IntoView {
         if ctx.user.with(|u| u.is_some()) {
             spawn_local(async move {
                 if let Ok(p) = api::list_prodi(false).await {
+                    let _ = ctx.cache_prodi.try_set(Some(p.clone()));
                     let _ = daftar_prodi.try_set(p);
                 }
+            });
+            spawn_local(async move {
                 if let Ok(m) = api::list_mapel(false).await {
+                    let _ = ctx.cache_mapel.try_set(Some(m.clone()));
                     let _ = daftar_mapel.try_set(m);
                 }
             });
@@ -80,9 +94,17 @@ pub fn PemetaanListPage() -> impl IntoView {
                 Ok(updated) => {
                     daftar.update(|list| {
                         if let Some(slot) = list.iter_mut().find(|item| item.id == id) {
-                            *slot = updated;
+                            *slot = updated.clone();
                         }
                     });
+                    ctx.cache_pemetaan.update(|opt| {
+                        if let Some(list) = opt.as_mut() {
+                            if let Some(slot) = list.iter_mut().find(|item| item.id == id) {
+                                *slot = updated.clone();
+                            }
+                        }
+                    });
+                    let _ = ctx.cache_riwayat.try_set(None);
                     ctx.push_toast(
                         JenisToast::Sukses,
                         format!("Status pemetaan diperbarui menjadi {}.", status_baru.label_id()),
@@ -111,6 +133,12 @@ pub fn PemetaanListPage() -> impl IntoView {
                 match api::delete_pemetaan(item.id).await {
                     Ok(()) => {
                         daftar.update(|list| list.retain(|x| x.id != item.id));
+                        ctx.cache_pemetaan.update(|opt| {
+                            if let Some(list) = opt.as_mut() {
+                                list.retain(|x| x.id != item.id);
+                            }
+                        });
+                        let _ = ctx.cache_riwayat.try_set(None);
                         ctx.push_toast(JenisToast::Sukses, "Pemetaan berhasil dihapus.");
                     }
                     Err(e) => ctx.push_toast(JenisToast::Galat, e.ringkasan()),

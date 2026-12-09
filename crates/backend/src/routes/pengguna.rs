@@ -414,6 +414,7 @@ pub async fn update_pengguna(
     .await?;
 
     tx.commit().await?;
+    state.cache.clear_sessions();
     Ok(Json(dto))
 }
 
@@ -499,6 +500,7 @@ pub async fn hapus_data_contoh(
     .await?;
 
     tx.commit().await?;
+    state.cache.clear_all();
 
     Ok(Json(HapusDataContohResponse {
         pesan: "Data contoh pratinjau berhasil dibersihkan tanpa memengaruhi data resmi."

@@ -40,6 +40,7 @@ where
                 pool: pool.clone(),
                 config,
                 http: reqwest::Client::new(),
+                cache: backend::cache::AppCache::new(),
             };
             let app = build_app(state);
             test_fn(app, pool).await;

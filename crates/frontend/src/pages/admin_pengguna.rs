@@ -13,8 +13,8 @@ pub fn AdminPenggunaPage() -> impl IntoView {
     let ctx = expect_context::<AppContext>();
     let is_admin = move || ctx.user.get().is_some_and(|u| u.peran == Peran::Administrator);
 
-    let daftar = RwSignal::new(Vec::<PenggunaDto>::new());
-    let daftar_fakultas = RwSignal::new(Vec::<FakultasDto>::new());
+    let daftar = RwSignal::new(ctx.cache_pengguna.get_untracked().unwrap_or_default());
+    let daftar_fakultas = RwSignal::new(ctx.cache_fakultas.get_untracked().unwrap_or_default());
     let edit_id = RwSignal::new(Option::<Uuid>::None);
     let nip = RwSignal::new(String::new());
     let email = RwSignal::new(String::new());
@@ -31,11 +31,19 @@ pub fn AdminPenggunaPage() -> impl IntoView {
     let muat_data = Callback::new(move |_: ()| {
         spawn_local(async move {
             match api::list_fakultas(false).await {
-                Ok(faks) => daftar_fakultas.set(faks),
+                Ok(faks) => {
+                    let _ = ctx.cache_fakultas.try_set(Some(faks.clone()));
+                    let _ = daftar_fakultas.try_set(faks);
+                }
                 Err(e) => ctx.push_toast(JenisToast::Galat, e.ringkasan()),
             }
+        });
+        spawn_local(async move {
             match api::list_pengguna().await {
-                Ok(items) => daftar.set(items),
+                Ok(items) => {
+                    let _ = ctx.cache_pengguna.try_set(Some(items.clone()));
+                    let _ = daftar.try_set(items);
+                }
                 Err(e) => ctx.push_toast(JenisToast::Galat, e.ringkasan()),
             }
         });
@@ -113,6 +121,7 @@ pub fn AdminPenggunaPage() -> impl IntoView {
                             "Pengguna baru berhasil ditambahkan."
                         },
                     );
+                    let _ = ctx.cache_riwayat.try_set(None);
                     reset_form.run(());
                     muat_data.run(());
                 }
@@ -131,6 +140,7 @@ pub fn AdminPenggunaPage() -> impl IntoView {
         spawn_local(async move {
             match api::hapus_data_contoh().await {
                 Ok(res) => {
+                    ctx.bersihkan_cache();
                     ctx.push_toast(JenisToast::Sukses, res.pesan);
                     muat_data.run(());
                 }

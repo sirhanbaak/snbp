@@ -31,6 +31,7 @@ pub fn AppShell(children: ChildrenFn) -> impl IntoView {
         let nav = nav_logout.clone();
         spawn_local(async move {
             let _ = api::logout().await;
+            ctx.bersihkan_cache();
             ctx.user.set(None);
             ctx.menu_terbuka.set(false);
             ctx.push_toast(JenisToast::Info, "Anda telah keluar dari aplikasi.");

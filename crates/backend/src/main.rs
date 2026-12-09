@@ -1,3 +1,4 @@
+use backend::cache::AppCache;
 use backend::config::AppConfig;
 use backend::db::{buat_pool, jalankan_migrasi, seed_data_contoh};
 use backend::{build_app, AppState};
@@ -67,6 +68,7 @@ async fn main() -> anyhow::Result<()> {
         pool,
         config: config.clone(),
         http: backend::buat_http_client(),
+        cache: AppCache::new(),
     };
     let app = build_app(state);
     let ip: IpAddr = config

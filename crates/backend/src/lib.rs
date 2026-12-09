@@ -1,13 +1,17 @@
 pub mod audit;
 pub mod auth;
+pub mod cache;
 pub mod config;
 pub mod db;
 pub mod error;
 pub mod routes;
 
+use crate::cache::AppCache;
 use crate::config::AppConfig;
 use axum::Router;
 use sqlx::PgPool;
+use tower_http::compression::CompressionLayer;
+use tower_http::CompressionLevel;
 use tower_http::services::{ServeDir, ServeFile};
 
 #[derive(Clone)]
@@ -15,6 +19,7 @@ pub struct AppState {
     pub pool: PgPool,
     pub config: AppConfig,
     pub http: reqwest::Client,
+    pub cache: AppCache,
 }
 
 /// Membuat klien HTTP reqwest dengan timeout dan dukungan sertifikat CA kustom dari `SSL_CERT_FILE` / `CURL_CA_BUNDLE`.
@@ -70,6 +75,7 @@ pub fn build_app(state: AppState) -> Router {
     Router::new()
         .nest("/api", routes::build_api_router())
         .fallback_service(spa_service)
+        .layer(CompressionLayer::new().quality(CompressionLevel::Fastest))
         .with_state(state)
 }
 

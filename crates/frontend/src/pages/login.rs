@@ -48,7 +48,10 @@ pub fn LoginPage() -> impl IntoView {
         spawn_local(async move {
             match api::login_nip(&req).await {
                 Ok(user) => {
+                    let is_admin = user.peran == shared::Peran::Administrator;
+                    ctx.bersihkan_cache();
                     ctx.user.set(Some(user));
+                    ctx.prefetch_referensi(is_admin);
                     ctx.push_toast(JenisToast::Sukses, "Berhasil masuk ke aplikasi.");
                 }
                 Err(err) => {

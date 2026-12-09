@@ -15,9 +15,11 @@ pub fn AdminProdiPage() -> impl IntoView {
     let ctx = expect_context::<AppContext>();
     let is_admin = move || ctx.user.get().is_some_and(|u| u.peran == Peran::Administrator);
 
-    let daftar = RwSignal::new(Vec::<ProgramStudiDto>::new());
-    let daftar_fakultas = RwSignal::new(Vec::<FakultasDto>::new());
-    let sedang_memuat = RwSignal::new(true);
+    let cached_prodi = ctx.cache_prodi.get_untracked();
+    let punya_cache_prodi = cached_prodi.is_some();
+    let daftar = RwSignal::new(cached_prodi.unwrap_or_default());
+    let daftar_fakultas = RwSignal::new(ctx.cache_fakultas.get_untracked().unwrap_or_default());
+    let sedang_memuat = RwSignal::new(!punya_cache_prodi);
 
     let edit_id = RwSignal::new(Option::<Uuid>::None);
     let kode = RwSignal::new(String::new());
@@ -35,17 +37,25 @@ pub fn AdminProdiPage() -> impl IntoView {
     let target_hapus = RwSignal::new(Option::<ProgramStudiDto>::None);
 
     let muat_data = Callback::new(move |_: ()| {
-        sedang_memuat.set(true);
+        sedang_memuat.set(daftar.with_untracked(|list| list.is_empty()));
         spawn_local(async move {
             match api::list_fakultas(false).await {
-                Ok(faks) => daftar_fakultas.set(faks),
+                Ok(faks) => {
+                    let _ = ctx.cache_fakultas.try_set(Some(faks.clone()));
+                    let _ = daftar_fakultas.try_set(faks);
+                }
                 Err(e) => ctx.push_toast(JenisToast::Galat, e.ringkasan()),
             }
+        });
+        spawn_local(async move {
             match api::list_prodi(false).await {
-                Ok(items) => daftar.set(items),
+                Ok(items) => {
+                    let _ = ctx.cache_prodi.try_set(Some(items.clone()));
+                    let _ = daftar.try_set(items);
+                }
                 Err(e) => ctx.push_toast(JenisToast::Galat, e.ringkasan()),
             }
-            sedang_memuat.set(false);
+            let _ = sedang_memuat.try_set(false);
         });
     });
 
@@ -111,6 +121,7 @@ pub fn AdminProdiPage() -> impl IntoView {
                             "Program studi berhasil ditambahkan."
                         },
                     );
+                    let _ = ctx.cache_riwayat.try_set(None);
                     reset_form.run(());
                     muat_data.run(());
                 }
@@ -154,6 +165,7 @@ pub fn AdminProdiPage() -> impl IntoView {
         spawn_local(async move {
             match api::import_prodi(raw).await {
                 Ok(res) => {
+                    let _ = ctx.cache_riwayat.try_set(None);
                     ctx.push_toast(JenisToast::Sukses, res.pesan);
                     isi_csv.set(String::new());
                     muat_data.run(());
@@ -180,6 +192,7 @@ pub fn AdminProdiPage() -> impl IntoView {
             spawn_local(async move {
                 match api::delete_prodi(p.id).await {
                     Ok(()) => {
+                        let _ = ctx.cache_riwayat.try_set(None);
                         ctx.push_toast(JenisToast::Sukses, "Program studi berhasil dihapus.");
                         muat_data.run(());
                     }

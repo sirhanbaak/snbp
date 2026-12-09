@@ -285,20 +285,29 @@ pub async fn list_fakultas(
     Query(q): Query<ReferensiQuery>,
 ) -> Result<Json<Vec<FakultasDto>>, AppError> {
     let aktif_only = q.aktif_only.unwrap_or(false);
-    let rows = sqlx::query(
-        "SELECT fakultas_id, nama_fakultas, kode_fakultas, aktif, dibuat_pada, diubah_pada
-         FROM fakultas
-         WHERE ($1 = FALSE OR aktif = TRUE)
-         ORDER BY fakultas_id ASC",
-    )
-    .bind(aktif_only)
-    .fetch_all(&state.pool)
-    .await?;
+    let mut items = if let Some(cached) = state.cache.get_fakultas() {
+        cached
+    } else {
+        let rows = sqlx::query(
+            "SELECT fakultas_id, nama_fakultas, kode_fakultas, aktif, dibuat_pada, diubah_pada
+             FROM fakultas
+             ORDER BY fakultas_id ASC",
+        )
+        .fetch_all(&state.pool)
+        .await?;
 
-    rows.iter()
-        .map(row_to_fakultas_dto)
-        .collect::<Result<Vec<_>, _>>()
-        .map(Json)
+        let all = rows
+            .iter()
+            .map(row_to_fakultas_dto)
+            .collect::<Result<Vec<_>, _>>()?;
+        state.cache.put_fakultas(all.clone());
+        all
+    };
+
+    if aktif_only {
+        items.retain(|f| f.aktif);
+    }
+    Ok(Json(items))
 }
 
 pub async fn create_fakultas(
@@ -340,6 +349,9 @@ pub async fn create_fakultas(
     .await?;
 
     tx.commit().await?;
+    state.cache.invalidate_fakultas();
+    state.cache.invalidate_prodi();
+    state.cache.clear_sessions();
     Ok((StatusCode::CREATED, Json(dto)))
 }
 
@@ -418,6 +430,9 @@ pub async fn update_fakultas(
     .await?;
 
     tx.commit().await?;
+    state.cache.invalidate_fakultas();
+    state.cache.invalidate_prodi();
+    state.cache.clear_sessions();
     Ok(Json(dto))
 }
 
@@ -465,6 +480,9 @@ pub async fn delete_fakultas(
     .await?;
 
     tx.commit().await?;
+    state.cache.invalidate_fakultas();
+    state.cache.invalidate_prodi();
+    state.cache.clear_sessions();
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -479,22 +497,30 @@ pub async fn list_prodi(
     } else {
         user.fakultas_id
     };
-    let sql = format!(
-        "{SELECT_PRODI_BASE}
-         WHERE ($1 = FALSE OR ps.aktif = TRUE)
-           AND ($2::integer IS NULL OR ps.fakultas_id = $2)
-         ORDER BY ps.kode_prodi ASC, ps.nama_prodi ASC"
-    );
-    let rows = sqlx::query(&sql)
-        .bind(aktif_only)
-        .bind(batas_fakultas)
-        .fetch_all(&state.pool)
-        .await?;
 
-    rows.iter()
-        .map(row_to_prodi_dto)
-        .collect::<Result<Vec<_>, _>>()
-        .map(Json)
+    let mut items = if let Some(cached) = state.cache.get_prodi() {
+        cached
+    } else {
+        let sql = format!(
+            "{SELECT_PRODI_BASE}
+             ORDER BY ps.kode_prodi ASC, ps.nama_prodi ASC"
+        );
+        let rows = sqlx::query(&sql).fetch_all(&state.pool).await?;
+        let all = rows
+            .iter()
+            .map(row_to_prodi_dto)
+            .collect::<Result<Vec<_>, _>>()?;
+        state.cache.put_prodi(all.clone());
+        all
+    };
+
+    if aktif_only {
+        items.retain(|p| p.aktif);
+    }
+    if let Some(fid) = batas_fakultas {
+        items.retain(|p| p.fakultas_id == Some(fid));
+    }
+    Ok(Json(items))
 }
 
 pub async fn list_mapel(
@@ -503,20 +529,28 @@ pub async fn list_mapel(
     Query(q): Query<ReferensiQuery>,
 ) -> Result<Json<Vec<MataPelajaranDto>>, AppError> {
     let aktif_only = q.aktif_only.unwrap_or(false);
-    let rows = sqlx::query(
-        "SELECT kode_mapel, nama_mapel, kelompok, aktif, is_contoh, dibuat_pada, diubah_pada
-         FROM mata_pelajaran
-         WHERE ($1 = FALSE OR aktif = TRUE)
-         ORDER BY nama_mapel ASC, kode_mapel ASC",
-    )
-    .bind(aktif_only)
-    .fetch_all(&state.pool)
-    .await?;
+    let mut items = if let Some(cached) = state.cache.get_mapel() {
+        cached
+    } else {
+        let rows = sqlx::query(
+            "SELECT kode_mapel, nama_mapel, kelompok, aktif, is_contoh, dibuat_pada, diubah_pada
+             FROM mata_pelajaran
+             ORDER BY nama_mapel ASC, kode_mapel ASC",
+        )
+        .fetch_all(&state.pool)
+        .await?;
+        let all = rows
+            .iter()
+            .map(row_to_mapel_dto)
+            .collect::<Result<Vec<_>, _>>()?;
+        state.cache.put_mapel(all.clone());
+        all
+    };
 
-    rows.iter()
-        .map(row_to_mapel_dto)
-        .collect::<Result<Vec<_>, _>>()
-        .map(Json)
+    if aktif_only {
+        items.retain(|m| m.aktif);
+    }
+    Ok(Json(items))
 }
 
 pub async fn create_prodi(
@@ -572,6 +606,7 @@ pub async fn create_prodi(
     .await?;
 
     tx.commit().await?;
+    state.cache.invalidate_prodi();
     Ok((StatusCode::CREATED, Json(dto)))
 }
 
@@ -643,6 +678,7 @@ pub async fn update_prodi(
     .await?;
 
     tx.commit().await?;
+    state.cache.invalidate_prodi();
     Ok(Json(dto))
 }
 
@@ -684,6 +720,7 @@ pub async fn delete_prodi(
     .await?;
 
     tx.commit().await?;
+    state.cache.invalidate_prodi();
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -726,6 +763,7 @@ pub async fn create_mapel(
     .await?;
 
     tx.commit().await?;
+    state.cache.invalidate_mapel();
     Ok((StatusCode::CREATED, Json(dto)))
 }
 
@@ -794,6 +832,7 @@ pub async fn update_mapel(
     .await?;
 
     tx.commit().await?;
+    state.cache.invalidate_mapel();
     Ok(Json(dto))
 }
 
@@ -841,6 +880,7 @@ pub async fn delete_mapel(
     .await?;
 
     tx.commit().await?;
+    state.cache.invalidate_mapel();
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -915,6 +955,7 @@ pub async fn import_mapel(
     .await?;
 
     tx.commit().await?;
+    state.cache.invalidate_mapel();
 
     let jumlah = parsed.valid.len();
     Ok(Json(ImporReferensiResponse {
@@ -999,6 +1040,7 @@ pub async fn import_prodi(
     .await?;
 
     tx.commit().await?;
+    state.cache.invalidate_prodi();
 
     let jumlah = parsed.valid.len();
     Ok(Json(ImporReferensiResponse {
