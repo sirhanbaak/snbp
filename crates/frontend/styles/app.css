@@ -891,6 +891,30 @@ textarea {
   padding: 3px 10px;
 }
 
+.badge-tka-wajib {
+  background: var(--color-primary-tint);
+  color: var(--color-primary);
+  border-radius: var(--radius-pill);
+  padding: 3px 10px;
+  white-space: nowrap;
+}
+
+.badge-tka-pilihan {
+  background: var(--color-success-tint);
+  color: var(--color-success);
+  border-radius: var(--radius-pill);
+  padding: 3px 10px;
+  white-space: nowrap;
+}
+
+.badge-tka-bukan {
+  background: var(--color-neutral-status-tint);
+  color: var(--color-neutral-status);
+  border-radius: var(--radius-pill);
+  padding: 3px 10px;
+  white-space: nowrap;
+}
+
 .badge-contoh {
   background: var(--color-warning-tint);
   color: var(--color-warning);
@@ -2458,6 +2482,16 @@ textarea {
   border-top: 1px solid var(--color-border-hairline);
 }
 
+.tka-bukan-warning {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 4px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--color-warning);
+}
+
 .tka-badge {
   display: inline-block;
   margin-top: 4px;
@@ -2604,6 +2638,21 @@ textarea {
 .aksi-badge.aksi-status {
   background: var(--color-warning-tint);
   color: var(--color-warning);
+}
+
+.aksi-badge.aksi-login {
+  background: var(--color-success-tint);
+  color: var(--color-success);
+}
+
+.aksi-badge.aksi-login-gagal {
+  background: var(--color-danger-tint);
+  color: var(--color-danger);
+}
+
+.aksi-badge.aksi-logout {
+  background: var(--color-neutral-status-tint);
+  color: var(--color-neutral-status);
 }
 
 @media (max-width: 1023px) {

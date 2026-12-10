@@ -52,8 +52,25 @@ pub fn AdminPenggunaPage() -> impl IntoView {
 
     let modal_hapus_contoh = RwSignal::new(false);
 
+    let buka_edit = Callback::new(move |u: shared::PenggunaDto| {
+        edit_id.set(Some(u.id));
+        nip.set(u.nip);
+        email.set(u.email.unwrap_or_default());
+        nama.set(u.nama);
+        peran.set(u.peran);
+        fakultas_id_str.set(u.fakultas_id.map(|fid| fid.to_string()).unwrap_or_default());
+        kata_sandi.set(String::new());
+        pin.set(String::new());
+        aktif.set(u.aktif);
+        if let Some(w) = web_sys::window() {
+            w.scroll_to_with_x_and_y(0.0, 0.0);
+        }
+    });
+
     let muat_data = Callback::new(move |_: ()| {
         sedang_memuat.set(daftar.with_untracked(|list| list.is_empty()));
+        let pending = std::rc::Rc::new(std::cell::Cell::new(2u8));
+        let p1 = pending.clone();
         spawn_local(async move {
             match api::list_fakultas(false).await {
                 Ok(faks) => {
@@ -61,6 +78,11 @@ pub fn AdminPenggunaPage() -> impl IntoView {
                     let _ = daftar_fakultas.try_set(faks);
                 }
                 Err(e) => ctx.push_toast(JenisToast::Galat, e.ringkasan()),
+            }
+            let sisa = p1.get().saturating_sub(1);
+            p1.set(sisa);
+            if sisa == 0 {
+                let _ = sedang_memuat.try_set(false);
             }
         });
         spawn_local(async move {
@@ -71,7 +93,11 @@ pub fn AdminPenggunaPage() -> impl IntoView {
                 }
                 Err(e) => ctx.push_toast(JenisToast::Galat, e.ringkasan()),
             }
-            let _ = sedang_memuat.try_set(false);
+            let sisa = pending.get().saturating_sub(1);
+            pending.set(sisa);
+            if sisa == 0 {
+                let _ = sedang_memuat.try_set(false);
+            }
         });
     });
 
@@ -444,20 +470,7 @@ pub fn AdminPenggunaPage() -> impl IntoView {
                                                 </span>
                                             </td>
                                             <td>
-                                                <button type="button" class="btn btn-secondary btn-sm" on:click=move |_| {
-                                                    edit_id.set(Some(u_edit.id));
-                                                    nip.set(u_edit.nip.clone());
-                                                    email.set(u_edit.email.clone().unwrap_or_default());
-                                                    nama.set(u_edit.nama.clone());
-                                                    peran.set(u_edit.peran);
-                                                    fakultas_id_str.set(u_edit.fakultas_id.map(|fid| fid.to_string()).unwrap_or_default());
-                                                    kata_sandi.set(String::new());
-                                                    pin.set(String::new());
-                                                    aktif.set(u_edit.aktif);
-                                                    if let Some(w) = web_sys::window() {
-                                                        w.scroll_to_with_x_and_y(0.0, 0.0);
-                                                    }
-                                                }>"Ubah"</button>
+                                                <button type="button" class="btn btn-secondary btn-sm" on:click=move |_| buka_edit.run(u_edit.clone())>"Ubah"</button>
                                             </td>
                                         </tr>
                                     }
@@ -505,20 +518,7 @@ pub fn AdminPenggunaPage() -> impl IntoView {
                                         <Show when=move || u.email.is_some()><span class="code-tag">"Google"</span></Show>
                                     </div>
                                     <div class="table-actions">
-                                        <button type="button" class="btn btn-secondary btn-sm" on:click=move |_| {
-                                            edit_id.set(Some(u_edit.id));
-                                            nip.set(u_edit.nip.clone());
-                                            email.set(u_edit.email.clone().unwrap_or_default());
-                                            nama.set(u_edit.nama.clone());
-                                            peran.set(u_edit.peran);
-                                            fakultas_id_str.set(u_edit.fakultas_id.map(|fid| fid.to_string()).unwrap_or_default());
-                                            kata_sandi.set(String::new());
-                                            pin.set(String::new());
-                                            aktif.set(u_edit.aktif);
-                                            if let Some(w) = web_sys::window() {
-                                                w.scroll_to_with_x_and_y(0.0, 0.0);
-                                            }
-                                        }>"Ubah"</button>
+                                        <button type="button" class="btn btn-secondary btn-sm" on:click=move |_| buka_edit.run(u_edit.clone())>"Ubah"</button>
                                     </div>
                                 </article>
                             }

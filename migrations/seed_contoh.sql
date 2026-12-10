@@ -2,14 +2,14 @@
 -- Catatan: untuk mengisi kata_sandi_hash & pin_hash Argon2id yang siap dipakai login,
 -- jalankan `cargo run -p backend -- --seed-contoh` atau jalankan migrasi + seed melalui backend.
 
-INSERT INTO mata_pelajaran (kode_mapel, nama_mapel, kelompok, aktif, is_contoh)
+INSERT INTO mata_pelajaran (kode_mapel, nama_mapel, kelompok, status_tka, aktif, is_contoh)
 VALUES
-    ('MAT-L', 'Matematika Tingkat Lanjut', 'MIPA', TRUE, TRUE),
-    ('FIS', 'Fisika', 'MIPA', TRUE, TRUE),
-    ('KIM', 'Kimia', 'MIPA', TRUE, TRUE),
-    ('BIO', 'Biologi', 'MIPA', TRUE, TRUE),
-    ('EKO', 'Ekonomi', 'IPS', TRUE, TRUE),
-    ('BING', 'Bahasa Inggris', 'Bahasa', TRUE, TRUE)
+    ('MAT-L', 'Matematika Tingkat Lanjut', 'IPA', 'mapel_tka_pilihan', TRUE, TRUE),
+    ('FIS', 'Fisika', 'IPA', 'mapel_tka_pilihan', TRUE, TRUE),
+    ('KIM', 'Kimia', 'IPA', 'mapel_tka_pilihan', TRUE, TRUE),
+    ('BIO', 'Biologi', 'IPA', 'mapel_tka_pilihan', TRUE, TRUE),
+    ('EKO', 'Ekonomi', 'IPS', 'bukan_mapel_tka', TRUE, TRUE),
+    ('BING', 'Bahasa Inggris', 'BAHASA', 'mapel_tka_wajib', TRUE, TRUE)
 ON CONFLICT (kode_mapel) DO NOTHING;
 
 INSERT INTO program_studi (kode_prodi, nama_prodi, jenjang, fakultas, aktif, is_contoh)

@@ -33,6 +33,8 @@ CREATE TABLE IF NOT EXISTS mata_pelajaran (
     kode_mapel VARCHAR(32) PRIMARY KEY,
     nama_mapel VARCHAR(150) NOT NULL,
     kelompok VARCHAR(80),
+    status_tka VARCHAR(32) NOT NULL DEFAULT 'bukan_mapel_tka'
+        CHECK (status_tka IN ('bukan_mapel_tka', 'mapel_tka_wajib', 'mapel_tka_pilihan')),
     aktif BOOLEAN NOT NULL DEFAULT TRUE,
     is_contoh BOOLEAN NOT NULL DEFAULT FALSE,
     dibuat_pada TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -43,6 +45,20 @@ CREATE UNIQUE INDEX IF NOT EXISTS mata_pelajaran_nama_unik_idx
     ON mata_pelajaran (LOWER(TRIM(nama_mapel)));
 CREATE UNIQUE INDEX IF NOT EXISTS mata_pelajaran_kode_ci_idx
     ON mata_pelajaran (LOWER(TRIM(kode_mapel)));
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema()
+          AND table_name = 'mata_pelajaran'
+          AND column_name = 'status_tka'
+    ) THEN
+        ALTER TABLE mata_pelajaran
+            ADD COLUMN status_tka VARCHAR(32) NOT NULL DEFAULT 'bukan_mapel_tka'
+            CHECK (status_tka IN ('bukan_mapel_tka', 'mapel_tka_wajib', 'mapel_tka_pilihan'));
+    END IF;
+END $$;
 
 -- 3. Tabel Referensi Fakultas (data acuan dari fakultas.csv)
 CREATE TABLE IF NOT EXISTS fakultas (
@@ -286,6 +302,72 @@ ON CONFLICT (kode_prodi) DO UPDATE SET
     fakultas_id = EXCLUDED.fakultas_id,
     is_contoh = FALSE;
 
+-- 3b. Tabel Referensi Jurusan SMK
+CREATE TABLE IF NOT EXISTS jurusan_smk (
+    jurusan_smk_id INTEGER PRIMARY KEY,
+    nama_jurusan VARCHAR(150) NOT NULL,
+    aktif BOOLEAN NOT NULL DEFAULT TRUE,
+    dibuat_pada TIMESTAMPTZ NOT NULL DEFAULT now(),
+    diubah_pada TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS jurusan_smk_nama_ci_idx
+    ON jurusan_smk (LOWER(TRIM(nama_jurusan)));
+
+INSERT INTO jurusan_smk (jurusan_smk_id, nama_jurusan, aktif)
+VALUES
+    (1, 'Teknik Perawatan Gedung', TRUE),
+    (2, 'Konstruksi dan Perawatan Bangunan Sipil', TRUE),
+    (3, 'Teknik Konstruksi dan Perumahan', TRUE),
+    (4, 'Desain Pemodelan dan Informasi Bangunan', TRUE),
+    (5, 'Teknik Furnitur', TRUE),
+    (6, 'Teknik Mesin', TRUE),
+    (7, 'Teknik Otomotif', TRUE),
+    (8, 'Teknik Pengelasan dan Fabrikasi Logam', TRUE),
+    (9, 'Teknik Logistik', TRUE),
+    (10, 'Teknik Elektronika', TRUE),
+    (11, 'Teknik Pesawat Udara', TRUE),
+    (12, 'Teknik Konstruksi Kapal', TRUE),
+    (13, 'Kimia Analisis', TRUE),
+    (14, 'Teknik Kimia Industri', TRUE),
+    (15, 'Teknik Tekstil', TRUE),
+    (16, 'Teknik Ketenagalistrikan', TRUE),
+    (17, 'Teknik Energi Terbarukan', TRUE),
+    (18, 'Teknik Geospasial', TRUE),
+    (19, 'Teknik Geologi Pertambangan', TRUE),
+    (20, 'Teknik Perminyakan', TRUE),
+    (21, 'Pengembangan Perangkat Lunak dan Gim', TRUE),
+    (22, 'Teknik Jaringan Komputer dan Telekomunikasi', TRUE),
+    (23, 'Layanan Kesehatan', TRUE),
+    (24, 'Teknik Laboratorium Medik', TRUE),
+    (25, 'Teknologi Farmasi', TRUE),
+    (26, 'Pekerjaan Sosial', TRUE),
+    (27, 'Agribisnis Tanaman', TRUE),
+    (28, 'Agribisnis Ternak', TRUE),
+    (29, 'Agribisnis Perikanan', TRUE),
+    (30, 'Usaha Pertanian Terpadu', TRUE),
+    (31, 'Agriteknologi Pengolahan Hasil Pertanian', TRUE),
+    (32, 'Kehutanan', TRUE),
+    (33, 'Teknika Kapal Penangkap Ikan', TRUE),
+    (34, 'Nautika Kapal Penangkap Ikan', TRUE),
+    (35, 'Teknika Kapal Niaga', TRUE),
+    (36, 'Nautika Kapal Niaga', TRUE),
+    (37, 'Pemasaran', TRUE),
+    (38, 'Manajemen Perkantoran dan Layanan Bisnis', TRUE),
+    (39, 'Akuntansi dan Keuangan Lembaga', TRUE),
+    (40, 'Usaha Layanan Pariwisata', TRUE),
+    (41, 'Perhotelan', TRUE),
+    (42, 'Kuliner', TRUE),
+    (43, 'Kecantikan dan Spa', TRUE),
+    (44, 'Seni Rupa', TRUE),
+    (45, 'Desain Komunikasi Visual', TRUE),
+    (46, 'Desain dan Produksi Kriya', TRUE),
+    (47, 'Seni Pertunjukan', TRUE),
+    (48, 'Broadcasting dan Perfilman', TRUE),
+    (49, 'Animasi', TRUE),
+    (50, 'Busana', TRUE)
+ON CONFLICT DO NOTHING;
+
 -- 4. Tabel Pemetaan Program Studi & Bobot Penilaian
 CREATE TABLE IF NOT EXISTS pemetaan_mapel (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -294,6 +376,7 @@ CREATE TABLE IF NOT EXISTS pemetaan_mapel (
     jenis_sekolah VARCHAR(10) NOT NULL DEFAULT 'SMA',
     kurikulum_sma VARCHAR(20) NULL,
     jurusan_sma VARCHAR(20) NULL,
+    jurusan_smk_id INTEGER NULL REFERENCES jurusan_smk(jurusan_smk_id) ON DELETE RESTRICT,
     jurusan_smk VARCHAR(120) NULL,
     kode_mapel_1 VARCHAR(32) NOT NULL REFERENCES mata_pelajaran(kode_mapel) ON DELETE RESTRICT,
     kode_mapel_2 VARCHAR(32) NULL REFERENCES mata_pelajaran(kode_mapel) ON DELETE RESTRICT,
@@ -311,9 +394,9 @@ CREATE TABLE IF NOT EXISTS pemetaan_mapel (
     diubah_oleh UUID NOT NULL REFERENCES pengguna(id) ON DELETE RESTRICT,
     diubah_pada TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT pemetaan_jalur_sekolah_chk CHECK (
-        (jenis_sekolah = 'SMK' AND kurikulum_sma IS NULL AND jurusan_sma IS NULL AND jurusan_smk IS NOT NULL AND LENGTH(TRIM(jurusan_smk)) > 0)
-        OR (jenis_sekolah = 'SMA' AND kurikulum_sma = 'km' AND jurusan_sma IS NULL AND jurusan_smk IS NULL)
-        OR (jenis_sekolah = 'SMA' AND kurikulum_sma = 'kurtilas' AND jurusan_sma IN ('IPA', 'IPS', 'BAHASA', 'AGAMA') AND jurusan_smk IS NULL)
+        (jenis_sekolah = 'SMK' AND kurikulum_sma IS NULL AND jurusan_sma IS NULL AND jurusan_smk_id IS NOT NULL AND jurusan_smk IS NOT NULL AND LENGTH(TRIM(jurusan_smk)) > 0)
+        OR (jenis_sekolah = 'SMA' AND kurikulum_sma = 'km' AND jurusan_sma IS NULL AND jurusan_smk_id IS NULL AND jurusan_smk IS NULL)
+        OR (jenis_sekolah = 'SMA' AND kurikulum_sma = 'kurtilas' AND jurusan_sma IN ('IPA', 'IPS', 'BAHASA', 'AGAMA') AND jurusan_smk_id IS NULL AND jurusan_smk IS NULL)
     ),
     CONSTRAINT pemetaan_mapel_tidak_duplikat_chk CHECK (
         kode_mapel_2 IS NULL OR kode_mapel_2 <> kode_mapel_1
@@ -374,6 +457,9 @@ BEGIN
 
     ALTER TABLE pemetaan_mapel DROP CONSTRAINT IF EXISTS pemetaan_mapel_program_studi_id_key;
 
+    DELETE FROM pemetaan_mapel
+    WHERE LOWER(TRIM(COALESCE(jurusan_smk, ''))) = LOWER('Produk atau Projek Kreatif dan Kewirausahaan');
+
     SELECT pg_get_constraintdef(c.oid)
     INTO chk_def
     FROM pg_constraint c
@@ -383,17 +469,72 @@ BEGIN
       AND t.relname = 'pemetaan_mapel'
       AND c.conname = 'pemetaan_jalur_sekolah_chk';
 
-    IF chk_def IS NOT NULL AND (POSITION('jurusan_smk' IN chk_def) = 0 OR POSITION('AGAMA' IN chk_def) = 0) THEN
+    IF chk_def IS NOT NULL AND (
+        POSITION('jurusan_smk_id' IN chk_def) = 0
+        OR POSITION('AGAMA' IN chk_def) = 0
+    ) THEN
         ALTER TABLE pemetaan_mapel DROP CONSTRAINT pemetaan_jalur_sekolah_chk;
         chk_def := NULL;
     END IF;
 
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema()
+          AND table_name = 'pemetaan_mapel'
+          AND column_name = 'jurusan_smk_id'
+    ) THEN
+        ALTER TABLE pemetaan_mapel
+            ADD COLUMN jurusan_smk_id INTEGER NULL REFERENCES jurusan_smk(jurusan_smk_id) ON DELETE RESTRICT;
+    END IF;
+
+    UPDATE pemetaan_mapel
+    SET jurusan_smk_id = NULL,
+        jurusan_smk = NULL
+    WHERE jenis_sekolah = 'SMA'
+      AND (jurusan_smk_id IS NOT NULL OR jurusan_smk IS NOT NULL);
+
+    UPDATE pemetaan_mapel pm
+    SET jurusan_smk_id = js.jurusan_smk_id,
+        jurusan_smk = js.nama_jurusan
+    FROM jurusan_smk js
+    WHERE pm.jenis_sekolah = 'SMK'
+      AND pm.jurusan_smk_id IS NULL
+      AND LOWER(TRIM(COALESCE(pm.jurusan_smk, ''))) = LOWER(TRIM(js.nama_jurusan));
+
+    WITH legacy AS (
+        SELECT DISTINCT TRIM(pm.jurusan_smk) AS nama
+        FROM pemetaan_mapel pm
+        WHERE pm.jenis_sekolah = 'SMK'
+          AND pm.jurusan_smk_id IS NULL
+          AND pm.jurusan_smk IS NOT NULL
+          AND LENGTH(TRIM(pm.jurusan_smk)) > 0
+          AND NOT EXISTS (
+              SELECT 1 FROM jurusan_smk js
+              WHERE LOWER(TRIM(js.nama_jurusan)) = LOWER(TRIM(pm.jurusan_smk))
+          )
+    ),
+    base_id AS (
+        SELECT COALESCE(MAX(jurusan_smk_id), 0) AS max_id FROM jurusan_smk
+    )
+    INSERT INTO jurusan_smk (jurusan_smk_id, nama_jurusan, aktif)
+    SELECT base_id.max_id + ROW_NUMBER() OVER (ORDER BY legacy.nama), legacy.nama, TRUE
+    FROM legacy, base_id
+    ON CONFLICT DO NOTHING;
+
+    UPDATE pemetaan_mapel pm
+    SET jurusan_smk_id = js.jurusan_smk_id,
+        jurusan_smk = js.nama_jurusan
+    FROM jurusan_smk js
+    WHERE pm.jenis_sekolah = 'SMK'
+      AND pm.jurusan_smk_id IS NULL
+      AND LOWER(TRIM(COALESCE(pm.jurusan_smk, ''))) = LOWER(TRIM(js.nama_jurusan));
+
     IF chk_def IS NULL THEN
         ALTER TABLE pemetaan_mapel
             ADD CONSTRAINT pemetaan_jalur_sekolah_chk CHECK (
-                (jenis_sekolah = 'SMK' AND kurikulum_sma IS NULL AND jurusan_sma IS NULL AND jurusan_smk IS NOT NULL AND LENGTH(TRIM(jurusan_smk)) > 0)
-                OR (jenis_sekolah = 'SMA' AND kurikulum_sma = 'km' AND jurusan_sma IS NULL AND jurusan_smk IS NULL)
-                OR (jenis_sekolah = 'SMA' AND kurikulum_sma = 'kurtilas' AND jurusan_sma IN ('IPA', 'IPS', 'BAHASA', 'AGAMA') AND jurusan_smk IS NULL)
+                (jenis_sekolah = 'SMK' AND kurikulum_sma IS NULL AND jurusan_sma IS NULL AND jurusan_smk_id IS NOT NULL AND jurusan_smk IS NOT NULL AND LENGTH(TRIM(jurusan_smk)) > 0)
+                OR (jenis_sekolah = 'SMA' AND kurikulum_sma = 'km' AND jurusan_sma IS NULL AND jurusan_smk_id IS NULL AND jurusan_smk IS NULL)
+                OR (jenis_sekolah = 'SMA' AND kurikulum_sma = 'kurtilas' AND jurusan_sma IN ('IPA', 'IPS', 'BAHASA', 'AGAMA') AND jurusan_smk_id IS NULL AND jurusan_smk IS NULL)
             );
     END IF;
 
@@ -425,13 +566,10 @@ BEGIN
             FOREIGN KEY (kode_prodi) REFERENCES program_studi(kode_prodi) ON UPDATE CASCADE ON DELETE RESTRICT;
     END IF;
 
-    IF idx_def IS NOT NULL AND (POSITION('jurusan_smk' IN idx_def) = 0 OR POSITION('kode_prodi' IN idx_def) = 0) THEN
+    IF idx_def IS NOT NULL AND (POSITION('jurusan_smk_id' IN idx_def) = 0 OR POSITION('kode_prodi' IN idx_def) = 0) THEN
         EXECUTE 'DROP INDEX IF EXISTS pemetaan_mapel_prodi_jalur_unik_idx';
         EXECUTE 'DROP INDEX IF EXISTS pemetaan_mapel_jalur_idx';
     END IF;
-
-    DELETE FROM pemetaan_mapel
-    WHERE LOWER(TRIM(COALESCE(jurusan_smk, ''))) = LOWER('Produk atau Projek Kreatif dan Kewirausahaan');
 
     -- Migrasi aturan total pembobotan dari 100,00% menjadi 50,00%
     ALTER TABLE pemetaan_mapel DROP CONSTRAINT IF EXISTS pemetaan_total_bobot_100_chk;
@@ -556,12 +694,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS pemetaan_mapel_prodi_jalur_unik_idx
         jenis_sekolah,
         COALESCE(kurikulum_sma, ''),
         COALESCE(jurusan_sma, ''),
-        COALESCE(jurusan_smk, '')
+        COALESCE(jurusan_smk_id, 0)
     );
 CREATE INDEX IF NOT EXISTS pemetaan_mapel_kode_prodi_idx
     ON pemetaan_mapel (kode_prodi);
+CREATE INDEX IF NOT EXISTS pemetaan_mapel_jurusan_smk_id_idx
+    ON pemetaan_mapel (jurusan_smk_id);
 CREATE INDEX IF NOT EXISTS pemetaan_mapel_jalur_idx
-    ON pemetaan_mapel (jenis_sekolah, kurikulum_sma, jurusan_sma, jurusan_smk);
+    ON pemetaan_mapel (jenis_sekolah, kurikulum_sma, jurusan_sma, jurusan_smk_id);
 
 -- 5. Tabel Sesi Pengguna Terproteksi
 CREATE TABLE IF NOT EXISTS sesi_pengguna (
@@ -575,16 +715,17 @@ CREATE TABLE IF NOT EXISTS sesi_pengguna (
 );
 
 CREATE INDEX IF NOT EXISTS sesi_pengguna_pengguna_idx ON sesi_pengguna (pengguna_id);
+CREATE INDEX IF NOT EXISTS sesi_pengguna_kedaluwarsa_idx ON sesi_pengguna (kedaluwarsa_pada);
 
 -- 6. Tabel Log Historis Perubahan
 CREATE TABLE IF NOT EXISTS log_perubahan (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tabel_target VARCHAR(50) NOT NULL CHECK (
-        tabel_target IN ('pemetaan_mapel', 'program_studi', 'mata_pelajaran', 'pengguna', 'fakultas')
+        tabel_target IN ('pemetaan_mapel', 'program_studi', 'mata_pelajaran', 'pengguna', 'fakultas', 'jurusan_smk')
     ),
     record_id TEXT NOT NULL,
     aksi VARCHAR(20) NOT NULL CHECK (
-        aksi IN ('TAMBAH', 'UBAH', 'HAPUS', 'UBAH_STATUS', 'IMPOR')
+        aksi IN ('TAMBAH', 'UBAH', 'HAPUS', 'UBAH_STATUS', 'IMPOR', 'LOGIN', 'LOGIN_GAGAL', 'LOGOUT')
     ),
     pengguna_id UUID REFERENCES pengguna(id) ON DELETE SET NULL,
     nip_pelaku VARCHAR(30) NOT NULL,
@@ -622,12 +763,29 @@ BEGIN
           AND t.relname = 'log_perubahan'
           AND c.contype = 'c'
           AND POSITION('tabel_target' IN pg_get_constraintdef(c.oid)) > 0
-          AND POSITION('fakultas' IN pg_get_constraintdef(c.oid)) = 0
+          AND POSITION('jurusan_smk' IN pg_get_constraintdef(c.oid)) = 0
     LOOP
         EXECUTE format('ALTER TABLE log_perubahan DROP CONSTRAINT %I', tbl_chk.conname);
         ALTER TABLE log_perubahan
             ADD CONSTRAINT log_perubahan_tabel_target_check
-            CHECK (tabel_target IN ('pemetaan_mapel', 'program_studi', 'mata_pelajaran', 'pengguna', 'fakultas'));
+            CHECK (tabel_target IN ('pemetaan_mapel', 'program_studi', 'mata_pelajaran', 'pengguna', 'fakultas', 'jurusan_smk'));
+    END LOOP;
+
+    FOR tbl_chk IN
+        SELECT c.conname
+        FROM pg_constraint c
+        JOIN pg_class t ON t.oid = c.conrelid
+        JOIN pg_namespace n ON n.oid = t.relnamespace
+        WHERE n.nspname = current_schema()
+          AND t.relname = 'log_perubahan'
+          AND c.contype = 'c'
+          AND POSITION('aksi' IN pg_get_constraintdef(c.oid)) > 0
+          AND POSITION('LOGIN_GAGAL' IN pg_get_constraintdef(c.oid)) = 0
+    LOOP
+        EXECUTE format('ALTER TABLE log_perubahan DROP CONSTRAINT %I', tbl_chk.conname);
+        ALTER TABLE log_perubahan
+            ADD CONSTRAINT log_perubahan_aksi_check
+            CHECK (aksi IN ('TAMBAH', 'UBAH', 'HAPUS', 'UBAH_STATUS', 'IMPOR', 'LOGIN', 'LOGIN_GAGAL', 'LOGOUT'));
     END LOOP;
 END $$;
 

@@ -1,7 +1,10 @@
-use crate::models::{MataPelajaranInput, ProgramStudiInput};
+use crate::models::{MataPelajaranInput, ProgramStudiInput, StatusTkaMapel};
 use csv::{ReaderBuilder, StringRecord};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+
+pub const MAX_CSV_BYTES: usize = 1_048_576;
+pub const MAX_CSV_ROWS: usize = 2_000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GalatBarisCsv {
@@ -16,7 +19,7 @@ pub struct HasilParseCsv<T> {
 }
 
 pub fn templat_csv_mata_pelajaran() -> &'static str {
-    "kode_mapel,nama_mapel,kelompok,aktif\nMAT-L,Matematika Tingkat Lanjut,MIPA,true\nFIS,Fisika,MIPA,true\nBING,Bahasa Inggris,Bahasa,true\n"
+    "kode_mapel,nama_mapel,kelompok,status_tka,aktif\nFIS,Fisika,IPA,mapel_tka_pilihan,true\nEKO,Ekonomi,IPS,mapel_tka_pilihan,true\nBING,Bahasa Inggris,BAHASA,mapel_tka_wajib,true\nPAI,Pendidikan Agama Islam,AGAMA,bukan_mapel_tka,true\n"
 }
 
 pub fn templat_csv_program_studi() -> &'static str {
@@ -66,6 +69,18 @@ fn parse_bool_aktif(raw: &str) -> Result<bool, String> {
 }
 
 pub fn parse_csv_mata_pelajaran(isi: &str) -> HasilParseCsv<MataPelajaranInput> {
+    if isi.len() > MAX_CSV_BYTES {
+        return HasilParseCsv {
+            valid: Vec::new(),
+            galat: vec![GalatBarisCsv {
+                nomor_baris: 1,
+                pesan: format!(
+                    "Ukuran berkas CSV melebihi batas maksimal ({} byte).",
+                    MAX_CSV_BYTES
+                ),
+            }],
+        };
+    }
     let (bersih, pemisah) = bersihkan_bom_dan_deteksi_pemisah(isi);
     if bersih.trim().is_empty() {
         return HasilParseCsv {
@@ -112,6 +127,7 @@ pub fn parse_csv_mata_pelajaran(isi: &str) -> HasilParseCsv<MataPelajaranInput> 
     let mut galat = Vec::new();
     let mut kode_terlihat = HashSet::new();
     let mut nama_terlihat = HashSet::new();
+    let mut jumlah_baris_data = 0usize;
 
     for (idx, res) in reader.records().enumerate() {
         let nomor_baris = idx + 2;
@@ -129,10 +145,22 @@ pub fn parse_csv_mata_pelajaran(isi: &str) -> HasilParseCsv<MataPelajaranInput> 
         if record.iter().all(|c| c.trim().is_empty()) {
             continue;
         }
+        jumlah_baris_data += 1;
+        if jumlah_baris_data > MAX_CSV_ROWS {
+            galat.push(GalatBarisCsv {
+                nomor_baris,
+                pesan: format!(
+                    "Jumlah baris CSV melebihi batas maksimal ({} baris data).",
+                    MAX_CSV_ROWS
+                ),
+            });
+            break;
+        }
 
         let kode = ambil_kolom(&record, &indeks, "kode_mapel").to_string();
         let nama = ambil_kolom(&record, &indeks, "nama_mapel").to_string();
         let kelompok_raw = ambil_kolom(&record, &indeks, "kelompok");
+        let status_tka_raw = ambil_kolom(&record, &indeks, "status_tka");
         let aktif_raw = ambil_kolom(&record, &indeks, "aktif");
 
         if kode.is_empty() || kode.len() > 32 {
@@ -168,6 +196,21 @@ pub fn parse_csv_mata_pelajaran(isi: &str) -> HasilParseCsv<MataPelajaranInput> 
             continue;
         }
 
+        let status_tka = if status_tka_raw.is_empty() {
+            StatusTkaMapel::BukanMapelTka
+        } else {
+            match StatusTkaMapel::dari_str(status_tka_raw) {
+                Some(v) => v,
+                None => {
+                    galat.push(GalatBarisCsv {
+                        nomor_baris,
+                        pesan: "Kolom 'status_tka' harus salah satu dari: Bukan Mapel TKA, Mapel TKA Wajib, atau Mapel TKA Pilihan.".to_string(),
+                    });
+                    continue;
+                }
+            }
+        };
+
         let aktif = match parse_bool_aktif(aktif_raw) {
             Ok(v) => v,
             Err(pesan) => {
@@ -184,6 +227,7 @@ pub fn parse_csv_mata_pelajaran(isi: &str) -> HasilParseCsv<MataPelajaranInput> 
             } else {
                 Some(kelompok_raw.to_string())
             },
+            status_tka,
             aktif,
         });
     }
@@ -199,6 +243,18 @@ pub fn parse_csv_mata_pelajaran(isi: &str) -> HasilParseCsv<MataPelajaranInput> 
 }
 
 pub fn parse_csv_program_studi(isi: &str) -> HasilParseCsv<ProgramStudiInput> {
+    if isi.len() > MAX_CSV_BYTES {
+        return HasilParseCsv {
+            valid: Vec::new(),
+            galat: vec![GalatBarisCsv {
+                nomor_baris: 1,
+                pesan: format!(
+                    "Ukuran berkas CSV melebihi batas maksimal ({} byte).",
+                    MAX_CSV_BYTES
+                ),
+            }],
+        };
+    }
     let (bersih, pemisah) = bersihkan_bom_dan_deteksi_pemisah(isi);
     if bersih.trim().is_empty() {
         return HasilParseCsv {
@@ -253,6 +309,7 @@ pub fn parse_csv_program_studi(isi: &str) -> HasilParseCsv<ProgramStudiInput> {
     let mut valid = Vec::new();
     let mut galat = Vec::new();
     let mut kode_terlihat = HashSet::new();
+    let mut jumlah_baris_data = 0usize;
 
     for (idx, res) in reader.records().enumerate() {
         let nomor_baris = idx + 2;
@@ -269,6 +326,17 @@ pub fn parse_csv_program_studi(isi: &str) -> HasilParseCsv<ProgramStudiInput> {
 
         if record.iter().all(|c| c.trim().is_empty()) {
             continue;
+        }
+        jumlah_baris_data += 1;
+        if jumlah_baris_data > MAX_CSV_ROWS {
+            galat.push(GalatBarisCsv {
+                nomor_baris,
+                pesan: format!(
+                    "Jumlah baris CSV melebihi batas maksimal ({} baris data).",
+                    MAX_CSV_ROWS
+                ),
+            });
+            break;
         }
 
         let kode = ambil_kolom(&record, &indeks, "kode_prodi").to_string();
@@ -400,5 +468,54 @@ mod tests {
         assert_eq!(hasil_p.galat.len(), 2);
         assert_eq!(hasil_p.galat[0].nomor_baris, 3);
         assert_eq!(hasil_p.galat[1].nomor_baris, 4);
+    }
+
+    #[test]
+    fn test_parse_csv_status_tka_mapel() {
+        let csv = "kode_mapel,nama_mapel,kelompok,status_tka,aktif\n\
+                   BIN,Bahasa Indonesia,BAHASA,Mapel TKA Wajib,true\n\
+                   FIS,Fisika,IPA,mapel_tka_pilihan,true\n\
+                   PAI,Pendidikan Agama Islam,AGAMA,,true\n\
+                   OR,Penjas,IPA,status_ngawur,true\n";
+        let hasil = parse_csv_mata_pelajaran(csv);
+        assert_eq!(hasil.valid.len(), 3);
+        assert_eq!(hasil.valid[0].status_tka, StatusTkaMapel::MapelTkaWajib);
+        assert_eq!(hasil.valid[1].status_tka, StatusTkaMapel::MapelTkaPilihan);
+        assert_eq!(hasil.valid[2].status_tka, StatusTkaMapel::BukanMapelTka);
+        assert_eq!(hasil.galat.len(), 1);
+        assert_eq!(hasil.galat[0].nomor_baris, 5);
+        assert!(hasil.galat[0].pesan.contains("status_tka"));
+    }
+
+    #[test]
+    fn test_tolak_csv_melebihi_batas_ukuran_atau_baris() {
+        let mut big = String::from("kode_mapel,nama_mapel\n");
+        big.push_str(&"A".repeat(MAX_CSV_BYTES + 32));
+        let res_big_m = parse_csv_mata_pelajaran(&big);
+        assert!(!res_big_m.galat.is_empty());
+        assert!(res_big_m.galat[0].pesan.contains("batas maksimal"));
+
+        let res_big_p = parse_csv_program_studi(&big);
+        assert!(!res_big_p.galat.is_empty());
+
+        let mut many_m = String::from("kode_mapel,nama_mapel\n");
+        for i in 0..=MAX_CSV_ROWS {
+            many_m.push_str(&format!("K{i},Mapel {i}\n"));
+        }
+        let res_many_m = parse_csv_mata_pelajaran(&many_m);
+        assert!(res_many_m
+            .galat
+            .iter()
+            .any(|g| g.pesan.contains("batas maksimal")));
+
+        let mut many_p = String::from("kode_prodi,nama_prodi,jenjang,fakultas_id\n");
+        for i in 0..=MAX_CSV_ROWS {
+            many_p.push_str(&format!("P{i},Prodi {i},S1,4\n"));
+        }
+        let res_many_p = parse_csv_program_studi(&many_p);
+        assert!(res_many_p
+            .galat
+            .iter()
+            .any(|g| g.pesan.contains("batas maksimal")));
     }
 }

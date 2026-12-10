@@ -13,6 +13,9 @@ fn kelas_aksi_log(aksi: &str) -> &'static str {
         "HAPUS" => "aksi-badge aksi-hapus",
         "UBAH_STATUS" => "aksi-badge aksi-status",
         "IMPOR" => "aksi-badge aksi-impor",
+        "LOGIN" => "aksi-badge aksi-login",
+        "LOGIN_GAGAL" => "aksi-badge aksi-login-gagal",
+        "LOGOUT" => "aksi-badge aksi-logout",
         _ => "aksi-badge",
     }
 }
@@ -133,6 +136,7 @@ pub fn RiwayatPage() -> impl IntoView {
                                         DropdownOption::new("pemetaan_mapel", "Pemetaan Mapel"),
                                         DropdownOption::new("program_studi", "Program Studi"),
                                         DropdownOption::new("fakultas", "Fakultas"),
+                                        DropdownOption::new("jurusan_smk", "Jurusan SMK"),
                                         DropdownOption::new("mata_pelajaran", "Mata Pelajaran"),
                                         DropdownOption::new("pengguna", "Pengguna"),
                                     ]
@@ -164,6 +168,9 @@ pub fn RiwayatPage() -> impl IntoView {
                                     DropdownOption::new("UBAH_STATUS", "UBAH_STATUS"),
                                     DropdownOption::new("HAPUS", "HAPUS"),
                                     DropdownOption::new("IMPOR", "IMPOR"),
+                                    DropdownOption::new("LOGIN", "LOGIN"),
+                                    DropdownOption::new("LOGIN_GAGAL", "LOGIN_GAGAL"),
+                                    DropdownOption::new("LOGOUT", "LOGOUT"),
                                 ]
                             });
                             view! {

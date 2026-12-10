@@ -117,6 +117,9 @@ pub enum AksiLog {
     Hapus,
     UbahStatus,
     Impor,
+    Login,
+    LoginGagal,
+    Logout,
 }
 
 impl AksiLog {
@@ -127,6 +130,9 @@ impl AksiLog {
             AksiLog::Hapus => "HAPUS",
             AksiLog::UbahStatus => "UBAH_STATUS",
             AksiLog::Impor => "IMPOR",
+            AksiLog::Login => "LOGIN",
+            AksiLog::LoginGagal => "LOGIN_GAGAL",
+            AksiLog::Logout => "LOGOUT",
         }
     }
 }
@@ -393,6 +399,56 @@ impl PredikatTka {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StatusTkaMapel {
+    #[default]
+    BukanMapelTka,
+    MapelTkaWajib,
+    MapelTkaPilihan,
+}
+
+impl StatusTkaMapel {
+    pub const SEMUA: &'static [StatusTkaMapel] = &[
+        Self::BukanMapelTka,
+        Self::MapelTkaWajib,
+        Self::MapelTkaPilihan,
+    ];
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::BukanMapelTka => "bukan_mapel_tka",
+            Self::MapelTkaWajib => "mapel_tka_wajib",
+            Self::MapelTkaPilihan => "mapel_tka_pilihan",
+        }
+    }
+
+    pub fn label_id(&self) -> &'static str {
+        match self {
+            Self::BukanMapelTka => "Bukan Mapel TKA",
+            Self::MapelTkaWajib => "Mapel TKA Wajib",
+            Self::MapelTkaPilihan => "Mapel TKA Pilihan",
+        }
+    }
+
+    pub fn adalah_mapel_tka(&self) -> bool {
+        matches!(self, Self::MapelTkaWajib | Self::MapelTkaPilihan)
+    }
+
+    pub fn dari_str(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "bukan_mapel_tka" | "bukan mapel tka" | "bukan_tka" | "bukan tka" | "non_tka"
+            | "non tka" => Some(Self::BukanMapelTka),
+            "mapel_tka_wajib" | "mapel tka wajib" | "tka_wajib" | "tka wajib" | "wajib" => {
+                Some(Self::MapelTkaWajib)
+            }
+            "mapel_tka_pilihan" | "mapel tka pilihan" | "tka_pilihan" | "tka pilihan"
+            | "pilihan" => Some(Self::MapelTkaPilihan),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PemetaanInput {
     #[serde(default)]
@@ -402,6 +458,8 @@ pub struct PemetaanInput {
     pub jenis_sekolah: JenisSekolah,
     pub kurikulum_sma: Option<KurikulumSma>,
     pub jurusan_sma: Option<JurusanSma>,
+    #[serde(default)]
+    pub jurusan_smk_id: Option<i32>,
     #[serde(default)]
     pub jurusan_smk: Option<String>,
     pub kode_mapel_1: String,
@@ -426,6 +484,7 @@ pub struct PemetaanTervalidasi {
     pub jenis_sekolah: JenisSekolah,
     pub kurikulum_sma: Option<KurikulumSma>,
     pub jurusan_sma: Option<JurusanSma>,
+    pub jurusan_smk_id: Option<i32>,
     pub jurusan_smk: Option<String>,
     pub kode_mapel_1: String,
     pub kode_mapel_2: Option<String>,
@@ -451,6 +510,8 @@ pub struct PemetaanDto {
     pub jenis_sekolah: JenisSekolah,
     pub kurikulum_sma: Option<KurikulumSma>,
     pub jurusan_sma: Option<JurusanSma>,
+    #[serde(default)]
+    pub jurusan_smk_id: Option<i32>,
     pub jurusan_smk: Option<String>,
     pub kode_prodi: String,
     pub nama_prodi: String,
@@ -503,6 +564,22 @@ pub struct FakultasDto {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JurusanSmkInput {
+    pub jurusan_smk_id: i32,
+    pub nama_jurusan: String,
+    pub aktif: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JurusanSmkDto {
+    pub jurusan_smk_id: i32,
+    pub nama_jurusan: String,
+    pub aktif: bool,
+    pub dibuat_pada: DateTime<Utc>,
+    pub diubah_pada: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProgramStudiInput {
     pub kode_prodi: String,
     pub nama_prodi: String,
@@ -536,6 +613,8 @@ pub struct MataPelajaranInput {
     pub kode_mapel: String,
     pub nama_mapel: String,
     pub kelompok: Option<String>,
+    #[serde(default)]
+    pub status_tka: StatusTkaMapel,
     pub aktif: bool,
 }
 
@@ -544,6 +623,8 @@ pub struct MataPelajaranDto {
     pub kode_mapel: String,
     pub nama_mapel: String,
     pub kelompok: Option<String>,
+    #[serde(default)]
+    pub status_tka: StatusTkaMapel,
     pub aktif: bool,
     pub is_contoh: bool,
     pub dibuat_pada: DateTime<Utc>,
@@ -651,4 +732,84 @@ pub struct PemetaanBatchResponse {
     pub jumlah_diperbarui: usize,
     pub jumlah_tidak_berubah: usize,
     pub hasil: Vec<PemetaanDto>,
+}
+
+/// Menentukan apakah mata pelajaran (berdasarkan kolom `kelompok`) boleh dipilih
+/// pada kombinasi jalur sekolah dan jurusan saat ini:
+/// - `SMA/MA · Kurtilas · IPA`: `UMUM` + `IPA` (serta alias data lama `MIPA`)
+/// - `SMA/MA · Kurtilas · IPS`: `UMUM` + `IPS`
+/// - `SMA/MA · Kurtilas · BAHASA`: `UMUM` + `BAHASA`
+/// - `SMA/MA · Kurtilas · AGAMA`: `UMUM` + `AGAMA`
+/// - `Tanpa Jurusan (KM)`, `SMK`, atau belum memilih jalur: seluruh mata pelajaran
+pub fn mapel_cocok_untuk_jalur(
+    jenis_sekolah: Option<JenisSekolah>,
+    kurikulum_sma: Option<KurikulumSma>,
+    jurusan_sma: Option<JurusanSma>,
+    kelompok_mapel: Option<&str>,
+) -> bool {
+    let Some(JenisSekolah::Sma) = jenis_sekolah else {
+        return true;
+    };
+    let Some(KurikulumSma::Kurtilas) = kurikulum_sma else {
+        return true;
+    };
+    let Some(jurusan) = jurusan_sma else {
+        return true;
+    };
+    let kelompok = kelompok_mapel
+        .map(str::trim)
+        .unwrap_or("")
+        .to_ascii_uppercase();
+    if kelompok == "UMUM" {
+        return true;
+    }
+    match jurusan {
+        JurusanSma::Ipa => matches!(kelompok.as_str(), "IPA" | "MIPA"),
+        JurusanSma::Ips => kelompok == "IPS",
+        JurusanSma::Bahasa => kelompok == "BAHASA",
+        JurusanSma::Agama => kelompok == "AGAMA",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_mapel_cocok_untuk_jalur() {
+        let sma = Some(JenisSekolah::Sma);
+        let smk = Some(JenisSekolah::Smk);
+        let km = Some(KurikulumSma::Km);
+        let kurtilas = Some(KurikulumSma::Kurtilas);
+
+        // 1. Tanpa Jurusan (KM) & SMK -> seluruh mapel cocok
+        for k in [Some("UMUM"), Some("IPA"), Some("IPS"), Some("BAHASA"), Some("AGAMA"), None] {
+            assert!(mapel_cocok_untuk_jalur(sma, km, None, k));
+            assert!(mapel_cocok_untuk_jalur(smk, None, None, k));
+        }
+
+        // 2. Jurusan IPA -> UMUM + IPA (dan alias MIPA)
+        assert!(mapel_cocok_untuk_jalur(sma, kurtilas, Some(JurusanSma::Ipa), Some("umum")));
+        assert!(mapel_cocok_untuk_jalur(sma, kurtilas, Some(JurusanSma::Ipa), Some("IPA")));
+        assert!(mapel_cocok_untuk_jalur(sma, kurtilas, Some(JurusanSma::Ipa), Some("MIPA")));
+        assert!(!mapel_cocok_untuk_jalur(sma, kurtilas, Some(JurusanSma::Ipa), Some("IPS")));
+        assert!(!mapel_cocok_untuk_jalur(sma, kurtilas, Some(JurusanSma::Ipa), Some("BAHASA")));
+        assert!(!mapel_cocok_untuk_jalur(sma, kurtilas, Some(JurusanSma::Ipa), Some("AGAMA")));
+        assert!(!mapel_cocok_untuk_jalur(sma, kurtilas, Some(JurusanSma::Ipa), None));
+
+        // 3. Jurusan IPS -> UMUM + IPS
+        assert!(mapel_cocok_untuk_jalur(sma, kurtilas, Some(JurusanSma::Ips), Some("UMUM")));
+        assert!(mapel_cocok_untuk_jalur(sma, kurtilas, Some(JurusanSma::Ips), Some("ips")));
+        assert!(!mapel_cocok_untuk_jalur(sma, kurtilas, Some(JurusanSma::Ips), Some("IPA")));
+
+        // 4. Jurusan BAHASA -> UMUM + BAHASA
+        assert!(mapel_cocok_untuk_jalur(sma, kurtilas, Some(JurusanSma::Bahasa), Some("UMUM")));
+        assert!(mapel_cocok_untuk_jalur(sma, kurtilas, Some(JurusanSma::Bahasa), Some("Bahasa")));
+        assert!(!mapel_cocok_untuk_jalur(sma, kurtilas, Some(JurusanSma::Bahasa), Some("IPS")));
+
+        // 5. Jurusan AGAMA -> UMUM + AGAMA
+        assert!(mapel_cocok_untuk_jalur(sma, kurtilas, Some(JurusanSma::Agama), Some("UMUM")));
+        assert!(mapel_cocok_untuk_jalur(sma, kurtilas, Some(JurusanSma::Agama), Some("agama")));
+        assert!(!mapel_cocok_untuk_jalur(sma, kurtilas, Some(JurusanSma::Agama), Some("IPA")));
+    }
 }

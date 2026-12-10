@@ -37,6 +37,7 @@ pub fn build_api_router() -> Router<AppState> {
         .route("/riwayat", get(riwayat::list_riwayat))
         // Referensi (baca untuk semua pengguna login)
         .route("/referensi/fakultas", get(referensi::list_fakultas))
+        .route("/referensi/jurusan-smk", get(referensi::list_jurusan_smk))
         .route("/referensi/prodi", get(referensi::list_prodi))
         .route("/referensi/mapel", get(referensi::list_mapel))
         // Admin Referensi & Impor CSV
@@ -44,6 +45,11 @@ pub fn build_api_router() -> Router<AppState> {
         .route(
             "/admin/fakultas/{fakultas_id}",
             put(referensi::update_fakultas).delete(referensi::delete_fakultas),
+        )
+        .route("/admin/jurusan-smk", post(referensi::create_jurusan_smk))
+        .route(
+            "/admin/jurusan-smk/{jurusan_smk_id}",
+            put(referensi::update_jurusan_smk).delete(referensi::delete_jurusan_smk),
         )
         .route("/admin/prodi", post(referensi::create_prodi))
         .route(

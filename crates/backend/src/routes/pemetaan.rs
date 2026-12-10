@@ -12,13 +12,18 @@ use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use shared::{
-    format_jalur_sekolah, validasi_pemetaan, AksiLog, JenisSekolah, JurusanSma, KurikulumSma,
-    PemetaanBatchRequest, PemetaanBatchResponse, PemetaanDto, PemetaanInput, PenggunaRingkas,
-    Peran, PredikatTka, StatusPemetaan, ToggleStatusRequest,
+    format_jalur_sekolah, mapel_cocok_untuk_jalur, validasi_pemetaan, AksiLog, JenisSekolah,
+    JurusanSma, KurikulumSma, PemetaanBatchRequest, PemetaanBatchResponse, PemetaanDto,
+    PemetaanInput, PenggunaRingkas, Peran, PredikatTka, StatusPemetaan, StatusTkaMapel,
+    ToggleStatusRequest,
 };
 use sqlx::{Postgres, QueryBuilder, Row, Transaction};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
+
+const MAX_BATCH_PEMETAAN: usize = 200;
+const MAX_PEMETAAN_LIST_LIMIT: i64 = 2_000;
+const MAX_SEARCH_QUERY_LEN: usize = 120;
 
 const PEMETAAN_LABEL_MAP: &[(&str, &str)] = &[
     ("program_studi_id", "ID Program Studi"),
@@ -26,6 +31,7 @@ const PEMETAAN_LABEL_MAP: &[(&str, &str)] = &[
     ("jenis_sekolah", "Jenis Sekolah"),
     ("kurikulum_sma", "Kurikulum SMA/MA"),
     ("jurusan_sma", "Jurusan SMA/MA"),
+    ("jurusan_smk_id", "ID Jurusan SMK"),
     ("jurusan_smk", "Jurusan SMK"),
     ("kode_mapel_1", "Mata Pelajaran 1"),
     ("kode_mapel_2", "Mata Pelajaran 2"),
@@ -47,6 +53,8 @@ pub struct PemetaanFilterQuery {
     pub kode_mapel: Option<String>,
     pub jenis_sekolah: Option<String>,
     pub status: Option<String>,
+    pub limit: Option<i64>,
+    pub offset: Option<i64>,
 }
 
 fn row_to_pemetaan_dto(row: &sqlx::postgres::PgRow) -> Result<PemetaanDto, AppError> {
@@ -86,6 +94,7 @@ fn row_to_pemetaan_dto(row: &sqlx::postgres::PgRow) -> Result<PemetaanDto, AppEr
         jenis_sekolah,
         kurikulum_sma,
         jurusan_sma,
+        jurusan_smk_id: row.try_get("jurusan_smk_id")?,
         jurusan_smk: row.try_get("jurusan_smk")?,
         kode_prodi: row.try_get("kode_prodi")?,
         nama_prodi: row.try_get("nama_prodi")?,
@@ -125,6 +134,7 @@ fn snapshot_pemetaan(dto: &PemetaanDto) -> Value {
         "jenis_sekolah": dto.jenis_sekolah.as_str(),
         "kurikulum_sma": dto.kurikulum_sma.map(|k| k.as_str()),
         "jurusan_sma": dto.jurusan_sma.map(|j| j.as_str()),
+        "jurusan_smk_id": dto.jurusan_smk_id,
         "jurusan_smk": dto.jurusan_smk,
         "kode_prodi": dto.kode_prodi,
         "nama_prodi": dto.nama_prodi,
@@ -148,7 +158,8 @@ const SELECT_PEMETAAN_BASE: &str = "
         pm.jenis_sekolah,
         pm.kurikulum_sma,
         pm.jurusan_sma,
-        pm.jurusan_smk,
+        pm.jurusan_smk_id,
+        COALESCE(js.nama_jurusan, pm.jurusan_smk) AS jurusan_smk,
         pm.kode_prodi,
         ps.nama_prodi,
         ps.jenjang,
@@ -176,6 +187,7 @@ const SELECT_PEMETAAN_BASE: &str = "
     FROM pemetaan_mapel pm
     JOIN program_studi ps ON ps.kode_prodi = pm.kode_prodi
     LEFT JOIN fakultas f ON f.fakultas_id = ps.fakultas_id
+    LEFT JOIN jurusan_smk js ON js.jurusan_smk_id = pm.jurusan_smk_id
     JOIN mata_pelajaran m1 ON m1.kode_mapel = pm.kode_mapel_1
     LEFT JOIN mata_pelajaran m2 ON m2.kode_mapel = pm.kode_mapel_2
     JOIN pengguna u1 ON u1.id = pm.dibuat_oleh
@@ -189,14 +201,93 @@ fn pastikan_wenang_fakultas(
     if user.peran == Peran::Administrator {
         return Ok(());
     }
-    if let Some(user_fid) = user.fakultas_id {
-        if prodi_fakultas_id != Some(user_fid) {
-            return Err(AppError::forbidden(
-                "Akses ditolak. Anda hanya berwenang mengelola program studi pada fakultas Anda.",
+    let Some(user_fid) = user.fakultas_id else {
+        return Err(AppError::forbidden(
+            "Akses ditolak. Akun Anda belum terhubung ke fakultas; hubungi Administrator.",
+        ));
+    };
+    if prodi_fakultas_id != Some(user_fid) {
+        return Err(AppError::forbidden(
+            "Akses ditolak. Anda hanya berwenang mengelola program studi pada fakultas Anda.",
+        ));
+    }
+    Ok(())
+}
+
+fn validasi_kesesuaian_kelompok_mapel(
+    jenis: JenisSekolah,
+    kurikulum: Option<KurikulumSma>,
+    jurusan: Option<JurusanSma>,
+    kode_1: &str,
+    kelompok_1: Option<&str>,
+    kode_2: Option<&str>,
+    kelompok_2: Option<&str>,
+) -> Result<(), AppError> {
+    let mut errs = Vec::new();
+    if !mapel_cocok_untuk_jalur(Some(jenis), kurikulum, jurusan, kelompok_1) {
+        let j_label = jurusan.map(|j| j.label_id()).unwrap_or("-");
+        errs.push(format!(
+            "Mata Pelajaran 1 ({kode_1}) tidak sesuai dengan kelompok jurusan {j_label} (hanya UMUM dan {j_label})."
+        ));
+    }
+    if let Some(k2) = kode_2 {
+        if !mapel_cocok_untuk_jalur(Some(jenis), kurikulum, jurusan, kelompok_2) {
+            let j_label = jurusan.map(|j| j.label_id()).unwrap_or("-");
+            errs.push(format!(
+                "Mata Pelajaran 2 ({k2}) tidak sesuai dengan kelompok jurusan {j_label} (hanya UMUM dan {j_label})."
             ));
         }
     }
-    Ok(())
+    if errs.is_empty() {
+        Ok(())
+    } else {
+        Err(AppError::validation(
+            "Mata pelajaran tidak sesuai dengan kelompok jurusan SMA/MA.",
+            errs,
+        ))
+    }
+}
+
+async fn resolve_jurusan_smk_aktif_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    jurusan_smk_id: Option<i32>,
+    jurusan_smk: Option<&str>,
+) -> Result<(i32, String), AppError> {
+    let row = if let Some(jid) = jurusan_smk_id {
+        sqlx::query(
+            "SELECT jurusan_smk_id, nama_jurusan, aktif FROM jurusan_smk WHERE jurusan_smk_id = $1",
+        )
+        .bind(jid)
+        .fetch_optional(&mut **tx)
+        .await?
+    } else if let Some(nama) = jurusan_smk.map(str::trim).filter(|s| !s.is_empty()) {
+        sqlx::query(
+            "SELECT jurusan_smk_id, nama_jurusan, aktif FROM jurusan_smk WHERE LOWER(TRIM(nama_jurusan)) = LOWER($1)",
+        )
+        .bind(nama)
+        .fetch_optional(&mut **tx)
+        .await?
+    } else {
+        None
+    };
+
+    let Some(row) = row else {
+        return Err(AppError::validation(
+            "Jurusan SMK tidak ditemukan pada tabel referensi.",
+            vec!["Jurusan SMK yang dipilih tidak terdaftar di tabel referensi jurusan SMK.".to_string()],
+        ));
+    };
+
+    let id: i32 = row.try_get("jurusan_smk_id")?;
+    let nama: String = row.try_get("nama_jurusan")?;
+    let aktif: bool = row.try_get("aktif")?;
+    if !aktif {
+        return Err(AppError::validation(
+            "Jurusan SMK berstatus nonaktif.",
+            vec![format!("Jurusan SMK \"{nama}\" sedang berstatus nonaktif.")],
+        ));
+    }
+    Ok((id, nama))
 }
 
 async fn fetch_pemetaan_by_id_tx(
@@ -267,18 +358,30 @@ async fn resolve_prodi_aktif_tx(
     Ok((id, kode, fak_id))
 }
 
+struct ReferensiPemetaanTerverifikasi {
+    prodi_id: Uuid,
+    kode_prodi: String,
+    fakultas_id: Option<i32>,
+    kode_1: String,
+    kelompok_1: Option<String>,
+    status_tka_1: StatusTkaMapel,
+    kode_2: Option<String>,
+    kelompok_2: Option<String>,
+    status_tka_2: Option<StatusTkaMapel>,
+}
+
 async fn pastikan_referensi_aktif(
     tx: &mut Transaction<'_, Postgres>,
     kode_prodi: &str,
     prodi_id: Option<Uuid>,
     kode_1: &str,
     kode_2: Option<&str>,
-) -> Result<(Uuid, String, Option<i32>, String, String), AppError> {
+) -> Result<ReferensiPemetaanTerverifikasi, AppError> {
     let (resolved_prodi_id, resolved_kode_prodi, resolved_fakultas_id) =
         resolve_prodi_aktif_tx(tx, kode_prodi, prodi_id).await?;
 
     let mapel_1_row = sqlx::query(
-        "SELECT kode_mapel, aktif FROM mata_pelajaran WHERE LOWER(kode_mapel) = LOWER($1)",
+        "SELECT kode_mapel, kelompok, aktif, status_tka FROM mata_pelajaran WHERE LOWER(kode_mapel) = LOWER($1)",
     )
     .bind(kode_1)
     .fetch_optional(&mut **tx)
@@ -296,11 +399,16 @@ async fn pastikan_referensi_aktif(
         ));
     }
     let resolved_kode_1: String = m1.try_get("kode_mapel")?;
+    let kelompok_1: Option<String> = m1.try_get("kelompok")?;
+    let status_tka_1_str: String = m1.try_get("status_tka")?;
+    let status_tka_1 = StatusTkaMapel::dari_str(&status_tka_1_str).unwrap_or_default();
 
-    let mut resolved_kode_2 = String::new();
+    let mut resolved_kode_2 = None;
+    let mut kelompok_2 = None;
+    let mut status_tka_2 = None;
     if let Some(k2) = kode_2 {
         let mapel_2_row = sqlx::query(
-            "SELECT kode_mapel, aktif FROM mata_pelajaran WHERE LOWER(kode_mapel) = LOWER($1)",
+            "SELECT kode_mapel, kelompok, aktif, status_tka FROM mata_pelajaran WHERE LOWER(kode_mapel) = LOWER($1)",
         )
         .bind(k2)
         .fetch_optional(&mut **tx)
@@ -317,22 +425,30 @@ async fn pastikan_referensi_aktif(
                 vec![format!("Mata pelajaran \"{k2}\" sedang nonaktif.")],
             ));
         }
-        resolved_kode_2 = m2.try_get("kode_mapel")?;
-        if resolved_kode_2.eq_ignore_ascii_case(&resolved_kode_1) {
+        let k2_res: String = m2.try_get("kode_mapel")?;
+        if k2_res.eq_ignore_ascii_case(&resolved_kode_1) {
             return Err(AppError::validation(
                 "Mata pelajaran duplikat tidak diizinkan.",
                 vec!["Mata Pelajaran 2 tidak boleh sama dengan Mata Pelajaran 1.".to_string()],
             ));
         }
+        kelompok_2 = m2.try_get("kelompok")?;
+        let s2_str: String = m2.try_get("status_tka")?;
+        status_tka_2 = Some(StatusTkaMapel::dari_str(&s2_str).unwrap_or_default());
+        resolved_kode_2 = Some(k2_res);
     }
 
-    Ok((
-        resolved_prodi_id,
-        resolved_kode_prodi,
-        resolved_fakultas_id,
-        resolved_kode_1,
-        resolved_kode_2,
-    ))
+    Ok(ReferensiPemetaanTerverifikasi {
+        prodi_id: resolved_prodi_id,
+        kode_prodi: resolved_kode_prodi,
+        fakultas_id: resolved_fakultas_id,
+        kode_1: resolved_kode_1,
+        kelompok_1,
+        status_tka_1,
+        kode_2: resolved_kode_2,
+        kelompok_2,
+        status_tka_2,
+    })
 }
 
 pub async fn list_pemetaan(
@@ -340,17 +456,27 @@ pub async fn list_pemetaan(
     State(state): State<AppState>,
     Query(filter): Query<PemetaanFilterQuery>,
 ) -> Result<Json<Vec<PemetaanDto>>, AppError> {
+    if user.peran != Peran::Administrator && user.fakultas_id.is_none() {
+        return Ok(Json(Vec::new()));
+    }
     let batas_fakultas = if user.peran == Peran::Administrator {
         None
     } else {
         user.fakultas_id
     };
+    if let Some(q_raw) = filter.q.as_deref().map(str::trim) {
+        if q_raw.chars().count() > MAX_SEARCH_QUERY_LEN {
+            return Err(AppError::bad_request(
+                "Kata kunci pencarian maksimal 120 karakter.",
+            ));
+        }
+    }
     let q_like = filter
         .q
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .map(|s| format!("%{s}%"));
+        .map(|s| format!("%{}%", shared::escape_like_pattern(s)));
 
     let kode_prodi = filter
         .kode_prodi
@@ -390,20 +516,26 @@ pub async fn list_pemetaan(
         })
         .transpose()?;
 
+    let limit = filter
+        .limit
+        .unwrap_or(MAX_PEMETAAN_LIST_LIMIT)
+        .clamp(1, MAX_PEMETAAN_LIST_LIMIT);
+    let offset = filter.offset.unwrap_or(0).max(0);
+
     let sql = format!(
         "{SELECT_PEMETAAN_BASE}
          WHERE ($1::text IS NULL OR (
-                ps.nama_prodi ILIKE $1
-             OR pm.kode_prodi ILIKE $1
-             OR ps.fakultas ILIKE $1
-             OR pm.jenis_sekolah ILIKE $1
-             OR COALESCE(pm.kurikulum_sma, '') ILIKE $1
-             OR COALESCE(pm.jurusan_sma, '') ILIKE $1
-             OR COALESCE(pm.jurusan_smk, '') ILIKE $1
-             OR m1.nama_mapel ILIKE $1
-             OR m1.kode_mapel ILIKE $1
-             OR COALESCE(m2.nama_mapel, '') ILIKE $1
-             OR COALESCE(m2.kode_mapel, '') ILIKE $1
+                ps.nama_prodi ILIKE $1 ESCAPE '\\'
+             OR pm.kode_prodi ILIKE $1 ESCAPE '\\'
+             OR ps.fakultas ILIKE $1 ESCAPE '\\'
+             OR pm.jenis_sekolah ILIKE $1 ESCAPE '\\'
+             OR COALESCE(pm.kurikulum_sma, '') ILIKE $1 ESCAPE '\\'
+             OR COALESCE(pm.jurusan_sma, '') ILIKE $1 ESCAPE '\\'
+             OR COALESCE(js.nama_jurusan, pm.jurusan_smk, '') ILIKE $1 ESCAPE '\\'
+             OR m1.nama_mapel ILIKE $1 ESCAPE '\\'
+             OR m1.kode_mapel ILIKE $1 ESCAPE '\\'
+             OR COALESCE(m2.nama_mapel, '') ILIKE $1 ESCAPE '\\'
+             OR COALESCE(m2.kode_mapel, '') ILIKE $1 ESCAPE '\\'
          ))
            AND ($2::uuid IS NULL OR pm.program_studi_id = $2)
            AND ($3::text IS NULL OR LOWER(pm.kode_mapel_1) = LOWER($3) OR LOWER(COALESCE(pm.kode_mapel_2, '')) = LOWER($3))
@@ -411,7 +543,8 @@ pub async fn list_pemetaan(
            AND ($5::text IS NULL OR pm.jenis_sekolah = $5)
            AND ($6::text IS NULL OR LOWER(pm.kode_prodi) = LOWER($6))
            AND ($7::integer IS NULL OR ps.fakultas_id = $7)
-         ORDER BY pm.diubah_pada DESC, ps.nama_prodi ASC"
+         ORDER BY pm.diubah_pada DESC, ps.nama_prodi ASC
+         LIMIT $8 OFFSET $9"
     );
 
     let rows = sqlx::query(&sql)
@@ -422,6 +555,8 @@ pub async fn list_pemetaan(
         .bind(jenis_sekolah)
         .bind(kode_prodi)
         .bind(batas_fakultas)
+        .bind(limit)
+        .bind(offset)
         .fetch_all(&state.pool)
         .await?;
 
@@ -457,25 +592,42 @@ pub async fn create_pemetaan(
         .map_err(|rincian| AppError::validation("Validasi pemetaan gagal.", rincian))?;
 
     let mut tx = state.pool.begin().await?;
-    let (prodi_id, resolved_kode_prodi, prodi_fakultas_id, kode_1, kode_2_resolved) =
-        pastikan_referensi_aktif(
-            &mut tx,
-            &valid.kode_prodi,
-            valid.program_studi_id,
-            &valid.kode_mapel_1,
-            valid.kode_mapel_2.as_deref(),
-        )
-        .await?;
-    pastikan_wenang_fakultas(&user, prodi_fakultas_id)?;
-    let kode_2_opt = if kode_2_resolved.is_empty() {
-        None
-    } else {
-        Some(kode_2_resolved)
-    };
+    let ref_data = pastikan_referensi_aktif(
+        &mut tx,
+        &valid.kode_prodi,
+        valid.program_studi_id,
+        &valid.kode_mapel_1,
+        valid.kode_mapel_2.as_deref(),
+    )
+    .await?;
+    pastikan_wenang_fakultas(&user, ref_data.fakultas_id)?;
+    let prodi_id = ref_data.prodi_id;
+    let resolved_kode_prodi = ref_data.kode_prodi;
+    let kode_1 = ref_data.kode_1;
+    let kode_2_opt = ref_data.kode_2;
+    validasi_kesesuaian_kelompok_mapel(
+        valid.jenis_sekolah,
+        valid.kurikulum_sma,
+        valid.jurusan_sma,
+        &kode_1,
+        ref_data.kelompok_1.as_deref(),
+        kode_2_opt.as_deref(),
+        ref_data.kelompok_2.as_deref(),
+    )?;
 
     let kurikulum_str = valid.kurikulum_sma.map(|k| k.as_str());
     let jurusan_str = valid.jurusan_sma.map(|j| j.as_str());
-    let jurusan_smk_str = valid.jurusan_smk.as_deref();
+    let (resolved_smk_id, resolved_smk_nama) = if valid.jenis_sekolah == JenisSekolah::Smk {
+        let (sid, snama) = resolve_jurusan_smk_aktif_tx(
+            &mut tx,
+            valid.jurusan_smk_id,
+            valid.jurusan_smk.as_deref(),
+        )
+        .await?;
+        (Some(sid), Some(snama))
+    } else {
+        (None, None)
+    };
 
     let sudah_ada: bool = sqlx::query_scalar(
         "SELECT EXISTS(
@@ -484,14 +636,14 @@ pub async fn create_pemetaan(
               AND jenis_sekolah = $2
               AND COALESCE(kurikulum_sma, '') = COALESCE($3, '')
               AND COALESCE(jurusan_sma, '') = COALESCE($4, '')
-              AND COALESCE(jurusan_smk, '') = COALESCE($5, '')
+              AND COALESCE(jurusan_smk_id, 0) = COALESCE($5, 0)
         )",
     )
     .bind(&resolved_kode_prodi)
     .bind(valid.jenis_sekolah.as_str())
     .bind(kurikulum_str)
     .bind(jurusan_str)
-    .bind(jurusan_smk_str)
+    .bind(resolved_smk_id)
     .fetch_one(&mut *tx)
     .await?;
     if sudah_ada {
@@ -500,12 +652,15 @@ pub async fn create_pemetaan(
         ));
     }
 
-    let tka_p1 = if valid.gunakan_validator_tka {
+    let tka_p1 = if valid.gunakan_validator_tka && ref_data.status_tka_1.adalah_mapel_tka() {
         valid.predikat_tka_mapel_1
     } else {
         PredikatTka::NonPrasyarat
     };
-    let tka_p2 = if valid.gunakan_validator_tka && kode_2_opt.is_some() {
+    let tka_p2 = if valid.gunakan_validator_tka
+        && kode_2_opt.is_some()
+        && ref_data.status_tka_2.is_some_and(|s| s.adalah_mapel_tka())
+    {
         valid.predikat_tka_mapel_2
     } else {
         PredikatTka::NonPrasyarat
@@ -513,8 +668,8 @@ pub async fn create_pemetaan(
 
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO pemetaan_mapel
-            (program_studi_id, kode_prodi, jenis_sekolah, kurikulum_sma, jurusan_sma, jurusan_smk, kode_mapel_1, kode_mapel_2, bobot_mapel_1, bobot_mapel_2, bobot_prestasi, status, catatan, is_contoh, dibuat_oleh, diubah_oleh, gunakan_validator_tka, predikat_tka_mapel_1, predikat_tka_mapel_2)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, FALSE, $14, $14, $15, $16, $17)
+            (program_studi_id, kode_prodi, jenis_sekolah, kurikulum_sma, jurusan_sma, jurusan_smk_id, jurusan_smk, kode_mapel_1, kode_mapel_2, bobot_mapel_1, bobot_mapel_2, bobot_prestasi, status, catatan, is_contoh, dibuat_oleh, diubah_oleh, gunakan_validator_tka, predikat_tka_mapel_1, predikat_tka_mapel_2)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, FALSE, $15, $15, $16, $17, $18)
          RETURNING id",
     )
     .bind(prodi_id)
@@ -522,7 +677,8 @@ pub async fn create_pemetaan(
     .bind(valid.jenis_sekolah.as_str())
     .bind(kurikulum_str)
     .bind(jurusan_str)
-    .bind(jurusan_smk_str)
+    .bind(resolved_smk_id)
+    .bind(resolved_smk_nama.as_deref())
     .bind(&kode_1)
     .bind(kode_2_opt.as_deref())
     .bind(valid.bobot_mapel_1)
@@ -576,25 +732,42 @@ pub async fn update_pemetaan(
     };
     pastikan_wenang_fakultas(&user, sebelum_fakultas_id)?;
 
-    let (prodi_id, resolved_kode_prodi, target_fakultas_id, kode_1, kode_2_resolved) =
-        pastikan_referensi_aktif(
-            &mut tx,
-            &valid.kode_prodi,
-            valid.program_studi_id,
-            &valid.kode_mapel_1,
-            valid.kode_mapel_2.as_deref(),
-        )
-        .await?;
-    pastikan_wenang_fakultas(&user, target_fakultas_id)?;
-    let kode_2_opt = if kode_2_resolved.is_empty() {
-        None
-    } else {
-        Some(kode_2_resolved)
-    };
+    let ref_data = pastikan_referensi_aktif(
+        &mut tx,
+        &valid.kode_prodi,
+        valid.program_studi_id,
+        &valid.kode_mapel_1,
+        valid.kode_mapel_2.as_deref(),
+    )
+    .await?;
+    pastikan_wenang_fakultas(&user, ref_data.fakultas_id)?;
+    let prodi_id = ref_data.prodi_id;
+    let resolved_kode_prodi = ref_data.kode_prodi;
+    let kode_1 = ref_data.kode_1;
+    let kode_2_opt = ref_data.kode_2;
+    validasi_kesesuaian_kelompok_mapel(
+        valid.jenis_sekolah,
+        valid.kurikulum_sma,
+        valid.jurusan_sma,
+        &kode_1,
+        ref_data.kelompok_1.as_deref(),
+        kode_2_opt.as_deref(),
+        ref_data.kelompok_2.as_deref(),
+    )?;
 
     let kurikulum_str = valid.kurikulum_sma.map(|k| k.as_str());
     let jurusan_str = valid.jurusan_sma.map(|j| j.as_str());
-    let jurusan_smk_str = valid.jurusan_smk.as_deref();
+    let (resolved_smk_id, resolved_smk_nama) = if valid.jenis_sekolah == JenisSekolah::Smk {
+        let (sid, snama) = resolve_jurusan_smk_aktif_tx(
+            &mut tx,
+            valid.jurusan_smk_id,
+            valid.jurusan_smk.as_deref(),
+        )
+        .await?;
+        (Some(sid), Some(snama))
+    } else {
+        (None, None)
+    };
 
     let bentrok: bool = sqlx::query_scalar(
         "SELECT EXISTS(
@@ -603,7 +776,7 @@ pub async fn update_pemetaan(
               AND jenis_sekolah = $2
               AND COALESCE(kurikulum_sma, '') = COALESCE($3, '')
               AND COALESCE(jurusan_sma, '') = COALESCE($4, '')
-              AND COALESCE(jurusan_smk, '') = COALESCE($5, '')
+              AND COALESCE(jurusan_smk_id, 0) = COALESCE($5, 0)
               AND id <> $6
         )",
     )
@@ -611,7 +784,7 @@ pub async fn update_pemetaan(
     .bind(valid.jenis_sekolah.as_str())
     .bind(kurikulum_str)
     .bind(jurusan_str)
-    .bind(jurusan_smk_str)
+    .bind(resolved_smk_id)
     .bind(id)
     .fetch_one(&mut *tx)
     .await?;
@@ -621,12 +794,15 @@ pub async fn update_pemetaan(
         ));
     }
 
-    let tka_p1 = if valid.gunakan_validator_tka {
+    let tka_p1 = if valid.gunakan_validator_tka && ref_data.status_tka_1.adalah_mapel_tka() {
         valid.predikat_tka_mapel_1
     } else {
         PredikatTka::NonPrasyarat
     };
-    let tka_p2 = if valid.gunakan_validator_tka && kode_2_opt.is_some() {
+    let tka_p2 = if valid.gunakan_validator_tka
+        && kode_2_opt.is_some()
+        && ref_data.status_tka_2.is_some_and(|s| s.adalah_mapel_tka())
+    {
         valid.predikat_tka_mapel_2
     } else {
         PredikatTka::NonPrasyarat
@@ -639,27 +815,29 @@ pub async fn update_pemetaan(
              jenis_sekolah = $3,
              kurikulum_sma = $4,
              jurusan_sma = $5,
-             jurusan_smk = $6,
-             kode_mapel_1 = $7,
-             kode_mapel_2 = $8,
-             bobot_mapel_1 = $9,
-             bobot_mapel_2 = $10,
-             bobot_prestasi = $11,
-             status = $12,
-             catatan = $13,
-             gunakan_validator_tka = $14,
-             predikat_tka_mapel_1 = $15,
-             predikat_tka_mapel_2 = $16,
-             diubah_oleh = $17,
+             jurusan_smk_id = $6,
+             jurusan_smk = $7,
+             kode_mapel_1 = $8,
+             kode_mapel_2 = $9,
+             bobot_mapel_1 = $10,
+             bobot_mapel_2 = $11,
+             bobot_prestasi = $12,
+             status = $13,
+             catatan = $14,
+             gunakan_validator_tka = $15,
+             predikat_tka_mapel_1 = $16,
+             predikat_tka_mapel_2 = $17,
+             diubah_oleh = $18,
              diubah_pada = now()
-         WHERE id = $18",
+         WHERE id = $19",
     )
     .bind(prodi_id)
     .bind(&resolved_kode_prodi)
     .bind(valid.jenis_sekolah.as_str())
     .bind(kurikulum_str)
     .bind(jurusan_str)
-    .bind(jurusan_smk_str)
+    .bind(resolved_smk_id)
+    .bind(resolved_smk_nama.as_deref())
     .bind(&kode_1)
     .bind(kode_2_opt.as_deref())
     .bind(valid.bobot_mapel_1)
@@ -796,6 +974,14 @@ pub async fn upsert_pemetaan_batch(
             vec!["Minimal satu jalur jenis sekolah dan jurusan wajib diisi sebelum menyimpan.".to_string()],
         ));
     }
+    if req.daftar.len() > MAX_BATCH_PEMETAAN {
+        return Err(AppError::validation(
+            "Validasi pemetaan gagal.",
+            vec![format!(
+                "Jumlah jalur dalam satu batch melebihi batas maksimal ({MAX_BATCH_PEMETAAN} jalur)."
+            )],
+        ));
+    }
 
     let mut errors = Vec::new();
     let mut validated_items = Vec::with_capacity(req.daftar.len());
@@ -823,6 +1009,16 @@ pub async fn upsert_pemetaan_batch(
         }
         match validasi_pemetaan(item) {
             Ok(valid) => {
+                let smk_key = valid
+                    .jurusan_smk_id
+                    .map(|id| format!("id:{id}"))
+                    .unwrap_or_else(|| {
+                        valid
+                            .jurusan_smk
+                            .as_deref()
+                            .map(|s| format!("nm:{}", s.trim().to_ascii_lowercase()))
+                            .unwrap_or_default()
+                    });
                 let key = (
                     valid.jenis_sekolah.as_str().to_string(),
                     valid
@@ -833,7 +1029,7 @@ pub async fn upsert_pemetaan_batch(
                         .jurusan_sma
                         .map(|j| j.as_str().to_string())
                         .unwrap_or_default(),
-                    valid.jurusan_smk.clone().unwrap_or_default(),
+                    smk_key,
                 );
                 if !seen_keys.insert(key) {
                     errors.push(format!(
@@ -862,6 +1058,92 @@ pub async fn upsert_pemetaan_batch(
         resolve_prodi_aktif_tx(&mut tx, &req_kode_prodi, req.program_studi_id).await?;
     pastikan_wenang_fakultas(&user, target_fakultas_id)?;
 
+    // 1b. Muat tabel referensi jurusan SMK dalam 1 kueri jika batch memuat jalur SMK
+    struct SmkMeta {
+        id: i32,
+        nama: String,
+        aktif: bool,
+    }
+    let mut smk_by_id: HashMap<i32, SmkMeta> = HashMap::new();
+    let mut smk_by_name: HashMap<String, SmkMeta> = HashMap::new();
+    if validated_items
+        .iter()
+        .any(|v| v.jenis_sekolah == JenisSekolah::Smk)
+    {
+        let smk_rows = sqlx::query("SELECT jurusan_smk_id, nama_jurusan, aktif FROM jurusan_smk")
+            .fetch_all(&mut *tx)
+            .await?;
+        for r in smk_rows {
+            let id: i32 = r.try_get("jurusan_smk_id")?;
+            let nama: String = r.try_get("nama_jurusan")?;
+            let aktif: bool = r.try_get("aktif")?;
+            smk_by_id.insert(
+                id,
+                SmkMeta {
+                    id,
+                    nama: nama.clone(),
+                    aktif,
+                },
+            );
+            smk_by_name.insert(
+                nama.trim().to_ascii_lowercase(),
+                SmkMeta { id, nama, aktif },
+            );
+        }
+    }
+
+    let mut resolved_smk_aktif: Vec<bool> = Vec::with_capacity(validated_items.len());
+    let mut seen_resolved_keys: HashSet<(String, String, String, i32)> =
+        HashSet::with_capacity(validated_items.len());
+    for valid in &mut validated_items {
+        if valid.jenis_sekolah == JenisSekolah::Smk {
+            let meta = if let Some(jid) = valid.jurusan_smk_id {
+                smk_by_id.get(&jid)
+            } else if let Some(ref nama) = valid.jurusan_smk {
+                smk_by_name.get(&nama.trim().to_ascii_lowercase())
+            } else {
+                None
+            };
+            let Some(meta) = meta else {
+                return Err(AppError::validation(
+                    "Jurusan SMK tidak ditemukan pada tabel referensi.",
+                    vec!["Jurusan SMK yang dipilih tidak terdaftar di tabel referensi jurusan SMK.".to_string()],
+                ));
+            };
+            valid.jurusan_smk_id = Some(meta.id);
+            valid.jurusan_smk = Some(meta.nama.clone());
+            resolved_smk_aktif.push(meta.aktif);
+        } else {
+            resolved_smk_aktif.push(true);
+        }
+        let res_key = (
+            valid.jenis_sekolah.as_str().to_string(),
+            valid
+                .kurikulum_sma
+                .map(|k| k.as_str().to_string())
+                .unwrap_or_default(),
+            valid
+                .jurusan_sma
+                .map(|j| j.as_str().to_string())
+                .unwrap_or_default(),
+            valid.jurusan_smk_id.unwrap_or(0),
+        );
+        if !seen_resolved_keys.insert(res_key) {
+            let label_jalur = format_jalur_sekolah(
+                valid.jenis_sekolah,
+                valid.kurikulum_sma,
+                valid.jurusan_sma,
+                valid.jurusan_smk.as_deref(),
+            );
+            return Err(AppError::validation(
+                "Validasi pemetaan gagal.",
+                vec![format!(
+                    "[{label_jalur}] Jalur jenis sekolah dan jurusan duplikat dalam satu permintaan."
+                )],
+            ));
+        }
+    }
+
     // 2. Ambil seluruh kode mata pelajaran unik dalam 1 kueri
     let mut kode_unik_lower: Vec<String> = Vec::new();
     let mut kode_seen = HashSet::new();
@@ -879,17 +1161,34 @@ pub async fn upsert_pemetaan_batch(
     }
 
     let mapel_rows = sqlx::query(
-        "SELECT kode_mapel, aktif FROM mata_pelajaran WHERE LOWER(kode_mapel) = ANY($1)",
+        "SELECT kode_mapel, kelompok, aktif, status_tka FROM mata_pelajaran WHERE LOWER(kode_mapel) = ANY($1)",
     )
     .bind(&kode_unik_lower)
     .fetch_all(&mut *tx)
     .await?;
 
-    let mut mapel_map: HashMap<String, (String, bool)> = HashMap::with_capacity(mapel_rows.len());
+    struct MapelMeta {
+        kode: String,
+        kelompok: Option<String>,
+        aktif: bool,
+        status_tka: StatusTkaMapel,
+    }
+    let mut mapel_map: HashMap<String, MapelMeta> = HashMap::with_capacity(mapel_rows.len());
     for row in mapel_rows {
         let kode: String = row.try_get("kode_mapel")?;
+        let kelompok: Option<String> = row.try_get("kelompok")?;
         let aktif: bool = row.try_get("aktif")?;
-        mapel_map.insert(kode.to_ascii_lowercase(), (kode, aktif));
+        let status_tka_str: String = row.try_get("status_tka")?;
+        let status_tka = StatusTkaMapel::dari_str(&status_tka_str).unwrap_or_default();
+        mapel_map.insert(
+            kode.to_ascii_lowercase(),
+            MapelMeta {
+                kode,
+                kelompok,
+                aktif,
+                status_tka,
+            },
+        );
     }
 
     // 3. Ambil seluruh pemetaan yang sudah ada berdasarkan kode_prodi dalam 1 kueri
@@ -899,7 +1198,7 @@ pub async fn upsert_pemetaan_batch(
         .fetch_all(&mut *tx)
         .await?;
 
-    let mut existing_map: HashMap<(String, String, String, String), PemetaanDto> =
+    let mut existing_map: HashMap<(String, String, String, i32), PemetaanDto> =
         HashMap::with_capacity(existing_rows.len());
     for row in existing_rows {
         let dto = row_to_pemetaan_dto(&row)?;
@@ -911,7 +1210,7 @@ pub async fn upsert_pemetaan_batch(
             dto.jurusan_sma
                 .map(|j| j.as_str().to_string())
                 .unwrap_or_default(),
-            dto.jurusan_smk.clone().unwrap_or_default(),
+            dto.jurusan_smk_id.unwrap_or(0),
         );
         existing_map.insert(key, dto);
     }
@@ -940,43 +1239,60 @@ pub async fn upsert_pemetaan_batch(
     let mut to_update: Vec<UpdateItem> = Vec::new();
     let mut jumlah_tidak_berubah = 0usize;
 
-    for (idx, valid) in validated_items.into_iter().enumerate() {
-        let Some((kode_1, aktif_1)) = mapel_map.get(&valid.kode_mapel_1.to_ascii_lowercase()).cloned() else {
+    for (idx, mut valid) in validated_items.into_iter().enumerate() {
+        let Some(m1_meta) = mapel_map.get(&valid.kode_mapel_1.to_ascii_lowercase()) else {
             return Err(AppError::validation(
                 "Mata Pelajaran 1 tidak ditemukan pada tabel referensi.",
                 vec![format!("Kode mata pelajaran \"{}\" tidak terdaftar di tabel referensi.", valid.kode_mapel_1)],
             ));
         };
-        if !aktif_1 {
+        if !m1_meta.aktif {
             return Err(AppError::validation(
                 "Mata Pelajaran 1 berstatus nonaktif.",
                 vec![format!("Mata pelajaran \"{}\" sedang nonaktif.", valid.kode_mapel_1)],
             ));
         }
+        let kode_1 = m1_meta.kode.clone();
+        let kelompok_1 = m1_meta.kelompok.clone();
+        let status_tka_1 = m1_meta.status_tka;
 
-        let kode_2_opt = if let Some(k2) = valid.kode_mapel_2.as_deref() {
-            let Some((resolved_2, aktif_2)) = mapel_map.get(&k2.to_ascii_lowercase()).cloned() else {
+        let (kode_2_opt, kelompok_2_opt, status_tka_2_opt) = if let Some(k2) = valid.kode_mapel_2.as_deref() {
+            let Some(m2_meta) = mapel_map.get(&k2.to_ascii_lowercase()) else {
                 return Err(AppError::validation(
                     "Mata Pelajaran 2 tidak ditemukan pada tabel referensi.",
                     vec![format!("Kode mata pelajaran \"{k2}\" tidak terdaftar di tabel referensi.")],
                 ));
             };
-            if !aktif_2 {
+            if !m2_meta.aktif {
                 return Err(AppError::validation(
                     "Mata Pelajaran 2 berstatus nonaktif.",
                     vec![format!("Mata pelajaran \"{k2}\" sedang nonaktif.")],
                 ));
             }
-            if resolved_2.eq_ignore_ascii_case(&kode_1) {
+            if m2_meta.kode.eq_ignore_ascii_case(&kode_1) {
                 return Err(AppError::validation(
                     "Mata pelajaran duplikat tidak diizinkan.",
                     vec!["Mata Pelajaran 2 tidak boleh sama dengan Mata Pelajaran 1.".to_string()],
                 ));
             }
-            Some(resolved_2)
+            (
+                Some(m2_meta.kode.clone()),
+                m2_meta.kelompok.clone(),
+                Some(m2_meta.status_tka),
+            )
         } else {
-            None
+            (None, None, None)
         };
+
+        if !valid.gunakan_validator_tka || !status_tka_1.adalah_mapel_tka() {
+            valid.predikat_tka_mapel_1 = PredikatTka::NonPrasyarat;
+        }
+        if !valid.gunakan_validator_tka
+            || kode_2_opt.is_none()
+            || !status_tka_2_opt.is_some_and(|s| s.adalah_mapel_tka())
+        {
+            valid.predikat_tka_mapel_2 = PredikatTka::NonPrasyarat;
+        }
 
         let b2_val = if kode_2_opt.is_none() {
             Decimal::new(0, 2)
@@ -994,11 +1310,28 @@ pub async fn upsert_pemetaan_batch(
                 .jurusan_sma
                 .map(|j| j.as_str().to_string())
                 .unwrap_or_default(),
-            valid.jurusan_smk.clone().unwrap_or_default(),
+            valid.jurusan_smk_id.unwrap_or(0),
         );
+        let smk_aktif = resolved_smk_aktif[idx];
 
         match existing_map.remove(&key) {
             None => {
+                if !smk_aktif {
+                    let nama = valid.jurusan_smk.as_deref().unwrap_or("-");
+                    return Err(AppError::validation(
+                        "Jurusan SMK berstatus nonaktif.",
+                        vec![format!("Jurusan SMK \"{nama}\" sedang berstatus nonaktif.")],
+                    ));
+                }
+                validasi_kesesuaian_kelompok_mapel(
+                    valid.jenis_sekolah,
+                    valid.kurikulum_sma,
+                    valid.jurusan_sma,
+                    &kode_1,
+                    kelompok_1.as_deref(),
+                    kode_2_opt.as_deref(),
+                    kelompok_2_opt.as_deref(),
+                )?;
                 to_insert.push(InsertItem {
                     idx,
                     valid,
@@ -1023,6 +1356,22 @@ pub async fn upsert_pemetaan_batch(
                     jumlah_tidak_berubah += 1;
                     slots[idx] = Some(sebelum_dto);
                 } else {
+                    if !smk_aktif {
+                        let nama = valid.jurusan_smk.as_deref().unwrap_or("-");
+                        return Err(AppError::validation(
+                            "Jurusan SMK berstatus nonaktif.",
+                            vec![format!("Jurusan SMK \"{nama}\" sedang berstatus nonaktif.")],
+                        ));
+                    }
+                    validasi_kesesuaian_kelompok_mapel(
+                        valid.jenis_sekolah,
+                        valid.kurikulum_sma,
+                        valid.jurusan_sma,
+                        &kode_1,
+                        kelompok_1.as_deref(),
+                        kode_2_opt.as_deref(),
+                        kelompok_2_opt.as_deref(),
+                    )?;
                     let id = sebelum_dto.id;
                     to_update.push(UpdateItem {
                         idx,
@@ -1042,7 +1391,7 @@ pub async fn upsert_pemetaan_batch(
     let mut inserted_id_by_pos: Vec<(usize, Uuid)> = Vec::with_capacity(to_insert.len());
     if !to_insert.is_empty() {
         let mut qb = QueryBuilder::<Postgres>::new(
-            "INSERT INTO pemetaan_mapel (program_studi_id, kode_prodi, jenis_sekolah, kurikulum_sma, jurusan_sma, jurusan_smk, kode_mapel_1, kode_mapel_2, bobot_mapel_1, bobot_mapel_2, bobot_prestasi, status, catatan, is_contoh, dibuat_oleh, diubah_oleh, gunakan_validator_tka, predikat_tka_mapel_1, predikat_tka_mapel_2) ",
+            "INSERT INTO pemetaan_mapel (program_studi_id, kode_prodi, jenis_sekolah, kurikulum_sma, jurusan_sma, jurusan_smk_id, jurusan_smk, kode_mapel_1, kode_mapel_2, bobot_mapel_1, bobot_mapel_2, bobot_prestasi, status, catatan, is_contoh, dibuat_oleh, diubah_oleh, gunakan_validator_tka, predikat_tka_mapel_1, predikat_tka_mapel_2) ",
         );
         qb.push_values(&to_insert, |mut b, item| {
             b.push_bind(resolved_prodi_id)
@@ -1050,6 +1399,7 @@ pub async fn upsert_pemetaan_batch(
                 .push_bind(item.valid.jenis_sekolah.as_str().to_string())
                 .push_bind(item.valid.kurikulum_sma.map(|k| k.as_str().to_string()))
                 .push_bind(item.valid.jurusan_sma.map(|j| j.as_str().to_string()))
+                .push_bind(item.valid.jurusan_smk_id)
                 .push_bind(item.valid.jurusan_smk.clone())
                 .push_bind(item.kode_1.clone())
                 .push_bind(item.kode_2_opt.clone())
@@ -1071,7 +1421,7 @@ pub async fn upsert_pemetaan_batch(
         if inserted_ids.len() != to_insert.len() {
             return Err(AppError::internal("Gagal memuat seluruh pemetaan baru yang disimpan."));
         }
-        for (item, id) in to_insert.iter().zip(inserted_ids.into_iter()) {
+        for (item, id) in to_insert.iter().zip(inserted_ids) {
             inserted_id_by_pos.push((item.idx, id));
         }
     }

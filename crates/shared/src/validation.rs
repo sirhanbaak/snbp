@@ -78,7 +78,7 @@ pub fn validasi_pemetaan(input: &PemetaanInput) -> Result<PemetaanTervalidasi, V
 
     match input.jenis_sekolah {
         JenisSekolah::Sma => {
-            if jurusan_smk_raw.is_some() {
+            if input.jurusan_smk_id.is_some() || jurusan_smk_raw.is_some() {
                 errors.push("SMA/MA tidak menggunakan pilihan jurusan SMK.".to_string());
             }
             match input.kurikulum_sma {
@@ -110,17 +110,25 @@ pub fn validasi_pemetaan(input: &PemetaanInput) -> Result<PemetaanTervalidasi, V
                     "SMK tidak menggunakan pilihan kurikulum atau jurusan SMA/MA.".to_string(),
                 );
             }
-            match jurusan_smk_raw {
-                None => {
+            if input.jurusan_smk_id.is_some_and(|id| id <= 0) {
+                errors.push("ID jurusan SMK harus berupa bilangan bulat positif.".to_string());
+            }
+            match (input.jurusan_smk_id, jurusan_smk_raw) {
+                (None, None) => {
                     errors.push("Untuk SMK, wajib memilih salah satu jurusan SMK.".to_string());
                 }
-                Some(raw) => match normalisasi_jurusan_smk(raw) {
-                    Some(kanonik) => jurusan_smk_valid = Some(kanonik.to_string()),
-                    None => errors.push(
-                        "Jurusan SMK yang dipilih tidak terdaftar pada daftar jurusan SMK resmi."
-                            .to_string(),
-                    ),
-                },
+                (_, Some(raw)) => {
+                    if raw.len() > 150 {
+                        errors.push("Nama jurusan SMK maksimal 150 karakter.".to_string());
+                    } else {
+                        jurusan_smk_valid = Some(
+                            normalisasi_jurusan_smk(raw)
+                                .map(str::to_string)
+                                .unwrap_or_else(|| raw.to_string()),
+                        );
+                    }
+                }
+                (Some(_), None) => {}
             }
         }
     }
@@ -220,6 +228,7 @@ pub fn validasi_pemetaan(input: &PemetaanInput) -> Result<PemetaanTervalidasi, V
                 jenis_sekolah: input.jenis_sekolah,
                 kurikulum_sma: input.kurikulum_sma,
                 jurusan_sma: input.jurusan_sma,
+                jurusan_smk_id: input.jurusan_smk_id,
                 jurusan_smk: jurusan_smk_valid,
                 kode_mapel_1: kode_1,
                 kode_mapel_2: kode_2,
@@ -307,6 +316,7 @@ mod tests {
             jenis_sekolah: jenis,
             kurikulum_sma: kurikulum,
             jurusan_sma,
+            jurusan_smk_id: None,
             jurusan_smk: jurusan_smk.map(str::to_string),
             kode_mapel_1: "MAT-L".to_string(),
             kode_mapel_2: None,
@@ -377,20 +387,27 @@ mod tests {
         ))
         .is_err());
         assert!(validasi_pemetaan(&sample_input(JenisSekolah::Smk, None, None, None)).is_err());
-        assert!(validasi_pemetaan(&sample_input(
-            JenisSekolah::Smk,
+
+        // SMK hanya dengan jurusan_smk_id positif valid
+        let mut smk_by_id = sample_input(JenisSekolah::Smk, None, None, None);
+        smk_by_id.jurusan_smk_id = Some(6);
+        let parsed_by_id = validasi_pemetaan(&smk_by_id).expect("jurusan_smk_id positif harus valid");
+        assert_eq!(parsed_by_id.jurusan_smk_id, Some(6));
+
+        // Tolak jurusan_smk_id <= 0
+        let mut smk_zero_id = sample_input(JenisSekolah::Smk, None, None, None);
+        smk_zero_id.jurusan_smk_id = Some(0);
+        assert!(validasi_pemetaan(&smk_zero_id).is_err());
+
+        // Tolak SMA dengan jurusan_smk_id
+        let mut sma_with_smk_id = sample_input(
+            JenisSekolah::Sma,
+            Some(KurikulumSma::Km),
             None,
             None,
-            Some("Jurusan Tidak Terdaftar"),
-        ))
-        .is_err());
-        assert!(validasi_pemetaan(&sample_input(
-            JenisSekolah::Smk,
-            None,
-            None,
-            Some("Produk atau Projek Kreatif dan Kewirausahaan"),
-        ))
-        .is_err());
+        );
+        sma_with_smk_id.jurusan_smk_id = Some(1);
+        assert!(validasi_pemetaan(&sma_with_smk_id).is_err());
         assert!(validasi_pemetaan(&sample_input(
             JenisSekolah::Smk,
             Some(KurikulumSma::Km),
@@ -434,6 +451,7 @@ mod tests {
             jenis_sekolah: JenisSekolah::Sma,
             kurikulum_sma: Some(KurikulumSma::Kurtilas),
             jurusan_sma: Some(JurusanSma::Ipa),
+            jurusan_smk_id: None,
             jurusan_smk: None,
             kode_mapel_1: "MAT-L".to_string(),
             kode_mapel_2: None,
@@ -455,6 +473,7 @@ mod tests {
             jenis_sekolah: JenisSekolah::Sma,
             kurikulum_sma: Some(KurikulumSma::Km),
             jurusan_sma: None,
+            jurusan_smk_id: None,
             jurusan_smk: None,
             kode_mapel_1: "MAT-L".to_string(),
             kode_mapel_2: Some("   ".to_string()),
@@ -482,6 +501,7 @@ mod tests {
             jenis_sekolah: JenisSekolah::Smk,
             kurikulum_sma: None,
             jurusan_sma: None,
+            jurusan_smk_id: None,
             jurusan_smk: Some("Teknik Mesin".to_string()),
             kode_mapel_1: "FIS".to_string(),
             kode_mapel_2: Some("fis".to_string()),
@@ -503,6 +523,7 @@ mod tests {
             jenis_sekolah: JenisSekolah::Sma,
             kurikulum_sma: Some(KurikulumSma::Kurtilas),
             jurusan_sma: Some(JurusanSma::Ipa),
+            jurusan_smk_id: None,
             jurusan_smk: None,
             kode_mapel_1: "MAT-L".to_string(),
             kode_mapel_2: Some("FIS".to_string()),
@@ -531,6 +552,7 @@ mod tests {
             jenis_sekolah: JenisSekolah::Sma,
             kurikulum_sma: Some(KurikulumSma::Kurtilas),
             jurusan_sma: Some(JurusanSma::Bahasa),
+            jurusan_smk_id: None,
             jurusan_smk: None,
             kode_mapel_1: "MAT-L".to_string(),
             kode_mapel_2: Some("FIS".to_string()),

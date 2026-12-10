@@ -3,8 +3,8 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use shared::{
     ApiErrorResponse, FakultasDto, FakultasInput, HapusDataContohResponse, ImporReferensiRequest,
-    ImporReferensiResponse, LogPerubahanDto, LoginNipRequest, MataPelajaranDto,
-    MataPelajaranInput, PemetaanBatchRequest, PemetaanBatchResponse, PemetaanDto, PemetaanInput,
+    ImporReferensiResponse, JurusanSmkDto, JurusanSmkInput, LogPerubahanDto, LoginNipRequest,
+    MataPelajaranDto, MataPelajaranInput, PemetaanBatchRequest, PemetaanBatchResponse, PemetaanDto,
     PenggunaDto, PenggunaInput, PenggunaRingkas, ProgramStudiDto, ProgramStudiInput,
     ToggleStatusRequest,
 };
@@ -141,16 +141,7 @@ pub async fn logout() -> Result<(), ClientError> {
 }
 
 pub fn encode_query_param(raw: &str) -> String {
-    let mut out = String::new();
-    for b in raw.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(b as char);
-            }
-            _ => out.push_str(&format!("%{:02X}", b)),
-        }
-    }
-    out
+    shared::encode_uri_component(raw)
 }
 
 pub async fn list_pemetaan(
@@ -188,13 +179,6 @@ pub async fn get_pemetaan(id: Uuid) -> Result<PemetaanDto, ClientError> {
     send_json::<(), PemetaanDto>(Method::GET, &format!("/api/pemetaan/{id}"), None).await
 }
 
-pub async fn create_pemetaan(input: &PemetaanInput) -> Result<PemetaanDto, ClientError> {
-    send_json(Method::POST, "/api/pemetaan", Some(input)).await
-}
-
-pub async fn update_pemetaan(id: Uuid, input: &PemetaanInput) -> Result<PemetaanDto, ClientError> {
-    send_json(Method::PUT, &format!("/api/pemetaan/{id}"), Some(input)).await
-}
 
 pub async fn upsert_pemetaan_batch(
     req: &PemetaanBatchRequest,
@@ -240,6 +224,39 @@ pub async fn update_fakultas(
 
 pub async fn delete_fakultas(fakultas_id: i32) -> Result<(), ClientError> {
     send_empty(Method::DELETE, &format!("/api/admin/fakultas/{fakultas_id}")).await
+}
+
+pub async fn list_jurusan_smk(aktif_only: bool) -> Result<Vec<JurusanSmkDto>, ClientError> {
+    let url = if aktif_only {
+        "/api/referensi/jurusan-smk?aktif_only=true"
+    } else {
+        "/api/referensi/jurusan-smk"
+    };
+    send_json::<(), Vec<JurusanSmkDto>>(Method::GET, url, None).await
+}
+
+pub async fn create_jurusan_smk(input: &JurusanSmkInput) -> Result<JurusanSmkDto, ClientError> {
+    send_json(Method::POST, "/api/admin/jurusan-smk", Some(input)).await
+}
+
+pub async fn update_jurusan_smk(
+    jurusan_smk_id: i32,
+    input: &JurusanSmkInput,
+) -> Result<JurusanSmkDto, ClientError> {
+    send_json(
+        Method::PUT,
+        &format!("/api/admin/jurusan-smk/{jurusan_smk_id}"),
+        Some(input),
+    )
+    .await
+}
+
+pub async fn delete_jurusan_smk(jurusan_smk_id: i32) -> Result<(), ClientError> {
+    send_empty(
+        Method::DELETE,
+        &format!("/api/admin/jurusan-smk/{jurusan_smk_id}"),
+    )
+    .await
 }
 
 pub async fn list_prodi(aktif_only: bool) -> Result<Vec<ProgramStudiDto>, ClientError> {

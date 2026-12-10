@@ -1,4 +1,5 @@
 pub mod admin_fakultas;
+pub mod admin_jurusan_smk;
 pub mod admin_mapel;
 pub mod admin_pengguna;
 pub mod admin_prodi;
@@ -9,6 +10,7 @@ pub mod pemetaan_list;
 pub mod riwayat;
 
 pub use admin_fakultas::*;
+pub use admin_jurusan_smk::*;
 pub use admin_mapel::*;
 pub use admin_pengguna::*;
 pub use admin_prodi::*;

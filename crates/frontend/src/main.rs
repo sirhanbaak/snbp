@@ -8,8 +8,8 @@ use leptos::prelude::*;
 use leptos_router::components::{Route, Router, Routes};
 use leptos_router::path;
 use pages::{
-    AdminFakultasPage, AdminMapelPage, AdminPenggunaPage, AdminProdiPage, CetakLaporanPage,
-    LoginPage, PemetaanFormPage, PemetaanListPage, RiwayatPage,
+    AdminFakultasPage, AdminJurusanSmkPage, AdminMapelPage, AdminPenggunaPage, AdminProdiPage,
+    CetakLaporanPage, LoginPage, PemetaanFormPage, PemetaanListPage, RiwayatPage,
 };
 use state::AppContext;
 
@@ -39,6 +39,7 @@ fn App() -> impl IntoView {
                     <Route path=path!("/cetak") view=CetakLaporanPage />
                     <Route path=path!("/riwayat") view=RiwayatPage />
                     <Route path=path!("/admin/fakultas") view=AdminFakultasPage />
+                    <Route path=path!("/admin/jurusan-smk") view=AdminJurusanSmkPage />
                     <Route path=path!("/admin/prodi") view=AdminProdiPage />
                     <Route path=path!("/admin/mapel") view=AdminMapelPage />
                     <Route path=path!("/admin/pengguna") view=AdminPenggunaPage />

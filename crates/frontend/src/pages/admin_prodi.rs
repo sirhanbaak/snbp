@@ -52,8 +52,23 @@ pub fn AdminProdiPage() -> impl IntoView {
             .collect()
     });
 
+    let buka_edit = Callback::new(move |p: shared::ProgramStudiDto| {
+        edit_id.set(Some(p.id));
+        kode.set(p.kode_prodi);
+        nama.set(p.nama_prodi);
+        jenjang.set(p.jenjang);
+        fakultas_id_str.set(p.fakultas_id.map(|id| id.to_string()).unwrap_or_default());
+        fakultas.set(p.fakultas);
+        aktif.set(p.aktif);
+        if let Some(w) = web_sys::window() {
+            w.scroll_to_with_x_and_y(0.0, 0.0);
+        }
+    });
+
     let muat_data = Callback::new(move |_: ()| {
         sedang_memuat.set(daftar.with_untracked(|list| list.is_empty()));
+        let pending = std::rc::Rc::new(std::cell::Cell::new(2u8));
+        let p1 = pending.clone();
         spawn_local(async move {
             match api::list_fakultas(false).await {
                 Ok(faks) => {
@@ -61,6 +76,11 @@ pub fn AdminProdiPage() -> impl IntoView {
                     let _ = daftar_fakultas.try_set(faks);
                 }
                 Err(e) => ctx.push_toast(JenisToast::Galat, e.ringkasan()),
+            }
+            let sisa = p1.get().saturating_sub(1);
+            p1.set(sisa);
+            if sisa == 0 {
+                let _ = sedang_memuat.try_set(false);
             }
         });
         spawn_local(async move {
@@ -71,7 +91,11 @@ pub fn AdminProdiPage() -> impl IntoView {
                 }
                 Err(e) => ctx.push_toast(JenisToast::Galat, e.ringkasan()),
             }
-            let _ = sedang_memuat.try_set(false);
+            let sisa = pending.get().saturating_sub(1);
+            pending.set(sisa);
+            if sisa == 0 {
+                let _ = sedang_memuat.try_set(false);
+            }
         });
     });
 
@@ -472,18 +496,7 @@ pub fn AdminProdiPage() -> impl IntoView {
                                             </td>
                                             <td>
                                                 <div class="table-actions">
-                                                    <button type="button" class="btn btn-secondary btn-sm" on:click=move |_| {
-                                                        edit_id.set(Some(p_edit.id));
-                                                        kode.set(p_edit.kode_prodi.clone());
-                                                        nama.set(p_edit.nama_prodi.clone());
-                                                        jenjang.set(p_edit.jenjang.clone());
-                                                        fakultas_id_str.set(p_edit.fakultas_id.map(|id| id.to_string()).unwrap_or_default());
-                                                        fakultas.set(p_edit.fakultas.clone());
-                                                        aktif.set(p_edit.aktif);
-                                                        if let Some(w) = web_sys::window() {
-                                                            w.scroll_to_with_x_and_y(0.0, 0.0);
-                                                        }
-                                                    }>"Ubah"</button>
+                                                    <button type="button" class="btn btn-secondary btn-sm" on:click=move |_| buka_edit.run(p_edit.clone())>"Ubah"</button>
                                                     <button type="button" class="btn btn-ghost-danger btn-sm" on:click=move |_| target_hapus.set(Some(p_del.clone()))>"Hapus"</button>
                                                 </div>
                                             </td>
@@ -517,18 +530,7 @@ pub fn AdminProdiPage() -> impl IntoView {
                                         </span>
                                     </div>
                                     <div class="table-actions">
-                                        <button type="button" class="btn btn-secondary btn-sm" on:click=move |_| {
-                                            edit_id.set(Some(p_edit.id));
-                                            kode.set(p_edit.kode_prodi.clone());
-                                            nama.set(p_edit.nama_prodi.clone());
-                                            jenjang.set(p_edit.jenjang.clone());
-                                            fakultas_id_str.set(p_edit.fakultas_id.map(|id| id.to_string()).unwrap_or_default());
-                                            fakultas.set(p_edit.fakultas.clone());
-                                            aktif.set(p_edit.aktif);
-                                            if let Some(w) = web_sys::window() {
-                                                w.scroll_to_with_x_and_y(0.0, 0.0);
-                                            }
-                                        }>"Ubah"</button>
+                                        <button type="button" class="btn btn-secondary btn-sm" on:click=move |_| buka_edit.run(p_edit.clone())>"Ubah"</button>
                                         <button type="button" class="btn btn-ghost-danger btn-sm" on:click=move |_| target_hapus.set(Some(p_del.clone()))>"Hapus"</button>
                                     </div>
                                 </article>

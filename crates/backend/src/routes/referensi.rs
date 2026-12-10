@@ -11,10 +11,11 @@ use serde_json::{json, Value};
 use shared::{
     parse_csv_mata_pelajaran, parse_csv_program_studi, templat_csv_mata_pelajaran,
     templat_csv_program_studi, AksiLog, FakultasDto, FakultasInput, ImporReferensiRequest,
-    ImporReferensiResponse, MataPelajaranDto, MataPelajaranInput, Peran, ProgramStudiDto,
-    ProgramStudiInput,
+    ImporReferensiResponse, JurusanSmkDto, JurusanSmkInput, MataPelajaranDto, MataPelajaranInput,
+    Peran, ProgramStudiDto, ProgramStudiInput, StatusTkaMapel,
 };
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::{Postgres, QueryBuilder, Row, Transaction};
+use std::collections::HashSet;
 use uuid::Uuid;
 
 #[derive(Debug, Deserialize)]
@@ -26,6 +27,12 @@ const FAKULTAS_LABEL_MAP: &[(&str, &str)] = &[
     ("fakultas_id", "ID Fakultas"),
     ("nama_fakultas", "Nama Fakultas"),
     ("kode_fakultas", "Kode Fakultas"),
+    ("aktif", "Status Aktif"),
+];
+
+const JURUSAN_SMK_LABEL_MAP: &[(&str, &str)] = &[
+    ("jurusan_smk_id", "ID Jurusan SMK"),
+    ("nama_jurusan", "Nama Jurusan SMK"),
     ("aktif", "Status Aktif"),
 ];
 
@@ -58,6 +65,36 @@ fn row_to_fakultas_dto(row: &sqlx::postgres::PgRow) -> Result<FakultasDto, AppEr
         dibuat_pada: row.try_get("dibuat_pada")?,
         diubah_pada: row.try_get("diubah_pada")?,
     })
+}
+
+fn row_to_jurusan_smk_dto(row: &sqlx::postgres::PgRow) -> Result<JurusanSmkDto, AppError> {
+    Ok(JurusanSmkDto {
+        jurusan_smk_id: row.try_get("jurusan_smk_id")?,
+        nama_jurusan: row.try_get("nama_jurusan")?,
+        aktif: row.try_get("aktif")?,
+        dibuat_pada: row.try_get("dibuat_pada")?,
+        diubah_pada: row.try_get("diubah_pada")?,
+    })
+}
+
+fn validasi_jurusan_smk_input(input: &JurusanSmkInput) -> Result<JurusanSmkInput, Vec<String>> {
+    let mut err = Vec::new();
+    let nama = input.nama_jurusan.trim().to_string();
+    if input.jurusan_smk_id <= 0 {
+        err.push("ID jurusan SMK (jurusan_smk_id) wajib bilangan bulat positif.".to_string());
+    }
+    if nama.is_empty() || nama.len() > 150 {
+        err.push("Nama jurusan SMK wajib diisi (maksimal 150 karakter).".to_string());
+    }
+    if err.is_empty() {
+        Ok(JurusanSmkInput {
+            jurusan_smk_id: input.jurusan_smk_id,
+            nama_jurusan: nama,
+            aktif: input.aktif,
+        })
+    } else {
+        Err(err)
+    }
 }
 
 fn row_to_prodi_dto(row: &sqlx::postgres::PgRow) -> Result<ProgramStudiDto, AppError> {
@@ -152,24 +189,29 @@ async fn resolve_fakultas_tx(
         .unwrap_or(trimmed)
         .trim();
 
-    let alias_id = match tanpa_awalan.to_ascii_uppercase().as_str() {
-        "FH" => Some(1),
-        "FEB" => Some(2),
-        "FAPERTA" => Some(3),
-        "FT" => Some(4),
-        "FISIP" => Some(5),
-        "FKIP" => Some(6),
-        "FAHUTAN" => Some(7),
-        "FMIPA" | "MIPA" => Some(8),
-        "FK" => Some(9),
+    let alias_nama = match tanpa_awalan.to_ascii_uppercase().as_str() {
+        "FH" => Some("HUKUM"),
+        "FEB" => Some("EKONOMI DAN BISNIS"),
+        "FAPERTA" => Some("PERTANIAN"),
+        "FT" => Some("TEKNIK"),
+        "FISIP" => Some("ILMU SOSIAL DAN ILMU POLITIK"),
+        "FKIP" => Some("KEGURUAN DAN ILMU PENDIDIKAN"),
+        "FAHUTAN" => Some("KEHUTANAN"),
+        "FMIPA" | "MIPA" => Some("MATEMATIKA DAN ILMU PENGETAHUAN ALAM"),
+        "FK" => Some("KEDOKTERAN"),
         _ => None,
     };
 
-    let matched = if let Some(aid) = alias_id {
-        sqlx::query("SELECT fakultas_id, nama_fakultas FROM fakultas WHERE fakultas_id = $1")
-            .bind(aid)
-            .fetch_optional(&mut **tx)
-            .await?
+    let matched = if let Some(nama_kanonik) = alias_nama {
+        sqlx::query(
+            "SELECT fakultas_id, nama_fakultas
+             FROM fakultas
+             WHERE LOWER(TRIM(nama_fakultas)) = LOWER($1)
+             LIMIT 1",
+        )
+        .bind(nama_kanonik)
+        .fetch_optional(&mut **tx)
+        .await?
     } else {
         sqlx::query(
             "SELECT fakultas_id, nama_fakultas
@@ -203,10 +245,12 @@ async fn fetch_prodi_by_id_tx(
 }
 
 fn row_to_mapel_dto(row: &sqlx::postgres::PgRow) -> Result<MataPelajaranDto, AppError> {
+    let status_tka_str: String = row.try_get("status_tka")?;
     Ok(MataPelajaranDto {
         kode_mapel: row.try_get("kode_mapel")?,
         nama_mapel: row.try_get("nama_mapel")?,
         kelompok: row.try_get("kelompok")?,
+        status_tka: StatusTkaMapel::dari_str(&status_tka_str).unwrap_or_default(),
         aktif: row.try_get("aktif")?,
         is_contoh: row.try_get("is_contoh")?,
         dibuat_pada: row.try_get("dibuat_pada")?,
@@ -218,6 +262,7 @@ const MAPEL_LABEL_MAP: &[(&str, &str)] = &[
     ("kode_mapel", "Kode Mata Pelajaran"),
     ("nama_mapel", "Nama Mata Pelajaran"),
     ("kelompok", "Kelompok"),
+    ("status_tka", "Status TKA"),
     ("aktif", "Status Aktif"),
 ];
 
@@ -274,6 +319,7 @@ fn validasi_mapel_input(input: &MataPelajaranInput) -> Result<MataPelajaranInput
             kode_mapel: kode,
             nama_mapel: nama,
             kelompok,
+            status_tka: input.status_tka,
             aktif: input.aktif,
         })
     } else {
@@ -499,11 +545,222 @@ pub async fn delete_fakultas(
     Ok(StatusCode::NO_CONTENT)
 }
 
+pub async fn list_jurusan_smk(
+    PenggunaTerautentikasi(_user): PenggunaTerautentikasi,
+    State(state): State<AppState>,
+    Query(q): Query<ReferensiQuery>,
+) -> Result<Json<Vec<JurusanSmkDto>>, AppError> {
+    let aktif_only = q.aktif_only.unwrap_or(false);
+    let mut items = if let Some(cached) = state.cache.get_jurusan_smk() {
+        cached
+    } else {
+        let rows = sqlx::query(
+            "SELECT jurusan_smk_id, nama_jurusan, aktif, dibuat_pada, diubah_pada
+             FROM jurusan_smk
+             ORDER BY jurusan_smk_id ASC",
+        )
+        .fetch_all(&state.pool)
+        .await?;
+
+        let all = rows
+            .iter()
+            .map(row_to_jurusan_smk_dto)
+            .collect::<Result<Vec<_>, _>>()?;
+        state.cache.put_jurusan_smk(all.clone());
+        all
+    };
+
+    if aktif_only {
+        items.retain(|j| j.aktif);
+    }
+    Ok(Json(items))
+}
+
+pub async fn create_jurusan_smk(
+    HanyaAdmin(admin): HanyaAdmin,
+    State(state): State<AppState>,
+    Json(input): Json<JurusanSmkInput>,
+) -> Result<(StatusCode, Json<JurusanSmkDto>), AppError> {
+    let valid = validasi_jurusan_smk_input(&input)
+        .map_err(|r| AppError::validation("Data jurusan SMK tidak valid.", r))?;
+
+    let mut tx = state.pool.begin().await?;
+    let row = sqlx::query(
+        "INSERT INTO jurusan_smk (jurusan_smk_id, nama_jurusan, aktif)
+         VALUES ($1, $2, $3)
+         RETURNING jurusan_smk_id, nama_jurusan, aktif, dibuat_pada, diubah_pada",
+    )
+    .bind(valid.jurusan_smk_id)
+    .bind(&valid.nama_jurusan)
+    .bind(valid.aktif)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    let dto = row_to_jurusan_smk_dto(&row)?;
+    let sesudah = serde_json::to_value(&valid).unwrap_or(Value::Null);
+    let perubahan = hitung_perubahan(&json!({}), &sesudah, JURUSAN_SMK_LABEL_MAP);
+    catat_log_perubahan(
+        &mut tx,
+        CatatLogParams {
+            tabel_target: "jurusan_smk",
+            record_id: &dto.jurusan_smk_id.to_string(),
+            aksi: AksiLog::Tambah,
+            pelaku: &admin,
+            data_sebelum: None,
+            data_sesudah: Some(&sesudah),
+            daftar_perubahan: &perubahan,
+        },
+    )
+    .await?;
+
+    tx.commit().await?;
+    state.cache.invalidate_jurusan_smk();
+    Ok((StatusCode::CREATED, Json(dto)))
+}
+
+pub async fn update_jurusan_smk(
+    HanyaAdmin(admin): HanyaAdmin,
+    State(state): State<AppState>,
+    Path(jurusan_smk_id): Path<i32>,
+    Json(input): Json<JurusanSmkInput>,
+) -> Result<Json<JurusanSmkDto>, AppError> {
+    let valid = validasi_jurusan_smk_input(&JurusanSmkInput {
+        jurusan_smk_id,
+        nama_jurusan: input.nama_jurusan,
+        aktif: input.aktif,
+    })
+    .map_err(|r| AppError::validation("Data jurusan SMK tidak valid.", r))?;
+
+    let mut tx = state.pool.begin().await?;
+    let before_row = sqlx::query(
+        "SELECT jurusan_smk_id, nama_jurusan, aktif, dibuat_pada, diubah_pada
+         FROM jurusan_smk WHERE jurusan_smk_id = $1",
+    )
+    .bind(jurusan_smk_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(before_row) = before_row else {
+        return Err(AppError::not_found("Jurusan SMK tidak ditemukan."));
+    };
+    let sebelum_dto = row_to_jurusan_smk_dto(&before_row)?;
+
+    let row = sqlx::query(
+        "UPDATE jurusan_smk
+         SET nama_jurusan = $1, aktif = $2, diubah_pada = now()
+         WHERE jurusan_smk_id = $3
+         RETURNING jurusan_smk_id, nama_jurusan, aktif, dibuat_pada, diubah_pada",
+    )
+    .bind(&valid.nama_jurusan)
+    .bind(valid.aktif)
+    .bind(jurusan_smk_id)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    sqlx::query(
+        "UPDATE pemetaan_mapel
+         SET jurusan_smk = $1, diubah_pada = now()
+         WHERE jurusan_smk_id = $2",
+    )
+    .bind(&valid.nama_jurusan)
+    .bind(jurusan_smk_id)
+    .execute(&mut *tx)
+    .await?;
+
+    let dto = row_to_jurusan_smk_dto(&row)?;
+    let sebelum_val = json!({
+        "jurusan_smk_id": sebelum_dto.jurusan_smk_id,
+        "nama_jurusan": sebelum_dto.nama_jurusan,
+        "aktif": sebelum_dto.aktif,
+    });
+    let sesudah_val = serde_json::to_value(&valid).unwrap_or(Value::Null);
+    let perubahan = hitung_perubahan(&sebelum_val, &sesudah_val, JURUSAN_SMK_LABEL_MAP);
+
+    catat_log_perubahan(
+        &mut tx,
+        CatatLogParams {
+            tabel_target: "jurusan_smk",
+            record_id: &jurusan_smk_id.to_string(),
+            aksi: AksiLog::Ubah,
+            pelaku: &admin,
+            data_sebelum: Some(&sebelum_val),
+            data_sesudah: Some(&sesudah_val),
+            daftar_perubahan: &perubahan,
+        },
+    )
+    .await?;
+
+    tx.commit().await?;
+    state.cache.invalidate_jurusan_smk();
+    Ok(Json(dto))
+}
+
+pub async fn delete_jurusan_smk(
+    HanyaAdmin(admin): HanyaAdmin,
+    State(state): State<AppState>,
+    Path(jurusan_smk_id): Path<i32>,
+) -> Result<StatusCode, AppError> {
+    let mut tx = state.pool.begin().await?;
+    let before_row = sqlx::query(
+        "SELECT jurusan_smk_id, nama_jurusan, aktif, dibuat_pada, diubah_pada
+         FROM jurusan_smk WHERE jurusan_smk_id = $1",
+    )
+    .bind(jurusan_smk_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(before_row) = before_row else {
+        return Err(AppError::not_found("Jurusan SMK tidak ditemukan."));
+    };
+    let sebelum_dto = row_to_jurusan_smk_dto(&before_row)?;
+
+    let sedang_dipakai: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM pemetaan_mapel WHERE jurusan_smk_id = $1)",
+    )
+    .bind(jurusan_smk_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if sedang_dipakai {
+        return Err(AppError::conflict(
+            "Jurusan SMK masih digunakan pada data pemetaan sehingga tidak dapat dihapus.",
+        ));
+    }
+
+    sqlx::query("DELETE FROM jurusan_smk WHERE jurusan_smk_id = $1")
+        .bind(jurusan_smk_id)
+        .execute(&mut *tx)
+        .await?;
+
+    let sebelum_val = json!({
+        "jurusan_smk_id": sebelum_dto.jurusan_smk_id,
+        "nama_jurusan": sebelum_dto.nama_jurusan,
+        "aktif": sebelum_dto.aktif,
+    });
+    catat_log_perubahan(
+        &mut tx,
+        CatatLogParams {
+            tabel_target: "jurusan_smk",
+            record_id: &jurusan_smk_id.to_string(),
+            aksi: AksiLog::Hapus,
+            pelaku: &admin,
+            data_sebelum: Some(&sebelum_val),
+            data_sesudah: None,
+            daftar_perubahan: &[],
+        },
+    )
+    .await?;
+
+    tx.commit().await?;
+    state.cache.invalidate_jurusan_smk();
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn list_prodi(
     PenggunaTerautentikasi(user): PenggunaTerautentikasi,
     State(state): State<AppState>,
     Query(q): Query<ReferensiQuery>,
 ) -> Result<Json<Vec<ProgramStudiDto>>, AppError> {
+    if user.peran != Peran::Administrator && user.fakultas_id.is_none() {
+        return Ok(Json(Vec::new()));
+    }
     let aktif_only = q.aktif_only.unwrap_or(false);
     let batas_fakultas = if user.peran == Peran::Administrator {
         None
@@ -546,7 +803,7 @@ pub async fn list_mapel(
         cached
     } else {
         let rows = sqlx::query(
-            "SELECT kode_mapel, nama_mapel, kelompok, aktif, is_contoh, dibuat_pada, diubah_pada
+            "SELECT kode_mapel, nama_mapel, kelompok, status_tka, aktif, is_contoh, dibuat_pada, diubah_pada
              FROM mata_pelajaran
              ORDER BY nama_mapel ASC, kode_mapel ASC",
         )
@@ -747,19 +1004,26 @@ pub async fn create_mapel(
 
     let mut tx = state.pool.begin().await?;
     let row = sqlx::query(
-        "INSERT INTO mata_pelajaran (kode_mapel, nama_mapel, kelompok, aktif, is_contoh)
-         VALUES ($1, $2, $3, $4, FALSE)
-         RETURNING kode_mapel, nama_mapel, kelompok, aktif, is_contoh, dibuat_pada, diubah_pada",
+        "INSERT INTO mata_pelajaran (kode_mapel, nama_mapel, kelompok, status_tka, aktif, is_contoh)
+         VALUES ($1, $2, $3, $4, $5, FALSE)
+         RETURNING kode_mapel, nama_mapel, kelompok, status_tka, aktif, is_contoh, dibuat_pada, diubah_pada",
     )
     .bind(&valid.kode_mapel)
     .bind(&valid.nama_mapel)
     .bind(valid.kelompok.as_deref())
+    .bind(valid.status_tka.as_str())
     .bind(valid.aktif)
     .fetch_one(&mut *tx)
     .await?;
 
     let dto = row_to_mapel_dto(&row)?;
-    let sesudah = serde_json::to_value(&valid).unwrap_or(Value::Null);
+    let sesudah = json!({
+        "kode_mapel": dto.kode_mapel,
+        "nama_mapel": dto.nama_mapel,
+        "kelompok": dto.kelompok,
+        "status_tka": dto.status_tka.label_id(),
+        "aktif": dto.aktif,
+    });
     let perubahan = hitung_perubahan(&json!({}), &sesudah, MAPEL_LABEL_MAP);
     catat_log_perubahan(
         &mut tx,
@@ -791,7 +1055,7 @@ pub async fn update_mapel(
 
     let mut tx = state.pool.begin().await?;
     let before_row = sqlx::query(
-        "SELECT kode_mapel, nama_mapel, kelompok, aktif, is_contoh, dibuat_pada, diubah_pada
+        "SELECT kode_mapel, nama_mapel, kelompok, status_tka, aktif, is_contoh, dibuat_pada, diubah_pada
          FROM mata_pelajaran WHERE kode_mapel = $1",
     )
     .bind(&kode)
@@ -804,12 +1068,13 @@ pub async fn update_mapel(
 
     let row = sqlx::query(
         "UPDATE mata_pelajaran
-         SET nama_mapel = $1, kelompok = $2, aktif = $3, diubah_pada = now()
-         WHERE kode_mapel = $4
-         RETURNING kode_mapel, nama_mapel, kelompok, aktif, is_contoh, dibuat_pada, diubah_pada",
+         SET nama_mapel = $1, kelompok = $2, status_tka = $3, aktif = $4, diubah_pada = now()
+         WHERE kode_mapel = $5
+         RETURNING kode_mapel, nama_mapel, kelompok, status_tka, aktif, is_contoh, dibuat_pada, diubah_pada",
     )
     .bind(&valid.nama_mapel)
     .bind(valid.kelompok.as_deref())
+    .bind(valid.status_tka.as_str())
     .bind(valid.aktif)
     .bind(&kode)
     .fetch_one(&mut *tx)
@@ -820,12 +1085,14 @@ pub async fn update_mapel(
         "kode_mapel": sebelum_dto.kode_mapel,
         "nama_mapel": sebelum_dto.nama_mapel,
         "kelompok": sebelum_dto.kelompok,
+        "status_tka": sebelum_dto.status_tka.label_id(),
         "aktif": sebelum_dto.aktif,
     });
     let sesudah_val = json!({
         "kode_mapel": dto.kode_mapel,
         "nama_mapel": dto.nama_mapel,
         "kelompok": dto.kelompok,
+        "status_tka": dto.status_tka.label_id(),
         "aktif": dto.aktif,
     });
     let perubahan = hitung_perubahan(&sebelum_val, &sesudah_val, MAPEL_LABEL_MAP);
@@ -856,7 +1123,7 @@ pub async fn delete_mapel(
 ) -> Result<StatusCode, AppError> {
     let mut tx = state.pool.begin().await?;
     let before_row = sqlx::query(
-        "SELECT kode_mapel, nama_mapel, kelompok, aktif, is_contoh, dibuat_pada, diubah_pada
+        "SELECT kode_mapel, nama_mapel, kelompok, status_tka, aktif, is_contoh, dibuat_pada, diubah_pada
          FROM mata_pelajaran WHERE kode_mapel = $1",
     )
     .bind(&kode)
@@ -876,6 +1143,7 @@ pub async fn delete_mapel(
         "kode_mapel": sebelum_dto.kode_mapel,
         "nama_mapel": sebelum_dto.nama_mapel,
         "kelompok": sebelum_dto.kelompok,
+        "status_tka": sebelum_dto.status_tka.label_id(),
         "aktif": sebelum_dto.aktif,
     });
     catat_log_perubahan(
@@ -916,38 +1184,78 @@ pub async fn import_mapel(
     }
 
     let mut tx = state.pool.begin().await?;
-    let mut kode_diimpor = Vec::with_capacity(parsed.valid.len());
+    let kode_lower: Vec<String> = parsed
+        .valid
+        .iter()
+        .map(|i| i.kode_mapel.trim().to_ascii_lowercase())
+        .collect();
+    let nama_lower: Vec<String> = parsed
+        .valid
+        .iter()
+        .map(|i| i.nama_mapel.trim().to_ascii_lowercase())
+        .collect();
 
-    for (idx, item) in parsed.valid.iter().enumerate() {
-        let nomor_baris = idx + 2;
-        let res = sqlx::query(
-            "INSERT INTO mata_pelajaran (kode_mapel, nama_mapel, kelompok, aktif, is_contoh)
-             VALUES ($1, $2, $3, $4, FALSE)",
-        )
-        .bind(&item.kode_mapel)
-        .bind(&item.nama_mapel)
-        .bind(item.kelompok.as_deref())
-        .bind(item.aktif)
-        .execute(&mut *tx)
-        .await;
+    let dup_rows = sqlx::query(
+        "SELECT LOWER(TRIM(kode_mapel)) AS kode_l, LOWER(TRIM(nama_mapel)) AS nama_l
+         FROM mata_pelajaran
+         WHERE LOWER(TRIM(kode_mapel)) = ANY($1) OR LOWER(TRIM(nama_mapel)) = ANY($2)",
+    )
+    .bind(&kode_lower)
+    .bind(&nama_lower)
+    .fetch_all(&mut *tx)
+    .await?;
 
-        if let Err(err) = res {
+    if !dup_rows.is_empty() {
+        let existing_kode: HashSet<String> = dup_rows
+            .iter()
+            .filter_map(|r| r.try_get::<String, _>("kode_l").ok())
+            .collect();
+        let existing_nama: HashSet<String> = dup_rows
+            .iter()
+            .filter_map(|r| r.try_get::<String, _>("nama_l").ok())
+            .collect();
+        for (idx, item) in parsed.valid.iter().enumerate() {
+            let nomor_baris = idx + 2;
+            if existing_kode.contains(&item.kode_mapel.trim().to_ascii_lowercase())
+                || existing_nama.contains(&item.nama_mapel.trim().to_ascii_lowercase())
+            {
+                return Err(AppError::validation(
+                    "Impor dibatalkan (seluruh baris di-rollback) karena ditemukan data duplikat di basis data.",
+                    vec![format!(
+                        "Baris {nomor_baris}: Kode '{}' atau nama '{}' sudah terdaftar.",
+                        item.kode_mapel, item.nama_mapel
+                    )],
+                ));
+            }
+        }
+    }
+
+    for chunk in parsed.valid.chunks(500) {
+        let mut qb = QueryBuilder::<Postgres>::new(
+            "INSERT INTO mata_pelajaran (kode_mapel, nama_mapel, kelompok, status_tka, aktif, is_contoh) ",
+        );
+        qb.push_values(chunk, |mut b, item| {
+            b.push_bind(item.kode_mapel.as_str())
+                .push_bind(item.nama_mapel.as_str())
+                .push_bind(item.kelompok.as_deref())
+                .push_bind(item.status_tka.as_str())
+                .push_bind(item.aktif)
+                .push_bind(false);
+        });
+        qb.build().execute(&mut *tx).await.map_err(|err| {
             if let sqlx::Error::Database(db_err) = &err {
                 if db_err.code().as_deref() == Some("23505") {
-                    return Err(AppError::validation(
+                    return AppError::validation(
                         "Impor dibatalkan (seluruh baris di-rollback) karena ditemukan data duplikat di basis data.",
-                        vec![format!(
-                            "Baris {nomor_baris}: Kode '{}' atau nama '{}' sudah terdaftar.",
-                            item.kode_mapel, item.nama_mapel
-                        )],
-                    ));
+                        vec!["Terdapat kode atau nama mata pelajaran yang sudah terdaftar.".to_string()],
+                    );
                 }
             }
-            return Err(AppError::from(err));
-        }
-
-        kode_diimpor.push(item.kode_mapel.clone());
+            AppError::from(err)
+        })?;
     }
+
+    let kode_diimpor: Vec<String> = parsed.valid.iter().map(|i| i.kode_mapel.clone()).collect();
 
     let sesudah_val = json!({
         "jumlah_diimpor": kode_diimpor.len(),
@@ -996,42 +1304,78 @@ pub async fn import_prodi(
     }
 
     let mut tx = state.pool.begin().await?;
+    let kode_lower: Vec<String> = parsed
+        .valid
+        .iter()
+        .map(|i| i.kode_prodi.trim().to_ascii_lowercase())
+        .collect();
+    let existing_rows = sqlx::query(
+        "SELECT LOWER(TRIM(kode_prodi)) AS kode_l FROM program_studi WHERE LOWER(TRIM(kode_prodi)) = ANY($1)",
+    )
+    .bind(&kode_lower)
+    .fetch_all(&mut *tx)
+    .await?;
+    if !existing_rows.is_empty() {
+        let existing_kode: HashSet<String> = existing_rows
+            .iter()
+            .filter_map(|r| r.try_get::<String, _>("kode_l").ok())
+            .collect();
+        for (idx, item) in parsed.valid.iter().enumerate() {
+            let nomor_baris = idx + 2;
+            if existing_kode.contains(&item.kode_prodi.trim().to_ascii_lowercase()) {
+                return Err(AppError::validation(
+                    "Impor dibatalkan (seluruh baris di-rollback) karena ditemukan kode program studi duplikat di basis data.",
+                    vec![format!(
+                        "Baris {nomor_baris}: Kode program studi '{}' sudah terdaftar.",
+                        item.kode_prodi
+                    )],
+                ));
+            }
+        }
+    }
+
+    let mut resolved_rows: Vec<(String, String, String, String, Option<i32>, bool)> =
+        Vec::with_capacity(parsed.valid.len());
     let mut kode_diimpor = Vec::with_capacity(parsed.valid.len());
 
-    for (idx, item) in parsed.valid.iter().enumerate() {
-        let nomor_baris = idx + 2;
+    for item in &parsed.valid {
         let (resolved_fakultas_id, resolved_fakultas_nama) =
             resolve_fakultas_tx(&mut tx, item.fakultas_id, &item.fakultas).await?;
+        resolved_rows.push((
+            item.kode_prodi.clone(),
+            item.nama_prodi.clone(),
+            item.jenjang.clone(),
+            resolved_fakultas_nama,
+            resolved_fakultas_id,
+            item.aktif,
+        ));
+        kode_diimpor.push(item.kode_prodi.clone());
+    }
 
-        let res = sqlx::query(
-            "INSERT INTO program_studi (kode_prodi, nama_prodi, jenjang, fakultas, fakultas_id, aktif, is_contoh)
-             VALUES ($1, $2, $3, $4, $5, $6, FALSE)",
-        )
-        .bind(&item.kode_prodi)
-        .bind(&item.nama_prodi)
-        .bind(&item.jenjang)
-        .bind(&resolved_fakultas_nama)
-        .bind(resolved_fakultas_id)
-        .bind(item.aktif)
-        .execute(&mut *tx)
-        .await;
-
-        if let Err(err) = res {
+    for chunk in resolved_rows.chunks(500) {
+        let mut qb = QueryBuilder::<Postgres>::new(
+            "INSERT INTO program_studi (kode_prodi, nama_prodi, jenjang, fakultas, fakultas_id, aktif, is_contoh) ",
+        );
+        qb.push_values(chunk, |mut b, (k, n, j, f_nama, fid, aktif)| {
+            b.push_bind(k.as_str())
+                .push_bind(n.as_str())
+                .push_bind(j.as_str())
+                .push_bind(f_nama.as_str())
+                .push_bind(*fid)
+                .push_bind(*aktif)
+                .push_bind(false);
+        });
+        qb.build().execute(&mut *tx).await.map_err(|err| {
             if let sqlx::Error::Database(db_err) = &err {
                 if db_err.code().as_deref() == Some("23505") {
-                    return Err(AppError::validation(
+                    return AppError::validation(
                         "Impor dibatalkan (seluruh baris di-rollback) karena ditemukan kode program studi duplikat di basis data.",
-                        vec![format!(
-                            "Baris {nomor_baris}: Kode program studi '{}' sudah terdaftar.",
-                            item.kode_prodi
-                        )],
-                    ));
+                        vec!["Terdapat kode program studi yang sudah terdaftar.".to_string()],
+                    );
                 }
             }
-            return Err(AppError::from(err));
-        }
-
-        kode_diimpor.push(item.kode_prodi.clone());
+            AppError::from(err)
+        })?;
     }
 
     let sesudah_val = json!({

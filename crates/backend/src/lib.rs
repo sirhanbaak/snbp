@@ -4,19 +4,23 @@ pub mod cache;
 pub mod config;
 pub mod db;
 pub mod error;
+pub mod rate_limit;
 pub mod routes;
 
 use crate::cache::AppCache;
 use crate::config::AppConfig;
-use axum::extract::Request;
-use axum::http::{header, HeaderValue};
+use crate::rate_limit::AuthRateLimiter;
+use axum::extract::{Request, State};
+use axum::http::{header, HeaderName, HeaderValue};
 use axum::middleware::{self, Next};
 use axum::response::Response;
 use axum::Router;
 use sqlx::PgPool;
 use tower_http::compression::CompressionLayer;
-use tower_http::CompressionLevel;
 use tower_http::services::{ServeDir, ServeFile};
+use tower_http::CompressionLevel;
+
+const CSP_HTML_HEADER: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
 
 #[derive(Clone)]
 pub struct AppState {
@@ -24,6 +28,7 @@ pub struct AppState {
     pub config: AppConfig,
     pub http: reqwest::Client,
     pub cache: AppCache,
+    pub auth_limiter: AuthRateLimiter,
 }
 
 /// Membuat klien HTTP reqwest dengan timeout dan dukungan sertifikat CA kustom dari `SSL_CERT_FILE` / `CURL_CA_BUNDLE`.
@@ -71,20 +76,48 @@ pub fn buat_http_client() -> reqwest::Client {
     builder.build().unwrap_or_else(|_| reqwest::Client::new())
 }
 
-async fn set_cache_headers(req: Request, next: Next) -> Response {
+async fn set_security_and_cache_headers(
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Response {
     let mut resp = next.run(req).await;
-    let is_html = resp
-        .headers()
+    let headers = resp.headers_mut();
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    headers.insert(
+        HeaderName::from_static("referrer-policy"),
+        HeaderValue::from_static("strict-origin-when-cross-origin"),
+    );
+    headers.insert(
+        HeaderName::from_static("permissions-policy"),
+        HeaderValue::from_static("camera=(), microphone=(), geolocation=()"),
+    );
+
+    if state.config.app_base_url.starts_with("https://") {
+        headers.insert(
+            header::STRICT_TRANSPORT_SECURITY,
+            HeaderValue::from_static("max-age=31536000; includeSubDomains"),
+        );
+    }
+
+    let is_html = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .is_some_and(|ct| ct.starts_with("text/html"));
     if is_html {
-        resp.headers_mut().insert(
+        headers.insert(
             header::CACHE_CONTROL,
             HeaderValue::from_static("no-cache, no-store, must-revalidate"),
         );
-        resp.headers_mut()
-            .insert(header::PRAGMA, HeaderValue::from_static("no-cache"));
+        headers.insert(header::PRAGMA, HeaderValue::from_static("no-cache"));
+        headers.insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(CSP_HTML_HEADER),
+        );
     }
     resp
 }
@@ -97,7 +130,10 @@ pub fn build_app(state: AppState) -> Router {
     Router::new()
         .nest("/api", routes::build_api_router())
         .fallback_service(spa_service)
-        .layer(middleware::from_fn(set_cache_headers))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            set_security_and_cache_headers,
+        ))
         .layer(CompressionLayer::new().quality(CompressionLevel::Fastest))
         .with_state(state)
 }

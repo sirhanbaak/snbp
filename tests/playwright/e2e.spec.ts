@@ -33,6 +33,8 @@ const PENGELOLA_PASS = 'Pengelola#2026';
 const RUN_ID = Date.now().toString().slice(-5);
 const KODE_MAPEL_E2E = `E2E-INF-${RUN_ID}`;
 const NAMA_MAPEL_E2E = `Informatika E2E ${RUN_ID}`;
+const KODE_MAPEL_UMUM_E2E = `E2E-UMUM-${RUN_ID}`;
+const NAMA_MAPEL_UMUM_E2E = `Pendidikan Pancasila E2E ${RUN_ID}`;
 const KODE_PRODI_E2E = `E2E-P-${RUN_ID}`;
 const NAMA_PRODI_E2E = `Teknik E2E ${RUN_ID}`;
 
@@ -127,18 +129,46 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
 
     // Impor Mata Pelajaran (error dulu, lalu valid)
     await page.goto('/admin/mapel');
+    await page.locator('#mapel-kelompok').click();
+    const kelompokListbox = page.locator('#mapel-kelompok-listbox');
+    await expect(kelompokListbox).toBeVisible();
+    for (const opsi of ['IPA', 'IPS', 'BAHASA', 'AGAMA', 'UMUM']) {
+      await expect(kelompokListbox.locator(`[role="option"][data-value="${opsi}"]`)).toBeVisible();
+    }
+    await kelompokListbox.locator('[role="option"][data-value="UMUM"]').click();
+    await expect(kelompokListbox).toBeHidden();
+    await expect(page.locator('#mapel-kelompok')).toContainText('UMUM');
+
+    await page.locator('#mapel-status-tka').click();
+    const statusTkaListbox = page.locator('#mapel-status-tka-listbox');
+    await expect(statusTkaListbox).toBeVisible();
+    for (const st of ['bukan_mapel_tka', 'mapel_tka_wajib', 'mapel_tka_pilihan']) {
+      await expect(statusTkaListbox.locator(`[role="option"][data-value="${st}"]`)).toBeVisible();
+    }
+    await statusTkaListbox.locator('[role="option"][data-value="bukan_mapel_tka"]').click();
+    await expect(statusTkaListbox).toBeHidden();
+    await expect(page.locator('#mapel-status-tka')).toContainText('Bukan Mapel TKA');
+
     await page.fill('#csv-mapel-input', 'kode_mapel;nama_mapel;kelompok;aktif\nE2E-BAD;;MIPA;ya');
     await expect(page.getByText('Pratinjau CSV menemukan kesalahan')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Konfirmasi Impor Mata Pelajaran' })).toBeDisabled();
 
     await page.fill(
       '#csv-mapel-input',
-      `kode_mapel;nama_mapel;kelompok;aktif\n${KODE_MAPEL_E2E};${NAMA_MAPEL_E2E};Kejuruan;ya`,
+      `kode_mapel;nama_mapel;kelompok;aktif\n${KODE_MAPEL_E2E};${NAMA_MAPEL_E2E};IPA;ya\n${KODE_MAPEL_UMUM_E2E};${NAMA_MAPEL_UMUM_E2E};UMUM;ya`,
     );
-    await expect(page.getByText('Pratinjau valid: 1 baris mata pelajaran siap diimpor.')).toBeVisible();
+    await expect(page.getByText('Pratinjau valid: 2 baris mata pelajaran siap diimpor.')).toBeVisible();
     await page.getByRole('button', { name: 'Konfirmasi Impor Mata Pelajaran' }).click();
     await expect(page.locator('.toast-item')).toContainText('berhasil diimpor');
     await expect(page.locator('.data-table')).toContainText(KODE_MAPEL_E2E);
+
+    const rowMapelE2e = page.locator('.data-table tbody tr', { hasText: KODE_MAPEL_E2E });
+    await expect(rowMapelE2e).toContainText('Bukan Mapel TKA');
+    await rowMapelE2e.getByRole('button', { name: 'Ubah' }).click();
+    await pilihDropdown(page, 'mapel-status-tka', 'mapel_tka_wajib');
+    await page.getByRole('button', { name: 'Simpan Perubahan' }).click();
+    await expect(page.locator('.toast-item', { hasText: 'berhasil diperbarui' })).toBeVisible();
+    await expect(rowMapelE2e).toContainText('Mapel TKA Wajib');
 
     // Cek halaman Referensi Fakultas memuat 9 fakultas resmi (HUKUM..KEDOKTERAN, kode A..I)
     await page.goto('/admin/fakultas');
@@ -490,7 +520,8 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await expect(page.locator('.page-subtitle')).toContainText('Fakultas TEKNIK');
     await expect(page.locator('.data-table')).toContainText(nipFak);
     await expect(page.locator('.data-table')).not.toContainText(ADMIN_NIP);
-    await expect(page.locator('.data-table')).not.toContainText(PENGELOLA_NIP);
+    // PENGELOLA_NIP juga terikat ke Fakultas TEKNIK sehingga lognya terlihat dalam satu fakultas yang sama
+    await expect(page.locator('.data-table')).toContainText(PENGELOLA_NIP);
 
     // Admin tetap dapat melihat seluruh riwayat dari semua fakultas dan peran
     await page.getByRole('button', { name: 'Keluar' }).click();
@@ -632,21 +663,71 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
 
     await page.locator('#pilih-sekolah-sma').click();
     await page.locator('#pilih-kurikulum-kurtilas').click();
+
+    // Verifikasi aturan penyaringan pilihan mapel per jurusan & Tanpa Jurusan (KM)
+    const cekOpsiMapel = async (harusAda: string[], harusHilang: string[]) => {
+      await page.locator('#select-mapel-1').click();
+      const lb = page.locator('#select-mapel-1-listbox');
+      await expect(lb).toBeVisible();
+      for (const kode of harusAda) {
+        await expect(lb.locator(`[role="option"][data-value="${kode}"]`)).toBeVisible();
+      }
+      for (const kode of harusHilang) {
+        await expect(lb.locator(`[role="option"][data-value="${kode}"]`)).toHaveCount(0);
+      }
+      await page.keyboard.press('Escape');
+      await expect(lb).toBeHidden();
+    };
+
+    // Jurusan IPA: UMUM + IPA
+    await page.locator('#pilih-jurusan-ipa').click();
+    await expect(page.getByTestId('info-filter-kelompok-mapel')).toContainText('UMUM dan IPA');
+    await cekOpsiMapel(['MAT-L', KODE_MAPEL_UMUM_E2E], ['EKO', 'BING']);
+
+    // Jurusan IPS: UMUM + IPS
     await page.locator('#pilih-jurusan-ips').click();
+    await expect(page.getByTestId('info-filter-kelompok-mapel')).toContainText('UMUM dan IPS');
+    await cekOpsiMapel(['EKO', KODE_MAPEL_UMUM_E2E], ['MAT-L', 'BING']);
+
+    // Jurusan BAHASA: UMUM + BAHASA
+    await page.locator('#pilih-jurusan-bahasa').click();
+    await expect(page.getByTestId('info-filter-kelompok-mapel')).toContainText('UMUM dan BAHASA');
+    await cekOpsiMapel(['BING', KODE_MAPEL_UMUM_E2E], ['MAT-L', 'EKO']);
+
+    // Jurusan AGAMA: UMUM + AGAMA
+    await page.locator('#pilih-jurusan-agama').click();
+    await expect(page.getByTestId('info-filter-kelompok-mapel')).toContainText('UMUM dan AGAMA');
+    await cekOpsiMapel([KODE_MAPEL_UMUM_E2E], ['MAT-L', 'EKO', 'BING']);
+
+    // Tanpa Jurusan (KM): seluruh mapel aktif dapat dipilih
+    await page.locator('#pilih-kurikulum-km').click();
+    await expect(page.getByTestId('info-filter-kelompok-mapel')).toContainText('seluruh mata pelajaran');
+    await cekOpsiMapel([KODE_MAPEL_UMUM_E2E, 'MAT-L', 'FIS', 'EKO', 'BING'], []);
 
     // Default: Validator TKA nonaktif dan pilihan predikat tersembunyi
     await expect(page.locator('#switch-validator-tka')).toHaveAttribute('aria-checked', 'false');
     await expect(page.locator('#select-predikat-tka-1')).toHaveCount(0);
 
-    // Aktifkan Validator TKA -> pilihan predikat muncul dengan default Non Prasyarat
+    // Aktifkan Validator TKA -> sebelum memilih mapel, dropdown predikat terkunci di Non Prasyarat
     await page.locator('#switch-validator-tka').click();
     await expect(page.locator('#switch-validator-tka')).toHaveAttribute('aria-checked', 'true');
     await expect(page.locator('#select-predikat-tka-1')).toBeVisible();
+    await expect(page.locator('#select-predikat-tka-1')).toBeDisabled();
     await expect(page.locator('#select-predikat-tka-1')).toContainText('Non Prasyarat');
     await expect(page.locator('#select-predikat-tka-2')).toBeVisible();
+    await expect(page.locator('#select-predikat-tka-2')).toBeDisabled();
     await expect(page.locator('#select-predikat-tka-2')).toContainText('Non Prasyarat');
 
-    // Verifikasi semua 5 opsi predikat tersedia
+    // Pilih mapel Bukan Mapel TKA (EKO) sebagai Mapel 1 -> predikat tetap disabled & muncul peringatan kecil
+    await pilihDropdown(page, 'select-mapel-1', 'EKO');
+    await expect(page.locator('#select-predikat-tka-1')).toBeDisabled();
+    await expect(page.locator('#select-predikat-tka-1')).toContainText('Non Prasyarat');
+    await expect(page.getByTestId('peringatan-bukan-tka-1')).toContainText('Bukan Mapel TKA');
+
+    // Ganti Mapel 1 ke Mapel TKA Pilihan (MAT-L) -> peringatan hilang dan semua 5 opsi predikat dapat dipilih
+    await pilihDropdown(page, 'select-mapel-1', 'MAT-L');
+    await expect(page.getByTestId('peringatan-bukan-tka-1')).toHaveCount(0);
+    await expect(page.locator('#select-predikat-tka-1')).toBeEnabled();
     await page.locator('#select-predikat-tka-1').click();
     const tkaListbox = page.locator('#select-predikat-tka-1-listbox');
     await expect(tkaListbox.locator('[role="option"]')).toHaveCount(5);
@@ -658,9 +739,16 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await tkaListbox.locator('[role="option"][data-value="baik"]').click();
     await expect(tkaListbox).toBeHidden();
 
-    // Pilih Mapel 1, Mapel 2, predikat TKA Mapel 2 (Istimewa), dan bobot 50,00%
-    await pilihDropdown(page, 'select-mapel-1', 'MAT-L');
+    // Pilih mapel Bukan Mapel TKA (EKO) sebagai Mapel 2 -> predikat 2 disabled & muncul peringatan kecil
+    await pilihDropdown(page, 'select-mapel-2', 'EKO');
+    await expect(page.locator('#select-predikat-tka-2')).toBeDisabled();
+    await expect(page.locator('#select-predikat-tka-2')).toContainText('Non Prasyarat');
+    await expect(page.getByTestId('peringatan-bukan-tka-2')).toContainText('Bukan Mapel TKA');
+
+    // Ganti Mapel 2 ke FIS (Mapel TKA Pilihan), pilih predikat Istimewa, dan isi bobot 50,00%
     await pilihDropdown(page, 'select-mapel-2', 'FIS');
+    await expect(page.getByTestId('peringatan-bukan-tka-2')).toHaveCount(0);
+    await expect(page.locator('#select-predikat-tka-2')).toBeEnabled();
     await pilihDropdown(page, 'select-predikat-tka-2', 'istimewa');
     await page.fill('#input-bobot-1', '25,00');
     await page.fill('#input-bobot-2', '15,00');
@@ -673,12 +761,14 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await expect(page).toHaveURL('/');
     await expect(page.locator('.toast-item').last()).toContainText('Pemetaan berhasil disimpan');
 
-    const ipsRow = page.locator('.data-table tbody tr', { hasText: 'INFORMATIKA' }).filter({ hasText: 'IPS' });
-    await expect(ipsRow).toContainText('TKA Min: Baik');
-    await expect(ipsRow).toContainText('TKA Min: Istimewa');
+    const kmRow = page
+      .locator('.data-table tbody tr', { hasText: 'INFORMATIKA' })
+      .filter({ hasText: 'Tanpa Jurusan (KM)' });
+    await expect(kmRow).toContainText('TKA Min: Baik');
+    await expect(kmRow).toContainText('TKA Min: Istimewa');
 
     // Klik Ubah untuk memastikan Validator TKA dan predikat termuat kembali dari server
-    await ipsRow.getByRole('link', { name: 'Ubah' }).click();
+    await kmRow.getByRole('link', { name: 'Ubah' }).click();
     await expect(page.locator('#switch-validator-tka')).toHaveAttribute('aria-checked', 'true');
     await expect(page.locator('#select-predikat-tka-1')).toContainText('Baik');
     await expect(page.locator('#select-predikat-tka-2')).toContainText('Istimewa');
@@ -692,6 +782,6 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await modalOff.getByRole('button', { name: 'Konfirmasi & Simpan' }).click();
     await expect(page).toHaveURL('/');
 
-    await expect(ipsRow).not.toContainText('TKA Min:');
+    await expect(kmRow).not.toContainText('TKA Min:');
   });
 });

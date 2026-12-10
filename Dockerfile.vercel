@@ -7,12 +7,19 @@ RUN rustup target add wasm32-unknown-unknown
 RUN set -eux; \
     arch="$(uname -m)"; \
     case "$arch" in \
-        x86_64) trunk_target="trunk-x86_64-unknown-linux-gnu" ;; \
-        aarch64) trunk_target="trunk-aarch64-unknown-linux-gnu" ;; \
+        x86_64) \
+            trunk_target="trunk-x86_64-unknown-linux-gnu"; \
+            trunk_sha256="f2b4680cd239693a646a2795e4633c625328d7b2a044fbe749fa3a2fe9e7036b" ;; \
+        aarch64) \
+            trunk_target="trunk-aarch64-unknown-linux-gnu"; \
+            trunk_sha256="b1d8e60e454f7fc182d9a4d95d1506ffbae947d8ba90f8f6f02da93b60f980f9" ;; \
         *) echo "Arsitektur tidak didukung: $arch" && exit 1 ;; \
     esac; \
-    curl -fsSL "https://github.com/trunk-rs/trunk/releases/download/v0.21.14/${trunk_target}.tar.gz" \
-        | tar -xz -C /usr/local/bin; \
+    archive="/tmp/${trunk_target}.tar.gz"; \
+    curl -fsSL -o "${archive}" "https://github.com/trunk-rs/trunk/releases/download/v0.21.14/${trunk_target}.tar.gz"; \
+    echo "${trunk_sha256}  ${archive}" | sha256sum -c -; \
+    tar -xz -C /usr/local/bin -f "${archive}"; \
+    rm -f "${archive}"; \
     trunk --version
 
 COPY Cargo.toml Cargo.lock ./
@@ -25,19 +32,29 @@ RUN cargo build --release -p backend --bin backend
 FROM debian:bookworm-slim AS runtime
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
+    && apt-get install -y --no-install-recommends ca-certificates libcap2-bin \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system --gid 10001 snbp \
+    && useradd --system --uid 10001 --gid snbp --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin snbp
 
 WORKDIR /app
 
 COPY --from=builder /app/target/release/backend /usr/local/bin/backend
 COPY --from=builder /app/crates/frontend/dist /app/dist
 
+RUN setcap cap_net_bind_service=+ep /usr/local/bin/backend \
+    && chmod -R a+rX /app/dist
+
 ENV HOST=0.0.0.0
 ENV PORT=80
 ENV FRONTEND_DIST_DIR=/app/dist
 ENV RUST_LOG=info
 
+USER snbp
+
 EXPOSE 80
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD ["/usr/local/bin/backend", "--healthcheck"]
 
 CMD ["/usr/local/bin/backend", "--serve"]

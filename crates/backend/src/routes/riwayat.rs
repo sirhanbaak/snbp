@@ -20,6 +20,10 @@ pub async fn list_riwayat(
     State(state): State<AppState>,
     Query(filter): Query<RiwayatFilterQuery>,
 ) -> Result<Json<Vec<LogPerubahanDto>>, AppError> {
+    if user.peran != Peran::Administrator && user.fakultas_id.is_none() {
+        return Ok(Json(Vec::new()));
+    }
+
     let tabel_target = match user.peran {
         Peran::Administrator => filter
             .tabel_target
@@ -47,12 +51,19 @@ pub async fn list_riwayat(
         .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("semua"))
         .map(|s| s.to_ascii_uppercase());
 
+    if let Some(q_raw) = filter.q.as_deref().map(str::trim) {
+        if q_raw.chars().count() > 120 {
+            return Err(AppError::bad_request(
+                "Kata kunci pencarian maksimal 120 karakter.",
+            ));
+        }
+    }
     let q_like = filter
         .q
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .map(|s| format!("%{s}%"));
+        .map(|s| format!("%{}%", shared::escape_like_pattern(s)));
 
     let batas_fakultas: Option<i32> = match user.peran {
         Peran::Administrator => None,
@@ -69,11 +80,11 @@ pub async fn list_riwayat(
          WHERE ($1::text IS NULL OR l.tabel_target = $1)
            AND ($2::text IS NULL OR l.aksi = $2)
            AND ($3::text IS NULL OR (
-                l.nama_pelaku ILIKE $3
-             OR l.nip_pelaku ILIKE $3
-             OR l.record_id ILIKE $3
-             OR COALESCE(l.data_sebelum::text, '') ILIKE $3
-             OR COALESCE(l.data_sesudah::text, '') ILIKE $3
+                l.nama_pelaku ILIKE $3 ESCAPE '\\'
+             OR l.nip_pelaku ILIKE $3 ESCAPE '\\'
+             OR l.record_id ILIKE $3 ESCAPE '\\'
+             OR COALESCE(l.data_sebelum::text, '') ILIKE $3 ESCAPE '\\'
+             OR COALESCE(l.data_sesudah::text, '') ILIKE $3 ESCAPE '\\'
            ))
            AND (
                 $4::integer IS NULL

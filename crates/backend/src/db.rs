@@ -91,12 +91,13 @@ pub async fn seed_data_contoh(pool: &PgPool) -> Result<(), anyhow::Error> {
     .await?;
 
     let pengelola_id: Uuid = sqlx::query_scalar(
-        "INSERT INTO pengguna (nip, email, nama, peran, kata_sandi_hash, pin_hash, aktif, is_contoh)
-         VALUES ($1, $2, $3, 'staff', $4, $5, TRUE, TRUE)
+        "INSERT INTO pengguna (nip, email, nama, peran, fakultas_id, kata_sandi_hash, pin_hash, aktif, is_contoh)
+         VALUES ($1, $2, $3, 'staff', 4, $4, $5, TRUE, TRUE)
          ON CONFLICT (nip) DO UPDATE SET
             email = EXCLUDED.email,
             nama = EXCLUDED.nama,
             peran = EXCLUDED.peran,
+            fakultas_id = EXCLUDED.fakultas_id,
             kata_sandi_hash = EXCLUDED.kata_sandi_hash,
             pin_hash = EXCLUDED.pin_hash,
             aktif = TRUE,
@@ -114,22 +115,23 @@ pub async fn seed_data_contoh(pool: &PgPool) -> Result<(), anyhow::Error> {
     .await?;
 
     let mapel_contoh = [
-        ("MAT-L", "Matematika Tingkat Lanjut", "MIPA"),
-        ("FIS", "Fisika", "MIPA"),
-        ("KIM", "Kimia", "MIPA"),
-        ("BIO", "Biologi", "MIPA"),
-        ("EKO", "Ekonomi", "IPS"),
-        ("BING", "Bahasa Inggris", "Bahasa"),
+        ("MAT-L", "Matematika Tingkat Lanjut", "IPA", "mapel_tka_pilihan"),
+        ("FIS", "Fisika", "IPA", "mapel_tka_pilihan"),
+        ("KIM", "Kimia", "IPA", "mapel_tka_pilihan"),
+        ("BIO", "Biologi", "IPA", "mapel_tka_pilihan"),
+        ("EKO", "Ekonomi", "IPS", "bukan_mapel_tka"),
+        ("BING", "Bahasa Inggris", "BAHASA", "mapel_tka_wajib"),
     ];
-    for (kode, nama, kelompok) in mapel_contoh {
+    for (kode, nama, kelompok, status_tka) in mapel_contoh {
         sqlx::query(
-            "INSERT INTO mata_pelajaran (kode_mapel, nama_mapel, kelompok, aktif, is_contoh)
-             VALUES ($1, $2, $3, TRUE, TRUE)
+            "INSERT INTO mata_pelajaran (kode_mapel, nama_mapel, kelompok, status_tka, aktif, is_contoh)
+             VALUES ($1, $2, $3, $4, TRUE, TRUE)
              ON CONFLICT (kode_mapel) DO NOTHING",
         )
         .bind(kode)
         .bind(nama)
         .bind(kelompok)
+        .bind(status_tka)
         .execute(&mut *tx)
         .await?;
     }
@@ -164,7 +166,7 @@ pub async fn seed_data_contoh(pool: &PgPool) -> Result<(), anyhow::Error> {
             "INSERT INTO pemetaan_mapel
                 (program_studi_id, kode_prodi, jenis_sekolah, kurikulum_sma, jurusan_sma, jurusan_smk, kode_mapel_1, kode_mapel_2, bobot_mapel_1, bobot_mapel_2, bobot_prestasi, status, catatan, is_contoh, dibuat_oleh, diubah_oleh)
              VALUES ($1, 'TI-S1', 'SMA', 'kurtilas', 'IPA', NULL, 'MAT-L', 'FIS', $2, $3, $4, 'aktif', 'Pemetaan contoh pratinjau SNBP', TRUE, $5, $5)
-             ON CONFLICT (kode_prodi, jenis_sekolah, COALESCE(kurikulum_sma, ''), COALESCE(jurusan_sma, ''), COALESCE(jurusan_smk, '')) DO NOTHING",
+             ON CONFLICT (kode_prodi, jenis_sekolah, COALESCE(kurikulum_sma, ''), COALESCE(jurusan_sma, ''), COALESCE(jurusan_smk_id, 0)) DO NOTHING",
         )
         .bind(pid)
         .bind(Decimal::from_str("22.50")?)
@@ -184,7 +186,7 @@ pub async fn seed_data_contoh(pool: &PgPool) -> Result<(), anyhow::Error> {
             "INSERT INTO pemetaan_mapel
                 (program_studi_id, kode_prodi, jenis_sekolah, kurikulum_sma, jurusan_sma, jurusan_smk, kode_mapel_1, kode_mapel_2, bobot_mapel_1, bobot_mapel_2, bobot_prestasi, status, catatan, is_contoh, dibuat_oleh, diubah_oleh)
              VALUES ($1, 'MAN-S1', 'SMA', 'kurtilas', 'IPS', NULL, 'EKO', NULL, $2, $3, $4, 'aktif', 'Contoh pemetaan 1 mata pelajaran', TRUE, $5, $5)
-             ON CONFLICT (kode_prodi, jenis_sekolah, COALESCE(kurikulum_sma, ''), COALESCE(jurusan_sma, ''), COALESCE(jurusan_smk, '')) DO NOTHING",
+             ON CONFLICT (kode_prodi, jenis_sekolah, COALESCE(kurikulum_sma, ''), COALESCE(jurusan_sma, ''), COALESCE(jurusan_smk_id, 0)) DO NOTHING",
         )
         .bind(pid)
         .bind(Decimal::from_str("40.00")?)

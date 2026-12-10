@@ -1,10 +1,10 @@
 use chrono::{DateTime, Utc};
-use shared::{FakultasDto, MataPelajaranDto, PenggunaRingkas, ProgramStudiDto};
+use shared::{FakultasDto, JurusanSmkDto, MataPelajaranDto, PenggunaRingkas, ProgramStudiDto};
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
-const SESSION_TTL: Duration = Duration::from_secs(30);
+const SESSION_TTL: Duration = Duration::from_secs(10);
 const REF_TTL: Duration = Duration::from_secs(60);
 const MAX_SESSION_ENTRIES: usize = 512;
 
@@ -25,6 +25,7 @@ struct CachedList<T: Clone> {
 struct CacheInner {
     sessions: HashMap<String, CachedSession>,
     fakultas: Option<CachedList<FakultasDto>>,
+    jurusan_smk: Option<CachedList<JurusanSmkDto>>,
     prodi: Option<CachedList<ProgramStudiDto>>,
     mapel: Option<CachedList<MataPelajaranDto>>,
 }
@@ -112,6 +113,30 @@ impl AppCache {
         }
     }
 
+    pub fn get_jurusan_smk(&self) -> Option<Vec<JurusanSmkDto>> {
+        let guard = self.inner.read().ok()?;
+        let entry = guard.jurusan_smk.as_ref()?;
+        if entry.cached_at.elapsed() >= REF_TTL {
+            return None;
+        }
+        Some(entry.items.clone())
+    }
+
+    pub fn put_jurusan_smk(&self, items: Vec<JurusanSmkDto>) {
+        if let Ok(mut guard) = self.inner.write() {
+            guard.jurusan_smk = Some(CachedList {
+                items,
+                cached_at: Instant::now(),
+            });
+        }
+    }
+
+    pub fn invalidate_jurusan_smk(&self) {
+        if let Ok(mut guard) = self.inner.write() {
+            guard.jurusan_smk = None;
+        }
+    }
+
     pub fn get_prodi(&self) -> Option<Vec<ProgramStudiDto>> {
         let guard = self.inner.read().ok()?;
         let entry = guard.prodi.as_ref()?;
@@ -164,6 +189,7 @@ impl AppCache {
         if let Ok(mut guard) = self.inner.write() {
             guard.sessions.clear();
             guard.fakultas = None;
+            guard.jurusan_smk = None;
             guard.prodi = None;
             guard.mapel = None;
         }

@@ -2,8 +2,8 @@ use crate::api;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use shared::{
-    FakultasDto, LogPerubahanDto, MataPelajaranDto, PemetaanDto, PenggunaDto, PenggunaRingkas,
-    Peran, ProgramStudiDto,
+    FakultasDto, JurusanSmkDto, LogPerubahanDto, MataPelajaranDto, PemetaanDto, PenggunaDto,
+    PenggunaRingkas, Peran, ProgramStudiDto,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,6 +30,7 @@ pub struct AppContext {
     pub cache_prodi: RwSignal<Option<Vec<ProgramStudiDto>>>,
     pub cache_mapel: RwSignal<Option<Vec<MataPelajaranDto>>>,
     pub cache_fakultas: RwSignal<Option<Vec<FakultasDto>>>,
+    pub cache_jurusan_smk: RwSignal<Option<Vec<JurusanSmkDto>>>,
     pub cache_pemetaan: RwSignal<Option<Vec<PemetaanDto>>>,
     pub cache_riwayat: RwSignal<Option<Vec<LogPerubahanDto>>>,
     pub cache_pengguna: RwSignal<Option<Vec<PenggunaDto>>>,
@@ -46,6 +47,7 @@ impl AppContext {
             cache_prodi: RwSignal::new(None),
             cache_mapel: RwSignal::new(None),
             cache_fakultas: RwSignal::new(None),
+            cache_jurusan_smk: RwSignal::new(None),
             cache_pemetaan: RwSignal::new(None),
             cache_riwayat: RwSignal::new(None),
             cache_pengguna: RwSignal::new(None),
@@ -56,6 +58,7 @@ impl AppContext {
         let _ = self.cache_prodi.try_set(None);
         let _ = self.cache_mapel.try_set(None);
         let _ = self.cache_fakultas.try_set(None);
+        let _ = self.cache_jurusan_smk.try_set(None);
         let _ = self.cache_pemetaan.try_set(None);
         let _ = self.cache_riwayat.try_set(None);
         let _ = self.cache_pengguna.try_set(None);
@@ -75,6 +78,14 @@ impl AppContext {
             spawn_local(async move {
                 if let Ok(items) = api::list_mapel(false).await {
                     let _ = cache_mapel.try_set(Some(items));
+                }
+            });
+        }
+        let cache_jurusan_smk = self.cache_jurusan_smk;
+        if cache_jurusan_smk.with_untracked(|v| v.is_none()) {
+            spawn_local(async move {
+                if let Ok(items) = api::list_jurusan_smk(false).await {
+                    let _ = cache_jurusan_smk.try_set(Some(items));
                 }
             });
         }

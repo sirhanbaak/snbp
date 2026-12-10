@@ -5,9 +5,34 @@ use crate::components::{
 use crate::state::{AppContext, JenisToast};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use shared::{parse_csv_mata_pelajaran, MataPelajaranDto, MataPelajaranInput, Peran};
+use shared::{
+    parse_csv_mata_pelajaran, MataPelajaranDto, MataPelajaranInput, Peran, StatusTkaMapel,
+};
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
+
+fn normalisasi_kelompok_mapel(raw: Option<&str>) -> String {
+    let trimmed = raw.map(str::trim).unwrap_or("");
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    match trimmed.to_ascii_uppercase().as_str() {
+        "IPA" => "IPA".to_string(),
+        "IPS" => "IPS".to_string(),
+        "BAHASA" => "BAHASA".to_string(),
+        "AGAMA" => "AGAMA".to_string(),
+        "UMUM" => "UMUM".to_string(),
+        _ => trimmed.to_string(),
+    }
+}
+
+fn status_tka_badge_class(status: StatusTkaMapel) -> &'static str {
+    match status {
+        StatusTkaMapel::MapelTkaWajib => "badge badge-tka-wajib",
+        StatusTkaMapel::MapelTkaPilihan => "badge badge-tka-pilihan",
+        StatusTkaMapel::BukanMapelTka => "badge badge-tka-bukan",
+    }
+}
 
 #[component]
 pub fn AdminMapelPage() -> impl IntoView {
@@ -22,6 +47,7 @@ pub fn AdminMapelPage() -> impl IntoView {
     let kode = RwSignal::new(String::new());
     let nama = RwSignal::new(String::new());
     let kelompok = RwSignal::new(String::new());
+    let status_tka = RwSignal::new(StatusTkaMapel::BukanMapelTka);
     let aktif = RwSignal::new(true);
     let sedang_simpan = RwSignal::new(false);
 
@@ -30,6 +56,17 @@ pub fn AdminMapelPage() -> impl IntoView {
     let galat_impor = RwSignal::new(Vec::<String>::new());
 
     let target_hapus = RwSignal::new(Option::<MataPelajaranDto>::None);
+    let buka_edit = Callback::new(move |m: MataPelajaranDto| {
+        edit_kode.set(Some(m.kode_mapel.clone()));
+        kode.set(m.kode_mapel);
+        nama.set(m.nama_mapel);
+        kelompok.set(normalisasi_kelompok_mapel(m.kelompok.as_deref()));
+        status_tka.set(m.status_tka);
+        aktif.set(m.aktif);
+        if let Some(w) = web_sys::window() {
+            w.scroll_to_with_x_and_y(0.0, 0.0);
+        }
+    });
     let kata_kunci_tabel = RwSignal::new(String::new());
     let filtered_daftar = Memo::new(move |_| {
         let q = kata_kunci_tabel.get().trim().to_ascii_lowercase();
@@ -44,6 +81,7 @@ pub fn AdminMapelPage() -> impl IntoView {
                     || m.kelompok
                         .as_deref()
                         .is_some_and(|k| k.to_ascii_lowercase().contains(&q))
+                    || m.status_tka.label_id().to_ascii_lowercase().contains(&q)
             })
             .collect()
     });
@@ -75,6 +113,7 @@ pub fn AdminMapelPage() -> impl IntoView {
         kode.set(String::new());
         nama.set(String::new());
         kelompok.set(String::new());
+        status_tka.set(StatusTkaMapel::BukanMapelTka);
         aktif.set(true);
     });
 
@@ -92,6 +131,7 @@ pub fn AdminMapelPage() -> impl IntoView {
                 let k = kelompok.get_untracked();
                 if k.trim().is_empty() { None } else { Some(k) }
             },
+            status_tka: status_tka.get_untracked(),
             aktif: aktif.get_untracked(),
         };
         spawn_local(async move {
@@ -234,7 +274,61 @@ pub fn AdminMapelPage() -> impl IntoView {
                             </div>
                             <div class="form-field">
                                 <label class="field-label" for="mapel-kelompok">"Kelompok (Opsional)"</label>
-                                <input id="mapel-kelompok" class="input" placeholder="MIPA / IPS / Bahasa / Kejuruan SMK" prop:value=move || kelompok.get() on:input=move |ev| kelompok.set(event_target_value(&ev)) />
+                                {
+                                    let kelompok_opts = Signal::derive(move || {
+                                        let mut opts = vec![
+                                            DropdownOption::new("", "-- Tanpa Kelompok --"),
+                                            DropdownOption::new("IPA", "IPA"),
+                                            DropdownOption::new("IPS", "IPS"),
+                                            DropdownOption::new("BAHASA", "BAHASA"),
+                                            DropdownOption::new("AGAMA", "AGAMA"),
+                                            DropdownOption::new("UMUM", "UMUM"),
+                                        ];
+                                        let cur = kelompok.get();
+                                        let cur_trim = cur.trim();
+                                        let standar = ["IPA", "IPS", "BAHASA", "AGAMA", "UMUM"];
+                                        if !cur_trim.is_empty()
+                                            && !standar.iter().any(|s| s.eq_ignore_ascii_case(cur_trim))
+                                        {
+                                            opts.push(DropdownOption::new(
+                                                cur_trim.to_string(),
+                                                format!("{cur_trim} (Data Lama)"),
+                                            ));
+                                        }
+                                        opts
+                                    });
+                                    view! {
+                                        <DropdownSelect
+                                            id="mapel-kelompok"
+                                            value=Signal::derive(move || kelompok.get())
+                                            options=kelompok_opts
+                                            placeholder="-- Pilih Kelompok --"
+                                            case_insensitive_match=true
+                                            on_change=Callback::new(move |val: String| kelompok.set(val))
+                                        />
+                                    }
+                                }
+                            </div>
+                            <div class="form-field">
+                                <label class="field-label" for="mapel-status-tka">"Status TKA"</label>
+                                {
+                                    let status_tka_opts = Signal::derive(|| {
+                                        StatusTkaMapel::SEMUA
+                                            .iter()
+                                            .map(|s| DropdownOption::new(s.as_str(), s.label_id()))
+                                            .collect()
+                                    });
+                                    view! {
+                                        <DropdownSelect
+                                            id="mapel-status-tka"
+                                            value=Signal::derive(move || status_tka.get().as_str().to_string())
+                                            options=status_tka_opts
+                                            on_change=Callback::new(move |val: String| {
+                                                status_tka.set(StatusTkaMapel::dari_str(&val).unwrap_or_default());
+                                            })
+                                        />
+                                    }
+                                }
                             </div>
                             <div class="form-field">
                                 <label class="field-label" for="mapel-aktif">"Status"</label>
@@ -283,7 +377,7 @@ pub fn AdminMapelPage() -> impl IntoView {
                     </div>
                     <div class="form-field" style="margin-bottom: 12px;">
                         <label class="field-label" for="csv-mapel-input">"Isi CSV (Pratinjau)"</label>
-                        <textarea id="csv-mapel-input" class="textarea mono" placeholder="kode_mapel,nama_mapel,kelompok,aktif" prop:value=move || isi_csv.get() on:input=move |ev| isi_csv.set(event_target_value(&ev))></textarea>
+                        <textarea id="csv-mapel-input" class="textarea mono" placeholder="kode_mapel,nama_mapel,kelompok,status_tka,aktif" prop:value=move || isi_csv.get() on:input=move |ev| isi_csv.set(event_target_value(&ev))></textarea>
                     </div>
 
                     {move || pratinjau_csv.get().map(|hasil| {
@@ -372,6 +466,7 @@ pub fn AdminMapelPage() -> impl IntoView {
                                         <th>"Kode Mapel"</th>
                                         <th>"Nama Mata Pelajaran"</th>
                                         <th>"Kelompok"</th>
+                                        <th>"Status TKA"</th>
                                         <th>"Status"</th>
                                         <th>"Aksi"</th>
                                     </tr>
@@ -393,22 +488,18 @@ pub fn AdminMapelPage() -> impl IntoView {
                                             </td>
                                             <td>{m.kelompok.clone().unwrap_or_else(|| "—".to_string())}</td>
                                             <td>
+                                                <span class=status_tka_badge_class(m.status_tka)>
+                                                    {m.status_tka.label_id()}
+                                                </span>
+                                            </td>
+                                            <td>
                                                 <span class=if m.aktif { "badge badge-aktif" } else { "badge badge-nonaktif" }>
                                                     {if m.aktif { "Aktif" } else { "Nonaktif" }}
                                                 </span>
                                             </td>
                                             <td>
                                                 <div class="table-actions">
-                                                    <button type="button" class="btn btn-secondary btn-sm" on:click=move |_| {
-                                                        edit_kode.set(Some(m_edit.kode_mapel.clone()));
-                                                        kode.set(m_edit.kode_mapel.clone());
-                                                        nama.set(m_edit.nama_mapel.clone());
-                                                        kelompok.set(m_edit.kelompok.clone().unwrap_or_default());
-                                                        aktif.set(m_edit.aktif);
-                                                        if let Some(w) = web_sys::window() {
-                                                            w.scroll_to_with_x_and_y(0.0, 0.0);
-                                                        }
-                                                    }>"Ubah"</button>
+                                                    <button type="button" class="btn btn-secondary btn-sm" on:click=move |_| buka_edit.run(m_edit.clone())>"Ubah"</button>
                                                     <button type="button" class="btn btn-ghost-danger btn-sm" on:click=move |_| target_hapus.set(Some(m_del.clone()))>"Hapus"</button>
                                                 </div>
                                             </td>
@@ -435,23 +526,19 @@ pub fn AdminMapelPage() -> impl IntoView {
                                             " "
                                             <BadgeContoh show=m.is_contoh />
                                             <div style="margin-top:4px;"><strong>{m.nama_mapel.clone()}</strong></div>
-                                            <div class="field-hint">{m.kelompok.clone().unwrap_or_else(|| "Umum".to_string())}</div>
+                                            <div class="field-hint">{m.kelompok.clone().unwrap_or_else(|| "—".to_string())}</div>
+                                            <div style="margin-top:4px;">
+                                                <span class=status_tka_badge_class(m.status_tka)>
+                                                    {m.status_tka.label_id()}
+                                                </span>
+                                            </div>
                                         </div>
                                         <span class=if m.aktif { "badge badge-aktif" } else { "badge badge-nonaktif" }>
                                             {if m.aktif { "Aktif" } else { "Nonaktif" }}
                                         </span>
                                     </div>
                                     <div class="table-actions">
-                                        <button type="button" class="btn btn-secondary btn-sm" on:click=move |_| {
-                                            edit_kode.set(Some(m_edit.kode_mapel.clone()));
-                                            kode.set(m_edit.kode_mapel.clone());
-                                            nama.set(m_edit.nama_mapel.clone());
-                                            kelompok.set(m_edit.kelompok.clone().unwrap_or_default());
-                                            aktif.set(m_edit.aktif);
-                                            if let Some(w) = web_sys::window() {
-                                                w.scroll_to_with_x_and_y(0.0, 0.0);
-                                            }
-                                        }>"Ubah"</button>
+                                        <button type="button" class="btn btn-secondary btn-sm" on:click=move |_| buka_edit.run(m_edit.clone())>"Ubah"</button>
                                         <button type="button" class="btn btn-ghost-danger btn-sm" on:click=move |_| target_hapus.set(Some(m_del.clone()))>"Hapus"</button>
                                     </div>
                                 </article>

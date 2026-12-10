@@ -1,24 +1,30 @@
 use crate::error::AppError;
 use crate::AppState;
-use argon2::{Argon2, PasswordHash, PasswordVerifier};
-use axum::extract::FromRequestParts;
+use argon2::password_hash::SaltString;
+use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
+use axum::extract::{ConnectInfo, FromRequestParts};
 use axum::http::request::Parts;
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use chrono::{DateTime, Duration, Utc};
 use hmac::{Hmac, Mac};
+use rand::rngs::OsRng;
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use shared::{MetodeLogin, PenggunaRingkas, Peran};
 use sqlx::{PgPool, Row};
+use std::net::{IpAddr, SocketAddr};
+use std::sync::OnceLock;
 use uuid::Uuid;
 
 pub const SESSION_COOKIE_NAME: &str = "snbp_session";
 pub const PKCE_COOKIE_NAME: &str = "snbp_pkce";
 
 type HmacSha256 = Hmac<Sha256>;
+
+static DUMMY_ARGON2_HASH: OnceLock<String> = OnceLock::new();
 
 pub fn verifikasi_kredensial_hash(raw: &str, hash: &str) -> bool {
     let Ok(parsed) = PasswordHash::new(hash) else {
@@ -27,6 +33,35 @@ pub fn verifikasi_kredensial_hash(raw: &str, hash: &str) -> bool {
     Argon2::default()
         .verify_password(raw.as_bytes(), &parsed)
         .is_ok()
+}
+
+/// Menyamakan biaya CPU verifikasi Argon2id saat NIP tidak ditemukan atau nonaktif.
+pub fn dummy_verifikasi_kredensial(raw: &str) {
+    let dummy = DUMMY_ARGON2_HASH.get_or_init(|| {
+        let salt = SaltString::generate(&mut OsRng);
+        Argon2::default()
+            .hash_password(b"dummy-timing-guard", &salt)
+            .map(|h| h.to_string())
+            .unwrap_or_default()
+    });
+    if !dummy.is_empty() {
+        let _ = verifikasi_kredensial_hash(raw, dummy);
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct OptionalPeerIp(pub Option<IpAddr>);
+
+impl<S: Send + Sync> FromRequestParts<S> for OptionalPeerIp {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        let ip = parts
+            .extensions
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|ci| ci.0.ip());
+        Ok(Self(ip))
+    }
 }
 
 pub fn generate_random_token(num_bytes: usize) -> String {
@@ -108,13 +143,27 @@ pub fn buat_cookie_sesi(raw_token: String, max_age_secs: i64, is_https: bool) ->
         .build()
 }
 
-pub fn hapus_cookie(name: &'static str) -> Cookie<'static> {
+pub fn hapus_cookie(name: &'static str, is_https: bool) -> Cookie<'static> {
     Cookie::build((name, ""))
         .http_only(true)
         .same_site(SameSite::Lax)
         .path("/")
+        .secure(is_https)
         .max_age(::time::Duration::seconds(0))
         .build()
+}
+
+pub async fn bersihkan_sesi_kedaluwarsa(pool: &PgPool) {
+    let res = sqlx::query(
+        "DELETE FROM sesi_pengguna
+         WHERE kedaluwarsa_pada < now() - INTERVAL '1 day'
+            OR (dicabut = TRUE AND dibuat_pada < now() - INTERVAL '1 day')",
+    )
+    .execute(pool)
+    .await;
+    if let Err(err) = res {
+        tracing::warn!("Gagal membersihkan sesi kedaluwarsa: {err}");
+    }
 }
 
 #[derive(Debug, Clone)]

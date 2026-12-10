@@ -5,6 +5,28 @@ use leptos::task::spawn_local;
 use leptos_router::hooks::{use_navigate, use_query_map};
 use shared::{LoginNipRequest, MetodeVerifikasiNip};
 
+fn pesan_galat_oauth(kode: &str) -> &'static str {
+    match kode {
+        "oauth_batal" => "Proses masuk dengan Google dibatalkan.",
+        "pkce_kedaluwarsa" => "Sesi autentikasi Google telah kedaluwarsa. Silakan coba masuk kembali.",
+        "pkce_tidak_valid" => "Verifikasi keamanan PKCE tidak valid. Silakan ulangi proses masuk.",
+        "state_tidak_cocok" => "Parameter keamanan state OAuth tidak cocok. Silakan coba lagi.",
+        "kode_kosong" => "Kode otorisasi dari Google tidak ditemukan.",
+        "supabase_gagal" => "Gagal terhubung ke layanan autentikasi Supabase.",
+        "supabase_token_gagal" => "Gagal menukar token autentikasi dengan Supabase.",
+        "token_tidak_ditemukan" => "Token akses tidak ditemukan dalam respons autentikasi.",
+        "supabase_profil_gagal" => "Gagal mengambil profil pengguna dari layanan autentikasi.",
+        "email_belum_terverifikasi" => "Email Google Anda belum terverifikasi.",
+        "email_tidak_valid" => "Alamat email dari akun Google tidak valid.",
+        "akun_belum_terdaftar" => {
+            "Akun Google Anda belum terdaftar di sistem SNBP. Hubungi administrator untuk mendaftarkan email Anda."
+        }
+        "akun_nonaktif" => "Akun Anda berstatus nonaktif. Hubungi administrator.",
+        "sub_tidak_cocok" => "Identitas akun Google tidak sesuai dengan data pengguna terdaftar.",
+        _ => "Autentikasi gagal. Silakan coba masuk kembali.",
+    }
+}
+
 #[component]
 pub fn LoginPage() -> impl IntoView {
     let ctx = expect_context::<AppContext>();
@@ -27,7 +49,7 @@ pub fn LoginPage() -> impl IntoView {
     Effect::new(move |_| {
         if let Some(err) = query.get().get("error") {
             if !err.is_empty() {
-                error_msg.set(Some(err));
+                error_msg.set(Some(pesan_galat_oauth(&err).to_string()));
             }
         }
     });

@@ -84,7 +84,10 @@ async fn validasi_fakultas_pengguna_tx(
         return Ok(None);
     }
     let Some(fid) = fakultas_id else {
-        return Ok(None);
+        return Err(AppError::validation(
+            "Data pengguna tidak valid.",
+            vec!["Fakultas wajib dipilih untuk peran di tingkat fakultas.".to_string()],
+        ));
     };
     if fid <= 0 {
         return Err(AppError::validation(

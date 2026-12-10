@@ -36,11 +36,16 @@ where
                 .await
                 .expect("Gagal menjalankan seed data contoh di skema uji");
 
+            let auth_max = config.auth_rate_limit_max;
             let state = AppState {
                 pool: pool.clone(),
                 config,
                 http: reqwest::Client::new(),
                 cache: backend::cache::AppCache::new(),
+                auth_limiter: backend::rate_limit::AuthRateLimiter::new(
+                    auth_max,
+                    std::time::Duration::from_secs(900),
+                ),
             };
             let app = build_app(state);
             test_fn(app, pool).await;
@@ -314,14 +319,14 @@ async fn test_crud_pemetaan_pencarian_filter_dan_riwayat() {
         let login_resp = app.clone().oneshot(login_req).await.unwrap();
         let cookie = extract_cookies(login_resp.headers());
 
-        // Ambil id prodi SI-S1 dan KED-S1
+        // Ambil id prodi 711041 (TEKNIK SIPIL, fakultas_id = 4)
         let si_id: Uuid =
-            sqlx::query_scalar("SELECT id FROM program_studi WHERE kode_prodi = 'SI-S1'")
+            sqlx::query_scalar("SELECT id FROM program_studi WHERE kode_prodi = '711041'")
                 .fetch_one(&pool)
                 .await
                 .unwrap();
 
-        // 1. Buat pemetaan baru untuk SI-S1
+        // 1. Buat pemetaan baru untuk 711041
         let create_req = Request::builder()
             .method("POST")
             .uri("/api/pemetaan")
@@ -334,12 +339,12 @@ async fn test_crud_pemetaan_pencarian_filter_dan_riwayat() {
                     "kurikulum_sma": "kurtilas",
                     "jurusan_sma": "IPA",
                     "kode_mapel_1": "MAT-L",
-                    "kode_mapel_2": "EKO",
+                    "kode_mapel_2": "FIS",
                     "bobot_mapel_1": "25,00",
                     "bobot_mapel_2": "15,00",
                     "bobot_prestasi": "10,00",
                     "status": "aktif",
-                    "catatan": "Pemetaan awal SI"
+                    "catatan": "Pemetaan awal Teknik Sipil"
                 })
                 .to_string(),
             ))
@@ -348,13 +353,13 @@ async fn test_crud_pemetaan_pencarian_filter_dan_riwayat() {
         assert_eq!(create_resp.status(), StatusCode::CREATED);
         let created = body_json(create_resp).await;
         let pemetaan_id = created["id"].as_str().unwrap().to_string();
-        assert_eq!(created["kode_prodi"], "SI-S1");
+        assert_eq!(created["kode_prodi"], "711041");
         assert_eq!(created["bobot_mapel_1"], "25.00");
 
         // 2. Cari & filter berdasarkan prodi / mapel / status
         let list_req = Request::builder()
             .method("GET")
-            .uri("/api/pemetaan?q=Sistem&kode_mapel=EKO&status=aktif")
+            .uri("/api/pemetaan?q=Sipil&kode_mapel=FIS&status=aktif")
             .header(header::COOKIE, &cookie)
             .body(Body::empty())
             .unwrap();
@@ -458,7 +463,7 @@ async fn test_api_tolak_bobot_mapel_2_non_nol_jika_satu_mapel() {
             .unwrap();
         let cookie = extract_cookies(app.clone().oneshot(login_req).await.unwrap().headers());
         let ked_id: Uuid =
-            sqlx::query_scalar("SELECT id FROM program_studi WHERE kode_prodi = 'KED-S1'")
+            sqlx::query_scalar("SELECT id FROM program_studi WHERE kode_prodi = '711041'")
                 .fetch_one(&pool)
                 .await
                 .unwrap();
@@ -509,7 +514,7 @@ async fn test_api_tolak_mapel_duplikat_dan_mapel_non_referensi() {
             .unwrap();
         let cookie = extract_cookies(app.clone().oneshot(login_req).await.unwrap().headers());
         let ked_id: Uuid =
-            sqlx::query_scalar("SELECT id FROM program_studi WHERE kode_prodi = 'KED-S1'")
+            sqlx::query_scalar("SELECT id FROM program_studi WHERE kode_prodi = '711041'")
                 .fetch_one(&pool)
                 .await
                 .unwrap();
@@ -591,12 +596,12 @@ async fn test_pemetaan_jenis_sekolah_dan_jurusan_unik_per_jalur() {
             .unwrap();
         let cookie = extract_cookies(app.clone().oneshot(login_req).await.unwrap().headers());
         let si_id: Uuid =
-            sqlx::query_scalar("SELECT id FROM program_studi WHERE kode_prodi = 'SI-S1'")
+            sqlx::query_scalar("SELECT id FROM program_studi WHERE kode_prodi = '711041'")
                 .fetch_one(&pool)
                 .await
                 .unwrap();
 
-        // 1. Buat pemetaan SI-S1 untuk SMA Jurusan (Kurtilas) IPA -> 201
+        // 1. Buat pemetaan 711041 untuk SMA Jurusan (Kurtilas) IPA -> 201
         let sma_ipa_payload = json!({
             "program_studi_id": si_id,
             "jenis_sekolah": "SMA",
@@ -625,13 +630,23 @@ async fn test_pemetaan_jenis_sekolah_dan_jurusan_unik_per_jalur() {
             .unwrap();
         assert_eq!(r1.status(), StatusCode::CREATED);
 
-        // 1b. Buat pemetaan SI-S1 untuk SMA/MA Jurusan (Kurtilas) AGAMA -> 201
+        // Sisipkan mapel kelompok AGAMA agar sesuai validasi kelompok jurusan AGAMA
+        sqlx::query(
+            "INSERT INTO mata_pelajaran (kode_mapel, nama_mapel, kelompok, status_tka, aktif, is_contoh)
+             VALUES ('PAI', 'Pendidikan Agama Islam', 'AGAMA', 'bukan_mapel_tka', TRUE, FALSE)
+             ON CONFLICT (kode_mapel) DO NOTHING",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        // 1b. Buat pemetaan 711041 untuk SMA/MA Jurusan (Kurtilas) AGAMA -> 201
         let sma_agama_payload = json!({
             "program_studi_id": si_id,
             "jenis_sekolah": "SMA",
             "kurikulum_sma": "kurtilas",
             "jurusan_sma": "AGAMA",
-            "kode_mapel_1": "BING",
+            "kode_mapel_1": "PAI",
             "kode_mapel_2": null,
             "bobot_mapel_1": "40,00",
             "bobot_mapel_2": "0,00",
@@ -909,12 +924,12 @@ async fn test_batch_upsert_pemetaan_multi_jalur_per_prodi() {
             .unwrap();
         let cookie = extract_cookies(app.clone().oneshot(login_req).await.unwrap().headers());
         let si_id: Uuid =
-            sqlx::query_scalar("SELECT id FROM program_studi WHERE kode_prodi = 'SI-S1'")
+            sqlx::query_scalar("SELECT id FROM program_studi WHERE kode_prodi = '711041'")
                 .fetch_one(&pool)
                 .await
                 .unwrap();
 
-        // 1. Batch awal berisi 3 jalur berbeda pada 1 Prodi (SI-S1)
+        // 1. Batch awal berisi 3 jalur berbeda pada 1 Prodi (711041)
         let batch_1 = json!({
             "program_studi_id": si_id,
             "daftar": [
@@ -1276,6 +1291,7 @@ async fn test_admin_kelola_pengguna_dan_hapus_data_contoh() {
                     "email": "resmi.pengelola@gmail.com",
                     "nama": "Budi Santoso",
                     "peran": "staff",
+                    "fakultas_id": 4,
                     "kata_sandi": "Rahasia#2026",
                     "pin": "789012",
                     "aktif": true
@@ -1436,6 +1452,7 @@ async fn test_update_pengguna_reset_google_sub_dan_wajib_minimal_satu_metode_log
                     "email": "awal.google@gmail.com",
                     "nama": "User Google",
                     "peran": "staff",
+                    "fakultas_id": 4,
                     "kata_sandi": null,
                     "pin": null,
                     "aktif": true
@@ -1464,6 +1481,7 @@ async fn test_update_pengguna_reset_google_sub_dan_wajib_minimal_satu_metode_log
                     "email": null,
                     "nama": "User Google",
                     "peran": "staff",
+                    "fakultas_id": 4,
                     "kata_sandi": null,
                     "pin": null,
                     "aktif": true
@@ -1488,6 +1506,7 @@ async fn test_update_pengguna_reset_google_sub_dan_wajib_minimal_satu_metode_log
                     "email": "baru.google@gmail.com",
                     "nama": "User Google",
                     "peran": "staff",
+                    "fakultas_id": 4,
                     "kata_sandi": null,
                     "pin": null,
                     "aktif": true
@@ -1586,7 +1605,7 @@ async fn test_upsert_pemetaan_batch_50_smk_cepat_dan_idempoten() {
         let cookie = extract_cookies(login_resp.headers());
 
         let prodi_id: Uuid =
-            sqlx::query_scalar("SELECT id FROM program_studi WHERE kode_prodi = 'KED-S1'")
+            sqlx::query_scalar("SELECT id FROM program_studi WHERE kode_prodi = '711055'")
                 .fetch_one(&pool)
                 .await
                 .unwrap();
@@ -2270,10 +2289,10 @@ async fn test_log_riwayat_terbatas_satu_fakultas_kecuali_admin() {
                                 "jenis_sekolah": "SMA",
                                 "kurikulum_sma": "kurtilas",
                                 "jurusan_sma": "IPS",
-                                "kode_mapel_1": "MAT-L",
-                                "kode_mapel_2": "FIS",
-                                "bobot_mapel_1": "25,00",
-                                "bobot_mapel_2": "15,00",
+                                "kode_mapel_1": "EKO",
+                                "kode_mapel_2": null,
+                                "bobot_mapel_1": "40,00",
+                                "bobot_mapel_2": "0,00",
                                 "bobot_prestasi": "10,00",
                                 "status": "aktif"
                             }]
@@ -2514,7 +2533,7 @@ async fn test_pemetaan_validator_tka_dan_predikat() {
                             "kode_prodi": "711071",
                             "jenis_sekolah": "SMA",
                             "kurikulum_sma": "kurtilas",
-                            "jurusan_sma": "IPS",
+                            "jurusan_sma": "IPA",
                             "kode_mapel_1": "MAT-L",
                             "kode_mapel_2": "FIS",
                             "bobot_mapel_1": "25,00",
@@ -2550,7 +2569,7 @@ async fn test_pemetaan_validator_tka_dan_predikat() {
                                 "kode_prodi": "711071",
                                 "jenis_sekolah": "SMA",
                                 "kurikulum_sma": "kurtilas",
-                                "jurusan_sma": "IPS",
+                                "jurusan_sma": "IPA",
                                 "kode_mapel_1": "MAT-L",
                                 "kode_mapel_2": "FIS",
                                 "gunakan_validator_tka": true,
@@ -2614,7 +2633,7 @@ async fn test_pemetaan_validator_tka_dan_predikat() {
                                 "kode_prodi": "711071",
                                 "jenis_sekolah": "SMA",
                                 "kurikulum_sma": "kurtilas",
-                                "jurusan_sma": "IPS",
+                                "jurusan_sma": "IPA",
                                 "kode_mapel_1": "MAT-L",
                                 "kode_mapel_2": "FIS",
                                 "gunakan_validator_tka": false,
@@ -2767,6 +2786,650 @@ async fn test_peran_fakultas_detail_dan_nama_dekan_pada_referensi_fakultas() {
             .find(|f| f["fakultas_id"] == 1)
             .unwrap();
         assert!(hukum["nama_dekan"].is_null());
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn test_security_fail_closed_fakultas_dan_validasi_kelompok_mapel() {
+    run_isolated(|app, pool| async move {
+        let login_admin = Request::builder()
+            .method("POST")
+            .uri("/api/auth/login-nip")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "nip": "198001012005011001",
+                    "metode": "kata_sandi",
+                    "kredensial": "AdminContoh#2026"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let admin_cookie = extract_cookies(app.clone().oneshot(login_admin).await.unwrap().headers());
+
+        // 1. Admin membuat staff dengan fakultas_id: null -> 422 Unprocessable Entity
+        let staff_no_fak = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/admin/pengguna")
+                    .header(header::COOKIE, &admin_cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "nip": "199801012024011001",
+                            "email": null,
+                            "nama": "Staff Tanpa Fakultas",
+                            "peran": "staff",
+                            "fakultas_id": null,
+                            "kata_sandi": "StaffFail#2026",
+                            "pin": null,
+                            "aktif": true
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(staff_no_fak.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+        // 2. Simulasikan akun non-admin legacy tanpa fakultas_id -> fail-closed pada semua endpoint baca & tulis
+        sqlx::query("UPDATE pengguna SET fakultas_id = NULL WHERE nip = '199005152018032002'")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let staff_login = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/auth/login-nip")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "nip": "199005152018032002",
+                            "metode": "kata_sandi",
+                            "kredensial": "Pengelola#2026"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(staff_login.status(), StatusCode::OK);
+        let staff_cookie = extract_cookies(staff_login.headers());
+
+        for uri in ["/api/pemetaan", "/api/referensi/prodi", "/api/riwayat"] {
+            let resp = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("GET")
+                        .uri(uri)
+                        .header(header::COOKIE, &staff_cookie)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::OK);
+            let data = body_json(resp).await;
+            assert_eq!(data.as_array().unwrap().len(), 0);
+        }
+
+        let forbidden_post = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/pemetaan")
+                    .header(header::COOKIE, &staff_cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "kode_prodi": "711071",
+                            "jenis_sekolah": "SMA",
+                            "kurikulum_sma": "kurtilas",
+                            "jurusan_sma": "IPA",
+                            "kode_mapel_1": "MAT-L",
+                            "kode_mapel_2": null,
+                            "bobot_mapel_1": "40,00",
+                            "bobot_mapel_2": "0,00",
+                            "bobot_prestasi": "10,00",
+                            "status": "aktif"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(forbidden_post.status(), StatusCode::FORBIDDEN);
+
+        // 3. Validasi backend kelompok mapel sesuai jalur
+        let invalid_ipa = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/pemetaan")
+                    .header(header::COOKIE, &admin_cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "kode_prodi": "711071",
+                            "jenis_sekolah": "SMA",
+                            "kurikulum_sma": "kurtilas",
+                            "jurusan_sma": "IPA",
+                            "kode_mapel_1": "EKO",
+                            "kode_mapel_2": null,
+                            "bobot_mapel_1": "40,00",
+                            "bobot_mapel_2": "0,00",
+                            "bobot_prestasi": "10,00",
+                            "status": "aktif"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(invalid_ipa.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+        let invalid_ips_batch = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/pemetaan/batch")
+                    .header(header::COOKIE, &admin_cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "kode_prodi": "711071",
+                            "daftar": [{
+                                "kode_prodi": "711071",
+                                "jenis_sekolah": "SMA",
+                                "kurikulum_sma": "kurtilas",
+                                "jurusan_sma": "IPS",
+                                "kode_mapel_1": "FIS",
+                                "kode_mapel_2": null,
+                                "bobot_mapel_1": "40,00",
+                                "bobot_mapel_2": "0,00",
+                                "bobot_prestasi": "10,00",
+                                "status": "aktif"
+                            }]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(invalid_ips_batch.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+        let valid_ipa = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/pemetaan")
+                    .header(header::COOKIE, &admin_cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "kode_prodi": "711071",
+                            "jenis_sekolah": "SMA",
+                            "kurikulum_sma": "kurtilas",
+                            "jurusan_sma": "IPA",
+                            "kode_mapel_1": "MAT-L",
+                            "kode_mapel_2": null,
+                            "bobot_mapel_1": "40,00",
+                            "bobot_mapel_2": "0,00",
+                            "bobot_prestasi": "10,00",
+                            "status": "aktif"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(valid_ipa.status(), StatusCode::CREATED);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn test_security_headers_rate_limit_auth_audit_dan_batas_batch() {
+    run_isolated(|app, pool| async move {
+        // 1. Verifikasi security headers pada /api/health
+        let health_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/health")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(health_resp.status(), StatusCode::OK);
+        let headers = health_resp.headers();
+        assert_eq!(headers.get("x-content-type-options").unwrap(), "nosniff");
+        assert_eq!(headers.get("x-frame-options").unwrap(), "DENY");
+        assert_eq!(
+            headers.get("referrer-policy").unwrap(),
+            "strict-origin-when-cross-origin"
+        );
+        assert!(headers.get("permissions-policy").is_some());
+
+        // 2. Uji audit auth: LOGIN sukses -> LOGIN_GAGAL -> LOGOUT
+        let login_ok = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/auth/login-nip")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "nip": "198001012005011001",
+                            "metode": "kata_sandi",
+                            "kredensial": "AdminContoh#2026"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(login_ok.status(), StatusCode::OK);
+        let admin_cookie = extract_cookies(login_ok.headers());
+
+        let login_fail = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/auth/login-nip")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "nip": "199005152018032002",
+                            "metode": "kata_sandi",
+                            "kredensial": "SandiSalah#999"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(login_fail.status(), StatusCode::UNAUTHORIZED);
+
+        // Login kedua admin untuk membaca riwayat sebelum logout, dan uji logout
+        let logout_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/auth/logout")
+                    .header(header::COOKIE, &admin_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(logout_resp.status(), StatusCode::NO_CONTENT);
+
+        for aksi in ["LOGIN", "LOGIN_GAGAL", "LOGOUT"] {
+            let cnt: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM log_perubahan WHERE aksi = $1",
+            )
+            .bind(aksi)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert!(cnt >= 1, "Log aksi {aksi} harus tercatat di log_perubahan");
+        }
+
+        // Login ulang admin untuk uji batas MAX_BATCH_PEMETAAN (200)
+        let login_ok2 = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/auth/login-nip")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "nip": "198001012005011001",
+                            "metode": "kata_sandi",
+                            "kredensial": "AdminContoh#2026"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let admin_cookie2 = extract_cookies(login_ok2.headers());
+
+        let daftar_201: Vec<Value> = (0..201)
+            .map(|idx| {
+                json!({
+                    "kode_prodi": "711071",
+                    "jenis_sekolah": "SMK",
+                    "kurikulum_sma": null,
+                    "jurusan_sma": null,
+                    "jurusan_smk": format!("Jurusan Uji {idx}"),
+                    "kode_mapel_1": "MAT-L",
+                    "kode_mapel_2": null,
+                    "bobot_mapel_1": "40,00",
+                    "bobot_mapel_2": "0,00",
+                    "bobot_prestasi": "10,00",
+                    "status": "aktif"
+                })
+            })
+            .collect();
+
+        let over_batch = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/pemetaan/batch")
+                    .header(header::COOKIE, &admin_cookie2)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "kode_prodi": "711071",
+                            "daftar": daftar_201
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(over_batch.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+        // 3. Uji rate limit auth dengan batas ketat (max 3 per window)
+        let mut rl_config = AppConfig::from_env().unwrap();
+        rl_config.allow_mock_oauth = true;
+        let rl_app = build_app(AppState {
+            pool: pool.clone(),
+            config: rl_config,
+            http: reqwest::Client::new(),
+            cache: backend::cache::AppCache::new(),
+            auth_limiter: backend::rate_limit::AuthRateLimiter::new(
+                3,
+                std::time::Duration::from_secs(900),
+            ),
+        });
+
+        for attempt in 1..=4 {
+            let resp = rl_app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/api/auth/login-nip")
+                        .header("x-forwarded-for", "198.51.100.77")
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(
+                            json!({
+                                "nip": format!("19990000000000000{attempt}"),
+                                "metode": "kata_sandi",
+                                "kredensial": "SandiAcak#2026"
+                            })
+                            .to_string(),
+                        ))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            if attempt <= 3 {
+                assert_ne!(resp.status(), StatusCode::TOO_MANY_REQUESTS);
+            } else {
+                assert_eq!(resp.status(), StatusCode::TOO_MANY_REQUESTS);
+                assert!(resp.headers().get(header::RETRY_AFTER).is_some());
+            }
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn test_referensi_jurusan_smk_dan_relasi_pemetaan_mapel() {
+    run_isolated(|app, pool| async move {
+        let login_admin = Request::builder()
+            .method("POST")
+            .uri("/api/auth/login-nip")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "nip": "198001012005011001",
+                    "metode": "kata_sandi",
+                    "kredensial": "AdminContoh#2026"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let admin_cookie = extract_cookies(app.clone().oneshot(login_admin).await.unwrap().headers());
+
+        // 1. Verifikasi 50 jurusan SMK bawaan sudah ter-seed pada /api/referensi/jurusan-smk
+        let list_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/referensi/jurusan-smk")
+                    .header(header::COOKIE, &admin_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(list_resp.status(), StatusCode::OK);
+        let list_json = body_json(list_resp).await;
+        assert_eq!(list_json.as_array().unwrap().len(), 50);
+
+        // 2. Admin menambahkan jurusan SMK baru (ID 51) + pastikan tercatat pada log_perubahan
+        let create_smk = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/admin/jurusan-smk")
+                    .header(header::COOKIE, &admin_cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "jurusan_smk_id": 51,
+                            "nama_jurusan": "Teknik Robotika Industri",
+                            "aktif": true
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(create_smk.status(), StatusCode::CREATED);
+        let log_cnt: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM log_perubahan WHERE tabel_target = 'jurusan_smk' AND record_id = '51' AND aksi = 'TAMBAH'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(log_cnt, 1);
+
+        // 3. Buat pemetaan hanya menyertakan jurusan_smk_id: 51 -> terhubung ke tabel jurusan_smk
+        let create_pm = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/pemetaan")
+                    .header(header::COOKIE, &admin_cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "kode_prodi": "711071",
+                            "jenis_sekolah": "SMK",
+                            "kurikulum_sma": null,
+                            "jurusan_sma": null,
+                            "jurusan_smk_id": 51,
+                            "jurusan_smk": null,
+                            "kode_mapel_1": "MAT-L",
+                            "kode_mapel_2": null,
+                            "bobot_mapel_1": "40,00",
+                            "bobot_mapel_2": "0,00",
+                            "bobot_prestasi": "10,00",
+                            "status": "aktif"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(create_pm.status(), StatusCode::CREATED);
+        let pm_json = body_json(create_pm).await;
+        let pm_id = pm_json["id"].as_str().unwrap().to_string();
+        assert_eq!(pm_json["jurusan_smk_id"], 51);
+        assert_eq!(pm_json["jurusan_smk"], "Teknik Robotika Industri");
+
+        let db_fk_id: Option<i32> =
+            sqlx::query_scalar("SELECT jurusan_smk_id FROM pemetaan_mapel WHERE id = $1::uuid")
+                .bind(&pm_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(db_fk_id, Some(51));
+
+        // 4. Hapus jurusan SMK 51 saat masih dirujuk pemetaan -> 409 Conflict
+        let del_conflict = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri("/api/admin/jurusan-smk/51")
+                    .header(header::COOKIE, &admin_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(del_conflict.status(), StatusCode::CONFLICT);
+
+        // 5. Ubah nama jurusan SMK 51 -> GET /api/pemetaan otomatis menampilkan nama terbaru
+        let upd_smk = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/api/admin/jurusan-smk/51")
+                    .header(header::COOKIE, &admin_cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "jurusan_smk_id": 51,
+                            "nama_jurusan": "Teknik Mekatronika Industri",
+                            "aktif": true
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(upd_smk.status(), StatusCode::OK);
+
+        let get_pm = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/api/pemetaan/{pm_id}"))
+                    .header(header::COOKIE, &admin_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(get_pm.status(), StatusCode::OK);
+        let get_pm_json = body_json(get_pm).await;
+        assert_eq!(get_pm_json["jurusan_smk_id"], 51);
+        assert_eq!(get_pm_json["jurusan_smk"], "Teknik Mekatronika Industri");
+
+        // 6. Tolak pemetaan dengan jurusan_smk_id yang tidak ada di referensi (9999) -> 422
+        let bad_fk = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/pemetaan")
+                    .header(header::COOKIE, &admin_cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "kode_prodi": "711071",
+                            "jenis_sekolah": "SMK",
+                            "kurikulum_sma": null,
+                            "jurusan_sma": null,
+                            "jurusan_smk_id": 9999,
+                            "kode_mapel_1": "MAT-L",
+                            "kode_mapel_2": null,
+                            "bobot_mapel_1": "40,00",
+                            "bobot_mapel_2": "0,00",
+                            "bobot_prestasi": "10,00",
+                            "status": "aktif"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_fk.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+        // 7. Hapus pemetaan lalu hapus jurusan SMK 51 -> 204 No Content
+        let del_pm = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri(format!("/api/pemetaan/{pm_id}"))
+                    .header(header::COOKIE, &admin_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(del_pm.status(), StatusCode::NO_CONTENT);
+
+        let del_ok = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri("/api/admin/jurusan-smk/51")
+                    .header(header::COOKIE, &admin_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(del_ok.status(), StatusCode::NO_CONTENT);
     })
     .await;
 }

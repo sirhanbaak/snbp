@@ -1,4 +1,4 @@
-use axum::http::StatusCode;
+use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use shared::ApiErrorResponse;
@@ -8,6 +8,7 @@ pub struct AppError {
     pub status: StatusCode,
     pub pesan: String,
     pub rincian: Vec<String>,
+    pub retry_after_secs: Option<u64>,
 }
 
 impl AppError {
@@ -16,6 +17,7 @@ impl AppError {
             status: StatusCode::BAD_REQUEST,
             pesan: pesan.into(),
             rincian: Vec::new(),
+            retry_after_secs: None,
         }
     }
 
@@ -24,6 +26,7 @@ impl AppError {
             status: StatusCode::UNPROCESSABLE_ENTITY,
             pesan: pesan.into(),
             rincian,
+            retry_after_secs: None,
         }
     }
 
@@ -32,6 +35,7 @@ impl AppError {
             status: StatusCode::UNAUTHORIZED,
             pesan: pesan.into(),
             rincian: Vec::new(),
+            retry_after_secs: None,
         }
     }
 
@@ -40,6 +44,7 @@ impl AppError {
             status: StatusCode::FORBIDDEN,
             pesan: pesan.into(),
             rincian: Vec::new(),
+            retry_after_secs: None,
         }
     }
 
@@ -48,6 +53,7 @@ impl AppError {
             status: StatusCode::NOT_FOUND,
             pesan: pesan.into(),
             rincian: Vec::new(),
+            retry_after_secs: None,
         }
     }
 
@@ -56,6 +62,7 @@ impl AppError {
             status: StatusCode::CONFLICT,
             pesan: pesan.into(),
             rincian: Vec::new(),
+            retry_after_secs: None,
         }
     }
 
@@ -64,6 +71,16 @@ impl AppError {
             status: StatusCode::LOCKED,
             pesan: pesan.into(),
             rincian: Vec::new(),
+            retry_after_secs: None,
+        }
+    }
+
+    pub fn too_many_requests(pesan: impl Into<String>, retry_after_secs: u64) -> Self {
+        Self {
+            status: StatusCode::TOO_MANY_REQUESTS,
+            pesan: pesan.into(),
+            rincian: Vec::new(),
+            retry_after_secs: Some(retry_after_secs.max(1)),
         }
     }
 
@@ -73,6 +90,7 @@ impl AppError {
             status: StatusCode::INTERNAL_SERVER_ERROR,
             pesan: "Terjadi kesalahan pada server. Silakan coba lagi.".to_string(),
             rincian: Vec::new(),
+            retry_after_secs: None,
         }
     }
 }
@@ -105,6 +123,12 @@ impl IntoResponse for AppError {
             pesan: self.pesan,
             rincian: self.rincian,
         };
-        (self.status, Json(body)).into_response()
+        let mut resp = (self.status, Json(body)).into_response();
+        if let Some(secs) = self.retry_after_secs {
+            if let Ok(val) = HeaderValue::from_str(&secs.to_string()) {
+                resp.headers_mut().insert(header::RETRY_AFTER, val);
+            }
+        }
+        resp
     }
 }

@@ -1,6 +1,7 @@
 use serde_json::Value;
 use shared::{AksiLog, PenggunaRingkas, PerubahanKolom};
-use sqlx::{Postgres, QueryBuilder, Transaction};
+use sqlx::{PgPool, Postgres, QueryBuilder, Transaction};
+use uuid::Uuid;
 
 pub struct CatatLogParams<'a> {
     pub tabel_target: &'a str,
@@ -93,6 +94,36 @@ pub async fn catat_log_perubahan_batch(
     qb.build().execute(&mut **tx).await?;
 
     Ok(())
+}
+
+/// Mencatat kejadian autentikasi (LOGIN, LOGIN_GAGAL, LOGOUT) secara aman tanpa kredensial mentah.
+pub async fn catat_log_auth(
+    pool: &PgPool,
+    aksi: AksiLog,
+    pengguna_id: Option<Uuid>,
+    nip: &str,
+    nama: &str,
+    rincian: Value,
+) {
+    let record_id = pengguna_id
+        .map(|u| u.to_string())
+        .unwrap_or_else(|| nip.to_string());
+    let res = sqlx::query(
+        "INSERT INTO log_perubahan
+            (tabel_target, record_id, aksi, pengguna_id, nip_pelaku, nama_pelaku, data_sebelum, data_sesudah, daftar_perubahan)
+         VALUES ('pengguna', $1, $2, $3, $4, $5, NULL, $6, '[]'::jsonb)",
+    )
+    .bind(&record_id)
+    .bind(aksi.as_str())
+    .bind(pengguna_id)
+    .bind(nip)
+    .bind(nama)
+    .bind(rincian)
+    .execute(pool)
+    .await;
+    if let Err(err) = res {
+        tracing::warn!("Gagal mencatat log autentikasi ({}): {err}", aksi.as_str());
+    }
 }
 
 #[cfg(test)]

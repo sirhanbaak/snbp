@@ -46,6 +46,17 @@ pub fn AdminFakultasPage() -> impl IntoView {
         }
     });
 
+    let buka_edit = Callback::new(move |f: shared::FakultasDto| {
+        edit_id.set(Some(f.fakultas_id));
+        fakultas_id_str.set(f.fakultas_id.to_string());
+        kode.set(f.kode_fakultas);
+        nama.set(f.nama_fakultas);
+        aktif.set(f.aktif);
+        if let Some(w) = web_sys::window() {
+            w.scroll_to_with_x_and_y(0.0, 0.0);
+        }
+    });
+
     let reset_form = Callback::new(move |_: ()| {
         edit_id.set(None);
         fakultas_id_str.set(String::new());
@@ -282,16 +293,7 @@ pub fn AdminFakultasPage() -> impl IntoView {
                                                         <button
                                                             type="button"
                                                             class="btn btn-secondary btn-sm"
-                                                            on:click=move |_| {
-                                                                edit_id.set(Some(f_edit.fakultas_id));
-                                                                fakultas_id_str.set(f_edit.fakultas_id.to_string());
-                                                                kode.set(f_edit.kode_fakultas.clone());
-                                                                nama.set(f_edit.nama_fakultas.clone());
-                                                                aktif.set(f_edit.aktif);
-                                                                if let Some(w) = web_sys::window() {
-                                                                    w.scroll_to_with_x_and_y(0.0, 0.0);
-                                                                }
-                                                            }
+                                                            on:click=move |_| buka_edit.run(f_edit.clone())
                                                         >
                                                             "Ubah"
                                                         </button>
@@ -336,16 +338,7 @@ pub fn AdminFakultasPage() -> impl IntoView {
                                             <button
                                                 type="button"
                                                 class="btn btn-secondary btn-sm"
-                                                on:click=move |_| {
-                                                    edit_id.set(Some(f_edit.fakultas_id));
-                                                    fakultas_id_str.set(f_edit.fakultas_id.to_string());
-                                                    kode.set(f_edit.kode_fakultas.clone());
-                                                    nama.set(f_edit.nama_fakultas.clone());
-                                                    aktif.set(f_edit.aktif);
-                                                    if let Some(w) = web_sys::window() {
-                                                        w.scroll_to_with_x_and_y(0.0, 0.0);
-                                                    }
-                                                }
+                                                on:click=move |_| buka_edit.run(f_edit.clone())
                                             >
                                                 "Ubah"
                                             </button>
