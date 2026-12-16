@@ -3,7 +3,9 @@ use std::env;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
+
+const STALE_AGE: Duration = Duration::from_secs(600);
 
 const WORKSPACE_PREFIXES: &[&str] = &["frontend", "libfrontend", "shared", "libshared"];
 
@@ -80,10 +82,17 @@ fn prune_workspace_deps(deps_dir: &Path, prefixes: &[&str]) {
         if files.len() <= 1 {
             continue;
         }
+        let now = SystemTime::now();
         files.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-        // Keep the newest file, remove older duplicate hashes.
-        for (_, old_path) in &files[..files.len() - 1] {
-            let _ = fs::remove_file(old_path);
+        // Keep the newest file and any freshly built variants from the active compilation.
+        for (modified, old_path) in &files[..files.len() - 1] {
+            if now
+                .duration_since(*modified)
+                .ok()
+                .is_some_and(|age| age > STALE_AGE)
+            {
+                let _ = fs::remove_file(old_path);
+            }
         }
     }
 }

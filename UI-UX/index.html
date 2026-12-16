@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Galeri perbandingan tiga tema UI-UX Portal Pemetaan Mapel SNBP." />
+    <title>Tiga Arah UI-UX · Portal Pemetaan Mapel SNBP</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="assets/gallery.css" />
+  </head>
+  <body>
+    <header class="gallery-hero">
+      <div class="gallery-hero__copy">
+        <span class="gallery-eyebrow">Prototipe UI-UX · SNBP</span>
+        <h1>Tiga arah untuk portal yang sama.</h1>
+        <p>Bandingkan Karsa, Observatory, dan Klarity pada lima layar nyata — masuk, daftar, form bobot 50,00%, log audit, dan administrasi. Pilih satu setelah mencoba interaksinya.</p>
+      </div>
+      <div class="gallery-hero__meta">
+        <div><strong>12</strong><span>file prototipe</span></div>
+        <div><strong>5</strong><span>layar per tema</span></div>
+        <div><strong>3</strong><span>arah visual</span></div>
+      </div>
+    </header>
+
+    <div class="gallery-toolbar" role="region" aria-label="Kontrol pratinjau">
+      <div class="toolbar-group" role="tablist" aria-label="Pilih layar">
+        <button type="button" class="tool-btn is-active" data-screen-btn="masuk" role="tab" aria-selected="true">Masuk</button>
+        <button type="button" class="tool-btn" data-screen-btn="daftar" role="tab" aria-selected="false">Daftar</button>
+        <button type="button" class="tool-btn" data-screen-btn="form" role="tab" aria-selected="false">Form Bobot</button>
+        <button type="button" class="tool-btn" data-screen-btn="riwayat" role="tab" aria-selected="false">Riwayat</button>
+        <button type="button" class="tool-btn" data-screen-btn="admin" role="tab" aria-selected="false">Admin</button>
+      </div>
+      <div class="toolbar-group" aria-label="Lebar pratinjau">
+        <button type="button" class="tool-btn" data-width="360">360</button>
+        <button type="button" class="tool-btn" data-width="768">768</button>
+        <button type="button" class="tool-btn" data-width="1024">1024</button>
+        <button type="button" class="tool-btn is-active" data-width="full">Penuh</button>
+      </div>
+      <div class="toolbar-group" aria-label="Mode tampilan">
+        <button type="button" class="tool-btn is-active" data-mode="banding">3-up</button>
+        <button type="button" class="tool-btn" data-mode="fokus">Fokus</button>
+      </div>
+      <button type="button" class="tool-btn tool-btn--reset" data-reset>Reset</button>
+    </div>
+
+    <main class="gallery-grid" data-gallery-grid></main>
+
+    <section class="compare-section" aria-labelledby="compare-title">
+      <h2 id="compare-title">Perbandingan cepat</h2>
+      <div class="compare-wrap">
+        <table class="compare-table">
+          <thead><tr><th>Aspek</th><th>Karsa</th><th>Observatory</th><th>Klarity</th></tr></thead>
+          <tbody>
+            <tr><td>Kepribadian</td><td>Editorial hangat, berwibawa</td><td>Command center gelap, analitis</td><td>Soft structural, ramah</td></tr>
+            <tr><td>Tipografi</td><td>Fraunces + Plus Jakarta Sans</td><td>Space Grotesk + JetBrains Mono</td><td>Manrope + IBM Plex Mono</td></tr>
+            <tr><td>Kepadatan data</td><td>Sedang, napas lega</td><td>Tinggi, banyak sinyal</td><td>Sedang, kartu lembut</td></tr>
+            <tr><td>Microinteraction</td><td>Underline sweep, count-up</td><td>Spotlight, command palette</td><td>Reveal, tilt, morph</td></tr>
+            <tr><td>Paling cocok</td><td>Citra institusional</td><td>Operator data harian</td><td>Adopsi mobile luas</td></tr>
+            <tr><td>Risiko</td><td>Terasa konservatif</td><td>Kontras gelap butuh perawatan</td><td>Bisa terasa terlalu lembut</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="decision" aria-labelledby="decision-title">
+      <div>
+        <h2 id="decision-title">Simpan pilihan sementara</h2>
+        <p>Pilihan hanya disimpan di peramban ini untuk membantu diskusi. Tidak ada kode produksi yang berubah sampai Anda memberi konfirmasi.</p>
+      </div>
+      <form class="decision-form" data-decision-form>
+        <label><input type="radio" name="tema" value="tema-01-karsa" /> Karsa</label>
+        <label><input type="radio" name="tema" value="tema-02-observatory" /> Observatory</label>
+        <label><input type="radio" name="tema" value="tema-03-klarity" /> Klarity</label>
+        <button type="submit" class="decision-btn">Simpan pilihan</button>
+      </form>
+      <p class="decision-status" data-decision-status role="status"></p>
+    </section>
+
+    <footer class="gallery-foot">
+      <span>Prototipe statis · data fiktif bertanda DATA CONTOH · aturan bobot 50,00%</span>
+      <a href="README.md">Baca panduan &amp; rubrik</a>
+    </footer>
+
+    <div class="gallery-toast" data-gallery-toast role="status" aria-live="polite" hidden></div>
+
+    <script src="assets/gallery.js"></script>
+  </body>
+</html>

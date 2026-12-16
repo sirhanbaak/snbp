@@ -19,6 +19,7 @@ fn App() -> impl IntoView {
     provide_context(ctx);
 
     Effect::new(move |_| {
+        ctx.muat_tema_awal();
         ctx.muat_sesi();
     });
 

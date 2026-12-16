@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Prototipe tema Karsa — Portal Pemetaan Mapel & Bobot SNBP." />
+    <title>Observatory · Portal Pemetaan Mapel SNBP</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body class="tema-observatory">
+    <div class="toast-region" data-toasts aria-live="polite"></div>
+
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="topbar__left">
+          <button type="button" class="menu-btn" data-menu aria-label="Buka menu" aria-expanded="false">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <span class="brand"><span class="brand__mark" aria-hidden="true">SN</span><span class="brand__word">Pemetaan <em>SNBP</em></span></span>
+          <span class="crumb mono">/ <span data-crumb>daftar-pemetaan</span></span>
+        </div>
+        <div class="topbar__right">
+          <span class="sync"><i aria-hidden="true"></i>Tersinkron</span>
+          <button type="button" class="palette-btn" data-palette-open aria-label="Buka palet perintah (Ctrl+K)">⌘K</button>
+          <span class="account"><span class="account__role" data-role-label>Administrator</span><span class="account__name">Rani Puspita</span></span>
+          <a href="#masuk" class="btn btn--ghost btn--sm" data-link>Keluar</a>
+        </div>
+      </header>
+
+      <div class="shell-body">
+        <div class="sidebar-backdrop" data-sidebar-backdrop></div>
+        <aside class="rail" data-sidebar>
+          <nav class="rail__nav" aria-label="Navigasi utama">
+            <a href="#daftar" class="rail-link" data-link title="Daftar Pemetaan">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+            </a>
+            <a href="#form" class="rail-link" data-link title="Buat Pemetaan">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+            </a>
+            <a href="#riwayat" class="rail-link" data-link title="Log Perubahan">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
+            </a>
+            <a href="#admin" class="rail-link" data-link title="Referensi & Pengguna">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+            </a>
+          </nav>
+          <div class="rail__foot mono" title="Total pembobotan">50%</div>
+        </aside>
+
+        <main class="main-content">
+          <section class="screen login" data-screen="masuk" hidden>
+            <div class="login__stage">
+              <div class="login__hero">
+                <span class="login__eyebrow">Portal Pemetaan SNBP</span>
+                <h1 class="login__title">Bobot rapor yang tertata,<br />seperti halaman buku induk.</h1>
+                <p class="login__lede">Petakan mata pelajaran dan bobot penilaian untuk tiap program studi — presisi dua desimal, jejak audit lengkap.</p>
+                <ul class="login__points">
+                  <li><span class="tick">✓</span> Data referensi terpusat</li>
+                  <li><span class="tick">✓</span> Jejak audit siapa &amp; kapan</li>
+                  <li><span class="tick">✓</span> Validasi bobot presisi 50,00%</li>
+                </ul>
+              </div>
+              <form class="login__card" data-login-form>
+                <div class="login__head">
+                  <span class="brand__mark" aria-hidden="true">SN</span>
+                  <div><h2>Masuk</h2><p>Dengan NIP terdaftar atau Google.</p></div>
+                </div>
+                <div class="banner banner--danger" data-login-error role="alert" hidden></div>
+                <div class="segmented" role="tablist" aria-label="Metode verifikasi">
+                  <button type="button" class="segment is-active" data-method="password" role="tab" aria-selected="true">Kata Sandi</button>
+                  <button type="button" class="segment" data-method="pin" role="tab" aria-selected="false">PIN 6 digit</button>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="input-nip">NIP</label>
+                  <input id="input-nip" class="input mono" type="text" autocomplete="username" placeholder="Masukkan NIP terdaftar" />
+                </div>
+                <div class="field">
+                  <label class="field-label" for="input-kredensial" data-cred-label>Kata Sandi</label>
+                  <div class="input-wrap">
+                    <input id="input-kredensial" class="input" type="password" autocomplete="current-password" />
+                    <button type="button" class="input-toggle" data-toggle-pass aria-label="Tampilkan kata sandi">👁</button>
+                  </div>
+                </div>
+                <button type="submit" class="btn btn--primary btn--block">Masuk dengan NIP</button>
+                <button type="button" class="btn btn--ghost btn--block" data-fill-demo>Isi kredensial demo</button>
+                <div class="divider-or">atau</div>
+                <button type="button" class="btn btn--google btn--block">
+                  <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5c-.3 1.5-1.1 2.7-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.7z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.2 0-5.9-2.1-6.8-5H1.2v3.1C3.2 21.3 7.3 24 12 24z"/><path fill="#FBBC05" d="M5.2 14.3c-.2-.7-.4-1.5-.4-2.3s.1-1.6.4-2.3V6.6H1.2C.4 8.2 0 10.1 0 12s.4 3.8 1.2 5.4l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C17.9 1.2 15.2 0 12 0 7.3 0 3.2 2.7 1.2 6.6l4 3.1c.9-2.9 3.6-4.9 6.8-4.9z"/></svg>
+                  Masuk dengan Google
+                </button>
+                <p class="login__note">Akun Google (mis. @gmail.com) harus sudah didaftarkan Administrator. Pendaftaran mandiri tidak tersedia.</p>
+              </form>
+            </div>
+          </section>
+
+          <section class="screen" data-screen="daftar" hidden>
+            <div class="page-head">
+              <div>
+                <h1 class="page-title" tabindex="-1">Daftar Pemetaan Mata Pelajaran</h1>
+                <p class="page-sub">Petakan 1–2 mapel rapor dan bobot penilaian untuk tiap program studi.</p>
+              </div>
+              <div class="page-head__actions">
+                <a href="#form" class="btn btn--primary" data-link>+ Tambah Pemetaan</a>
+              </div>
+            </div>
+
+            <div class="kpi-strip" aria-label="Ringkasan statistik">
+              <div class="kpi">
+                <span class="kpi__label">Total Pemetaan</span>
+                <strong class="kpi__value" data-kpi="total">0</strong>
+                <span class="kpi__note mono">Seluruh program studi</span>
+              </div>
+              <div class="kpi">
+                <span class="kpi__label">Status Aktif</span>
+                <strong class="kpi__value" data-kpi="aktif">0<span class="kpi__unit">/ 128</span></strong>
+                <span class="kpi__bar"><i style="width:87%"></i></span>
+              </div>
+              <div class="kpi">
+                <span class="kpi__label">Jalur SMA · SMK</span>
+                <strong class="kpi__value" data-kpi="jalur">0<span class="kpi__unit">· 60</span></strong>
+                <span class="kpi__bar kpi__bar--split"><i class="is-sma" style="width:53%"></i><i class="is-smk" style="width:47%"></i></span>
+              </div>
+              <div class="kpi">
+                <span class="kpi__label">Validator TKA</span>
+                <strong class="kpi__value" data-kpi="tka">0</strong>
+                <span class="kpi__note mono">Aktif di 34 pemetaan</span>
+              </div>
+            </div>
+
+            <div class="banner banner--warning" role="note">
+              <span>Menampilkan data contoh bertanda <b>DATA CONTOH</b> agar tidak tercampur dengan data resmi.</span>
+            </div>
+
+            <div class="panel">
+              <div class="filter-bar">
+                <div class="field"><label class="field-label" for="f-q">Pencarian</label><input id="f-q" class="input" type="search" placeholder="Cari prodi atau mapel…" data-filter="q" /></div>
+                <div class="field"><label class="field-label" for="f-prodi">Program Studi</label><select id="f-prodi" class="select" data-filter="prodi" data-options="prodi"></select></div>
+                <div class="field"><label class="field-label" for="f-mapel">Mata Pelajaran</label><select id="f-mapel" class="select" data-filter="mapel" data-options="mapel"></select></div>
+                <div class="field"><label class="field-label" for="f-jenis">Jenis Sekolah</label><select id="f-jenis" class="select" data-filter="jenis"><option value="semua">Semua</option><option value="SMA">SMA/MA</option><option value="SMK">SMK</option></select></div>
+                <div class="field"><label class="field-label" for="f-status">Status</label><select id="f-status" class="select" data-filter="status"><option value="semua">Semua</option><option value="Aktif">Aktif</option><option value="Nonaktif">Nonaktif</option></select></div>
+                <div class="field field--action"><label class="field-label" for="f-reset">&nbsp;</label><button type="button" id="f-reset" class="btn btn--ghost btn--block" data-reset>Reset Filter</button></div>
+              </div>
+              <div class="filter-meta mono" data-count>0 dari 12 pemetaan</div>
+              <div class="table-wrap" data-table-wrap>
+                <table class="data-table">
+                  <thead><tr><th>Program Studi</th><th>Jalur</th><th>Mapel 1</th><th>Mapel 2</th><th class="num">Prestasi</th><th>Status</th><th>TKA</th><th>Diubah</th><th></th></tr></thead>
+                  <tbody data-pemetaan-rows></tbody>
+                </table>
+              </div>
+              <div class="mobile-cards" data-pemetaan-cards></div>
+              <div class="empty" data-daftar-empty hidden>
+                <h2 class="empty__title">Belum ada pemetaan yang cocok</h2>
+                <p>Coba ubah kata kunci atau filter, atau reset filter.</p>
+                <button type="button" class="btn btn--ghost" data-reset>Reset Filter</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="screen" data-screen="form" hidden>
+            <div class="page-head">
+              <div>
+                <h1 class="page-title" data-form-title tabindex="-1">Buat &amp; Kelola Pemetaan per Program Studi</h1>
+                <p class="page-sub">Langkah bernomor memandu pemetaan hingga total bobot tepat 50,00%.</p>
+              </div>
+              <div class="page-head__actions">
+                <a href="#daftar" class="btn btn--ghost" data-link>Kembali ke Daftar</a>
+              </div>
+            </div>
+
+            <div class="form-errors" data-form-errors role="alert" tabindex="-1" hidden></div>
+
+            <form data-form class="form-layout">
+              <div class="form-main">
+                <section class="step-card" data-step="1">
+                  <div class="step-head"><span class="step-num">1</span><h2>Pilih Program Studi</h2></div>
+                  <div class="field">
+                    <label class="field-label" for="sel-prodi">Program Studi Tujuan</label>
+                    <select id="sel-prodi" class="select" data-field="prodi"></select>
+                  </div>
+                </section>
+
+                <section class="step-card" data-step="2">
+                  <div class="step-head"><span class="step-num">2</span><h2>Pilih 1–2 Mata Pelajaran</h2></div>
+                  <div class="form-grid">
+                    <div class="field">
+                      <label class="field-label" for="sel-mapel1">Mata Pelajaran 1 (Wajib)</label>
+                      <select id="sel-mapel1" class="select" data-field="mapel1"></select>
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="sel-mapel2">Mata Pelajaran 2 (Opsional)</label>
+                      <select id="sel-mapel2" class="select" data-field="mapel2"></select>
+                      <span class="field-hint" id="hint-mapel2">Kosongkan bila hanya memakai satu mata pelajaran.</span>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="step-card" data-step="3">
+                  <div class="step-head"><span class="step-num">3</span><h2>Atur Bobot Penilaian (Total Wajib 50,00%)</h2></div>
+                  <div class="form-grid">
+                    <div class="field"><label class="field-label" for="w1">Bobot Mapel 1 (%)</label><div class="weight-input"><input id="w1" class="input mono" inputmode="decimal" data-weight="1" value="0,00" /><span class="weight-suffix">%</span></div><span class="field-error" data-weight-error="1"></span></div>
+                    <div class="field"><label class="field-label" for="w2">Bobot Mapel 2 (%)</label><div class="weight-input"><input id="w2" class="input mono" inputmode="decimal" data-weight="2" value="0,00" /><span class="weight-suffix">%</span></div><span class="field-hint" id="hint-w2">Otomatis 0,00% bila hanya satu mapel.</span><span class="field-error" data-weight-error="2"></span></div>
+                    <div class="field"><label class="field-label" for="wp">Bobot Prestasi (%)</label><div class="weight-input"><input id="wp" class="input mono" inputmode="decimal" data-weight="p" value="0,00" /><span class="weight-suffix">%</span></div><span class="field-error" data-weight-error="p"></span></div>
+                    <div class="field"><label class="field-label" for="sel-status">Status Pemetaan</label><select id="sel-status" class="select" data-field="status"><option value="Aktif">Aktif</option><option value="Nonaktif">Nonaktif</option></select></div>
+                  </div>
+
+                  <div class="tka-box">
+                    <label class="tka-switch" for="tka-toggle">
+                      <span class="tka-switch__text"><strong>Validator TKA</strong><span class="field-hint">Wajibkan predikat minimal (Tes Kemampuan Akademik) untuk mapel ini.</span></span>
+                      <span class="switch"><input id="tka-toggle" type="checkbox" data-tka /><i aria-hidden="true"></i></span>
+                    </label>
+                    <div class="form-grid tka-fields" data-tka-fields hidden>
+                      <div class="field"><label class="field-label" for="p1">Predikat Minimal Mapel 1</label><select id="p1" class="select" data-field="predikat1"><option>Baik</option><option>Sangat Baik</option><option>Istimewa</option></select></div>
+                      <div class="field"><label class="field-label" for="p2">Predikat Minimal Mapel 2</label><select id="p2" class="select" data-field="predikat2"><option>Baik</option><option>Sangat Baik</option><option>Istimewa</option></select></div>
+                    </div>
+                  </div>
+
+                  <div class="field">
+                    <label class="field-label" for="catatan">Catatan (Opsional)</label>
+                    <textarea id="catatan" class="textarea" data-field="catatan" rows="3" placeholder="Konteks keputusan pemetaan…"></textarea>
+                  </div>
+                </section>
+              </div>
+
+              <aside class="summary" data-summary-panel>
+                <h2 class="summary__title">Ringkasan Pemetaan</h2>
+                <div class="meter" data-meter>
+                  <div class="meter__head">
+                    <span class="meter__label">Meteran Bobot Langsung</span>
+                    <span class="meter__status" data-meter-status>Masukkan angka yang valid</span>
+                  </div>
+                  <div class="meter__bar">
+                    <i class="seg seg-1" data-meter-seg data-key="1"></i>
+                    <i class="seg seg-2" data-meter-seg data-key="2"></i>
+                    <i class="seg seg-p" data-meter-seg data-key="p"></i>
+                  </div>
+                  <div class="meter__legend">
+                    <span class="meter__pill"><i class="dot dot-1"></i>Mapel 1 <b data-meter-val="1">—</b></span>
+                    <span class="meter__pill"><i class="dot dot-2"></i>Mapel 2 <b data-meter-val="2">—</b></span>
+                    <span class="meter__pill"><i class="dot dot-p"></i>Prestasi <b data-meter-val="p">—</b></span>
+                  </div>
+                </div>
+
+                <div class="summary__list">
+                  <div class="summary__row"><span>Program Studi</span><strong data-summary="prodi">—</strong></div>
+                  <div class="summary__row"><span>Mapel 1</span><strong data-summary="mapel1">—</strong></div>
+                  <div class="summary__row"><span>Mapel 2</span><strong data-summary="mapel2">—</strong></div>
+                  <div class="summary__row"><span>Status</span><strong data-summary="status">—</strong></div>
+                  <div class="summary__row summary__row--total"><span>Total</span><strong class="mono" data-total>0,00%</strong></div>
+                </div>
+                <button type="submit" class="btn btn--primary btn--block" data-save disabled>Tinjau &amp; Simpan</button>
+                <button type="button" class="btn btn--ghost btn--block" data-reset-form>Mulai Ulang</button>
+              </aside>
+            </form>
+          </section>
+
+          <section class="screen" data-screen="riwayat" hidden>
+            <div class="page-head">
+              <div>
+                <h1 class="page-title" tabindex="-1">Log Historis Perubahan</h1>
+                <p class="page-sub">Setiap tambah, ubah, hapus, dan impor tercatat dengan pelaku dan nilainya.</p>
+              </div>
+            </div>
+            <div class="panel">
+              <div class="filter-bar filter-bar--riwayat">
+                <div class="field"><label class="field-label" for="r-q">Cari Pelaku / ID / Isi</label><input id="r-q" class="input" type="search" placeholder="Kata kunci…" data-rfilter="q" /></div>
+                <div class="field"><label class="field-label" for="r-tabel">Tabel Target</label><select id="r-tabel" class="select" data-rfilter="tabel"><option value="semua">Semua</option><option value="pemetaan_mapel">pemetaan_mapel</option><option value="program_studi">program_studi</option><option value="sesi_pengguna">sesi_pengguna</option></select></div>
+                <div class="field"><label class="field-label" for="r-aksi">Aksi</label><select id="r-aksi" class="select" data-rfilter="aksi"><option value="semua">Semua</option><option value="UBAH">Ubah</option><option value="TAMBAH">Tambah</option><option value="HAPUS">Hapus</option><option value="UBAH_STATUS">Ubah Status</option><option value="IMPOR">Impor</option><option value="LOGIN">Masuk</option><option value="LOGIN_GAGAL">Gagal Masuk</option></select></div>
+              </div>
+              <div class="filter-meta mono" data-count-riwayat>0 dari 10 catatan</div>
+              <div class="table-wrap" data-table-wrap>
+                <table class="data-table">
+                  <thead><tr><th>Waktu</th><th>Pelaku</th><th>Aksi</th><th>Tabel · ID</th><th>Perubahan</th></tr></thead>
+                  <tbody data-riwayat-rows></tbody>
+                </table>
+              </div>
+              <div class="mobile-cards" data-riwayat-cards></div>
+              <div class="empty" data-riwayat-empty hidden>
+                <h2 class="empty__title">Belum ada catatan perubahan</h2>
+                <p>Tidak ditemukan log yang cocok dengan filter.</p>
+                <button type="button" class="btn btn--ghost" data-reset-riwayat>Reset Filter</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="screen" data-screen="admin" hidden>
+            <div class="page-head">
+              <div>
+                <h1 class="page-title" tabindex="-1">Referensi &amp; Pengguna</h1>
+                <p class="page-sub">Kelola fakultas, program studi, mata pelajaran, dan akun pengguna.</p>
+              </div>
+              <div class="page-head__actions">
+                <button type="button" class="btn btn--ghost" data-template>Unduh Template</button>
+                <button type="button" class="btn btn--ghost" data-import>Impor CSV</button>
+                <button type="button" class="btn btn--primary" data-add>+ Tambah</button>
+              </div>
+            </div>
+
+            <div class="tabs" role="tablist" aria-label="Jenis referensi">
+              <button type="button" class="tab" data-admin-tab="fakultas" role="tab" aria-selected="true">Fakultas</button>
+              <button type="button" class="tab" data-admin-tab="prodi" role="tab" aria-selected="false">Program Studi</button>
+              <button type="button" class="tab" data-admin-tab="mapel" role="tab" aria-selected="false">Mata Pelajaran</button>
+              <button type="button" class="tab" data-admin-tab="pengguna" role="tab" aria-selected="false">Pengguna</button>
+            </div>
+
+            <div class="panel">
+              <div class="toolbar">
+                <div class="field toolbar__search"><input id="aq" class="input" type="search" placeholder="Cari…" data-admin-q /></div>
+                <div class="field"><select id="astatus" class="select" data-admin-status><option value="semua">Semua status</option><option value="Aktif">Aktif</option><option value="Nonaktif">Nonaktif</option></select></div>
+                <span class="filter-meta mono" data-count-admin></span>
+              </div>
+              <div class="table-wrap" data-table-wrap>
+                <table class="data-table">
+                  <thead><tr data-admin-thead></tr></thead>
+                  <tbody data-admin-rows></tbody>
+                </table>
+              </div>
+              <div class="empty" data-admin-empty hidden><h2 class="empty__title">Tidak ada data</h2><p>Ubah pencarian atau tambah data baru.</p></div>
+            </div>
+          </section>
+
+          <div class="modal-backdrop" data-modal hidden>
+            <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+              <div class="modal__head"><h2 id="modal-title" data-modal-title></h2><button type="button" class="modal__close" data-modal-close aria-label="Tutup">×</button></div>
+              <div class="modal__body" data-modal-body></div>
+              <div class="modal__actions" data-modal-actions>
+                <button type="button" class="btn btn--ghost" data-modal-cancel>Batal</button>
+                <button type="button" class="btn btn--primary" data-modal-confirm></button>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+
+    <script src="../assets/demo-data.js"></script>
+    <script src="../assets/proto-core.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

@@ -20,6 +20,20 @@ pub struct ToastItem {
     pub pesan: String,
 }
 
+fn sinkronkan_tema_dom(gelap: bool) {
+    if let Some(win) = web_sys::window() {
+        if let Some(doc) = win.document() {
+            if let Some(root) = doc.document_element() {
+                if gelap {
+                    let _ = root.set_attribute("data-theme", "dark");
+                } else {
+                    let _ = root.remove_attribute("data-theme");
+                }
+            }
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct AppContext {
     pub user: RwSignal<Option<PenggunaRingkas>>,
@@ -27,6 +41,8 @@ pub struct AppContext {
     pub toasts: RwSignal<Vec<ToastItem>>,
     pub next_toast_id: RwSignal<u64>,
     pub menu_terbuka: RwSignal<bool>,
+    pub tema_gelap: RwSignal<bool>,
+    pub command_palette_terbuka: RwSignal<bool>,
     pub cache_prodi: RwSignal<Option<Vec<ProgramStudiDto>>>,
     pub cache_mapel: RwSignal<Option<Vec<MataPelajaranDto>>>,
     pub cache_fakultas: RwSignal<Option<Vec<FakultasDto>>>,
@@ -44,6 +60,8 @@ impl AppContext {
             toasts: RwSignal::new(Vec::new()),
             next_toast_id: RwSignal::new(1),
             menu_terbuka: RwSignal::new(false),
+            tema_gelap: RwSignal::new(false),
+            command_palette_terbuka: RwSignal::new(false),
             cache_prodi: RwSignal::new(None),
             cache_mapel: RwSignal::new(None),
             cache_fakultas: RwSignal::new(None),
@@ -120,6 +138,30 @@ impl AppContext {
 
     pub fn dismiss_toast(&self, id: u64) {
         self.toasts.update(|list| list.retain(|t| t.id != id));
+    }
+
+    pub fn muat_tema_awal(&self) {
+        let mut gelap = false;
+        if let Some(win) = web_sys::window() {
+            if let Ok(Some(storage)) = win.local_storage() {
+                if let Ok(Some(val)) = storage.get_item("snbp_theme") {
+                    gelap = val == "dark";
+                }
+            }
+        }
+        let _ = self.tema_gelap.try_set(gelap);
+        sinkronkan_tema_dom(gelap);
+    }
+
+    pub fn toggle_tema(&self) {
+        let next = !self.tema_gelap.get_untracked();
+        let _ = self.tema_gelap.try_set(next);
+        sinkronkan_tema_dom(next);
+        if let Some(win) = web_sys::window() {
+            if let Ok(Some(storage)) = win.local_storage() {
+                let _ = storage.set_item("snbp_theme", if next { "dark" } else { "light" });
+            }
+        }
     }
 
     pub fn muat_sesi(&self) {

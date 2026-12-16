@@ -6,15 +6,58 @@ use crate::state::{AppContext, JenisToast};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::components::A;
+use rust_decimal::Decimal;
 use shared::{
-    format_bobot_id, format_jalur_sekolah, JenisSekolah, PemetaanDto, StatusPemetaan,
-    ToggleStatusRequest,
+    format_bobot_id, format_jalur_sekolah, JenisSekolah, JurusanSmkDto, PemetaanDto,
+    StatusPemetaan, ToggleStatusRequest, DAFTAR_JURUSAN_SMK,
 };
+use std::collections::HashSet;
 use uuid::Uuid;
 
 fn format_waktu(dt: chrono::DateTime<chrono::Utc>) -> String {
     let wib = dt + chrono::Duration::hours(7);
     wib.format("%d-%m-%Y %H:%M WIB").to_string()
+}
+
+fn lebar_bar_dari_50(bobot: Decimal) -> String {
+    let pct = (bobot * Decimal::from(2))
+        .clamp(Decimal::ZERO, Decimal::from(100))
+        .round_dp(1);
+    format!("{pct}%")
+}
+
+fn hitung_jalur_per_prodi(daftar_smk: &[JurusanSmkDto], filter_jenis: &str) -> usize {
+    let smk_aktif = if daftar_smk.is_empty() {
+        DAFTAR_JURUSAN_SMK.len()
+    } else {
+        daftar_smk.iter().filter(|j| j.aktif).count()
+    };
+    match filter_jenis {
+        "SMA" => 5,
+        "SMK" => smk_aktif,
+        _ => 5 + smk_aktif,
+    }
+}
+
+fn format_ribuan_id(n: usize) -> String {
+    let s = n.to_string();
+    let mut out = String::with_capacity(s.len() + s.len() / 3);
+    for (idx, ch) in s.chars().rev().enumerate() {
+        if idx > 0 && idx % 3 == 0 {
+            out.push('.');
+        }
+        out.push(ch);
+    }
+    out.chars().rev().collect()
+}
+
+fn format_persen_capaian(pct: f64, aktif: usize) -> String {
+    let formatted = if aktif > 0 && pct < 1.0 {
+        format!("{pct:.2}%")
+    } else {
+        format!("{pct:.1}%")
+    };
+    formatted.replace('.', ",")
 }
 
 #[component]
@@ -26,6 +69,7 @@ pub fn PemetaanListPage() -> impl IntoView {
     let daftar = RwSignal::new(cached_pm.unwrap_or_default());
     let daftar_prodi = RwSignal::new(ctx.cache_prodi.get_untracked().unwrap_or_default());
     let daftar_mapel = RwSignal::new(ctx.cache_mapel.get_untracked().unwrap_or_default());
+    let daftar_jurusan_smk = RwSignal::new(ctx.cache_jurusan_smk.get_untracked().unwrap_or_default());
     let sedang_memuat = RwSignal::new(!punya_cache_pm);
     let galat_muat = RwSignal::new(Option::<String>::None);
 
@@ -85,6 +129,12 @@ pub fn PemetaanListPage() -> impl IntoView {
                 if let Ok(m) = api::list_mapel(false).await {
                     let _ = ctx.cache_mapel.try_set(Some(m.clone()));
                     let _ = daftar_mapel.try_set(m);
+                }
+            });
+            spawn_local(async move {
+                if let Ok(smk) = api::list_jurusan_smk(false).await {
+                    let _ = ctx.cache_jurusan_smk.try_set(Some(smk.clone()));
+                    let _ = daftar_jurusan_smk.try_set(smk);
                 }
             });
             muat_pemetaan.run(());
@@ -181,34 +231,145 @@ pub fn PemetaanListPage() -> impl IntoView {
             <BannerDataContoh tampil=ada_contoh />
 
             <Show when=move || !sedang_memuat.get()>
-                <div class="kpi-strip" aria-label="Ringkasan statistik pemetaan">
+                <section class="bento-kpi-grid" aria-label="Ringkasan statistik pemetaan">
                     {move || {
                         let list = daftar.get();
-                        let total = list.len();
+                        let prodi_list = daftar_prodi.get();
+                        let smk_list = daftar_jurusan_smk.get();
+                        let jenis_filter = filter_jenis_sekolah.get();
+                        let prodi_filter = filter_prodi.get();
+
                         let aktif = list.iter().filter(|x| x.status == StatusPemetaan::Aktif).count();
                         let sma = list.iter().filter(|x| x.jenis_sekolah == JenisSekolah::Sma).count();
                         let smk = list.iter().filter(|x| x.jenis_sekolah == JenisSekolah::Smk).count();
                         let tka = list.iter().filter(|x| x.gunakan_validator_tka).count();
+                        let unique_prodi: HashSet<&str> = list.iter().map(|x| x.kode_prodi.as_str()).collect();
+                        let prodi_count = unique_prodi.len();
+
+                        let prodi_target = if !prodi_filter.trim().is_empty() {
+                            1
+                        } else {
+                            let aktif_prodi = prodi_list.iter().filter(|p| p.aktif).count();
+                            if aktif_prodi > 0 {
+                                aktif_prodi
+                            } else {
+                                prodi_count
+                            }
+                        };
+                        let jalur_per_prodi = hitung_jalur_per_prodi(&smk_list, &jenis_filter);
+                        let total_seharusnya = prodi_target.saturating_mul(jalur_per_prodi);
+                        let pct = if total_seharusnya == 0 {
+                            0.0
+                        } else {
+                            ((aktif as f64 / total_seharusnya as f64) * 100.0).clamp(0.0, 100.0)
+                        };
+                        let pct_label = format_persen_capaian(pct, aktif);
+                        let circ = 2.0_f64 * std::f64::consts::PI * 29.0_f64;
+                        let filled = if pct <= 0.0 {
+                            0.0
+                        } else {
+                            ((pct / 100.0) * circ).clamp(4.0, circ)
+                        };
+
                         view! {
-                            <div class="kpi-cell">
-                                <span class="kpi-label">"Total Pemetaan"</span>
-                                <strong class="kpi-value mono">{total}</strong>
-                            </div>
-                            <div class="kpi-cell">
-                                <span class="kpi-label">"Status Aktif"</span>
-                                <strong class="kpi-value mono">{format!("{aktif} / {total}")}</strong>
-                            </div>
-                            <div class="kpi-cell">
-                                <span class="kpi-label">"Jalur SMA/MA · SMK"</span>
-                                <strong class="kpi-value mono">{format!("{sma} · {smk}")}</strong>
-                            </div>
-                            <div class="kpi-cell">
-                                <span class="kpi-label">"Validator TKA Aktif"</span>
-                                <strong class="kpi-value mono">{tka}</strong>
-                            </div>
+                            <article class="bento-card-hero">
+                                <div class="bento-hero-top">
+                                    <div>
+                                        <span class="bento-hero-kicker">"PROGRES PEMETAAN SNBP"</span>
+                                        <p class="bento-hero-value mono">
+                                            {format!(
+                                                "{} / {} Aktif",
+                                                format_ribuan_id(aktif),
+                                                format_ribuan_id(total_seharusnya)
+                                            )}
+                                        </p>
+                                    </div>
+                                    <div
+                                        class="bento-mini-donut"
+                                        data-testid="progres-mini-donut"
+                                        role="img"
+                                        aria-label=format!(
+                                            "Capaian pemetaan aktif {} dari {} ({})",
+                                            aktif, total_seharusnya, pct_label
+                                        )
+                                    >
+                                        <svg class="bento-mini-donut-svg" viewBox="0 0 72 72" aria-hidden="true">
+                                            <circle
+                                                cx="36"
+                                                cy="36"
+                                                r="29"
+                                                fill="none"
+                                                stroke="rgba(255, 255, 255, 0.22)"
+                                                stroke-width="6.5"
+                                            />
+                                            <g transform="rotate(-90 36 36)">
+                                                {(pct > 0.0).then(|| view! {
+                                                    <circle
+                                                        class="bento-mini-donut-arc"
+                                                        cx="36"
+                                                        cy="36"
+                                                        r="29"
+                                                        fill="none"
+                                                        stroke="#5eead4"
+                                                        stroke-width="6.5"
+                                                        stroke-linecap="round"
+                                                        stroke-dasharray=format!("{filled:.3} {circ:.3}")
+                                                        stroke-dashoffset="0"
+                                                    />
+                                                })}
+                                            </g>
+                                        </svg>
+                                        <span class="bento-mini-donut-pct mono">{pct_label.clone()}</span>
+                                    </div>
+                                </div>
+                                <div>
+                                    <div class="bento-progress-track" aria-hidden="true">
+                                        <div class="bento-progress-fill" style=format!("width:{pct:.2}%")></div>
+                                    </div>
+                                    <div class="bento-hero-meta">
+                                        <span>
+                                            {format!(
+                                                "{prodi_count} / {prodi_target} Prodi terpetakan ({jalur_per_prodi} jalur/prodi)"
+                                            )}
+                                        </span>
+                                        <span class="mono">"Pembobotan Wajib 50,00%"</span>
+                                    </div>
+                                </div>
+                            </article>
+
+                            <article class="bento-card-mint">
+                                <div class="bento-card-head">
+                                    <span class="bento-icon-badge bento-icon-mint" aria-hidden="true">
+                                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                            <path d="M22 10v6M2 10l10-5 10 5-10 5z"></path>
+                                            <path d="M6 12v5c3 3 9 3 12 0v-5"></path>
+                                        </svg>
+                                    </span>
+                                    <span class="bento-tag-mint">"Kurikulum"</span>
+                                </div>
+                                <div>
+                                    <p class="bento-card-value mono">{format!("{sma} SMA/MA · {smk} SMK")}</p>
+                                    <p class="bento-card-sub">"Kurikulum Merdeka, K13 & SMK"</p>
+                                </div>
+                            </article>
+
+                            <article class="bento-card-amber">
+                                <div class="bento-card-head">
+                                    <span class="bento-icon-badge bento-icon-amber" aria-hidden="true">
+                                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+                                        </svg>
+                                    </span>
+                                    <span class="bento-tag-amber mono">"TKA"</span>
+                                </div>
+                                <div>
+                                    <p class="bento-card-value mono">{format!("{tka} Pemetaan")}</p>
+                                    <p class="bento-card-sub">"Validator predikat TKA aktif"</p>
+                                </div>
+                            </article>
                         }
                     }}
-                </div>
+                </section>
             </Show>
 
             {move || galat_muat.get().map(|msg| view! {
@@ -476,7 +637,21 @@ pub fn PemetaanListPage() -> impl IntoView {
                                                     }}
                                                 </td>
                                                 <td class="num-right" style="font-weight:600;">
-                                                    {format!("{}%", format_bobot_id(item.bobot_prestasi))}
+                                                    <div>{format!("{}%", format_bobot_id(item.bobot_prestasi))}</div>
+                                                    <div
+                                                        class="mini-weight-bar"
+                                                        title=format!(
+                                                            "Distribusi 50%: Mapel 1 {}% · Mapel 2 {}% · Prestasi {}%",
+                                                            format_bobot_id(item.bobot_mapel_1),
+                                                            format_bobot_id(item.bobot_mapel_2),
+                                                            format_bobot_id(item.bobot_prestasi),
+                                                        )
+                                                        aria-hidden="true"
+                                                    >
+                                                        <div class="mini-weight-seg-1" style=format!("width:{}", lebar_bar_dari_50(item.bobot_mapel_1))></div>
+                                                        <div class="mini-weight-seg-2" style=format!("width:{}", lebar_bar_dari_50(item.bobot_mapel_2))></div>
+                                                        <div class="mini-weight-seg-p" style=format!("width:{}", lebar_bar_dari_50(item.bobot_prestasi))></div>
+                                                    </div>
                                                 </td>
                                                 <td>
                                                     <div style="display:flex; flex-direction:column; gap:6px; align-items:flex-start;">
@@ -593,6 +768,11 @@ pub fn PemetaanListPage() -> impl IntoView {
                                             <div style="margin-top:4px;">
                                                 "Prestasi: "
                                                 <strong class="mono">{format!("{}%", format_bobot_id(item.bobot_prestasi))}</strong>
+                                                <div class="mini-weight-bar" aria-hidden="true">
+                                                    <div class="mini-weight-seg-1" style=format!("width:{}", lebar_bar_dari_50(item.bobot_mapel_1))></div>
+                                                    <div class="mini-weight-seg-2" style=format!("width:{}", lebar_bar_dari_50(item.bobot_mapel_2))></div>
+                                                    <div class="mini-weight-seg-p" style=format!("width:{}", lebar_bar_dari_50(item.bobot_prestasi))></div>
+                                                </div>
                                             </div>
                                         </div>
 

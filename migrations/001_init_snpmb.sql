@@ -791,3 +791,55 @@ END $$;
 
 CREATE INDEX IF NOT EXISTS log_perubahan_waktu_idx ON log_perubahan (waktu_perubahan DESC);
 CREATE INDEX IF NOT EXISTS log_perubahan_target_idx ON log_perubahan (tabel_target, record_id);
+
+-- 7. Pengamanan Row-Level Security (RLS) Default Deny-All untuk Supabase Data API
+-- Backend Rust terhubung langsung ke PostgreSQL sebagai pemilik tabel / BYPASSRLS.
+-- Tidak ada akses langsung dari frontend ke PostgREST (/rest/v1/), sehingga seluruh
+-- tabel mengaktifkan RLS tanpa policy permisif untuk role anon/authenticated.
+ALTER TABLE pengguna ENABLE ROW LEVEL SECURITY;
+ALTER TABLE mata_pelajaran ENABLE ROW LEVEL SECURITY;
+ALTER TABLE fakultas ENABLE ROW LEVEL SECURITY;
+ALTER TABLE program_studi ENABLE ROW LEVEL SECURITY;
+ALTER TABLE jurusan_smk ENABLE ROW LEVEL SECURITY;
+ALTER TABLE pemetaan_mapel ENABLE ROW LEVEL SECURITY;
+ALTER TABLE sesi_pengguna ENABLE ROW LEVEL SECURITY;
+ALTER TABLE log_perubahan ENABLE ROW LEVEL SECURITY;
+
+DO $$
+DECLARE
+    r TEXT;
+    t TEXT;
+    seq_rec RECORD;
+    tabel_list TEXT[] := ARRAY[
+        'pengguna',
+        'mata_pelajaran',
+        'fakultas',
+        'program_studi',
+        'jurusan_smk',
+        'pemetaan_mapel',
+        'sesi_pengguna',
+        'log_perubahan'
+    ];
+BEGIN
+    FOREACH r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+            FOREACH t IN ARRAY tabel_list LOOP
+                EXECUTE format('REVOKE ALL ON TABLE %I.%I FROM %I', current_schema(), t, r);
+            END LOOP;
+
+            FOR seq_rec IN
+                SELECT sequencename
+                FROM pg_sequences
+                WHERE schemaname = current_schema()
+                  AND sequenceowner = current_user
+            LOOP
+                EXECUTE format(
+                    'REVOKE ALL ON SEQUENCE %I.%I FROM %I',
+                    current_schema(),
+                    seq_rec.sequencename,
+                    r
+                );
+            END LOOP;
+        END IF;
+    END LOOP;
+END $$;

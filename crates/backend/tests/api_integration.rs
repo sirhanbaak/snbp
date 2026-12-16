@@ -3433,3 +3433,103 @@ async fn test_referensi_jurusan_smk_dan_relasi_pemetaan_mapel() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn rls_aktif_pada_seluruh_tabel_dan_tidak_memblokir_backend() {
+    run_isolated(|app, pool| async move {
+        let tables: Vec<&str> = vec![
+            "fakultas",
+            "jurusan_smk",
+            "log_perubahan",
+            "mata_pelajaran",
+            "pemetaan_mapel",
+            "pengguna",
+            "program_studi",
+            "sesi_pengguna",
+        ];
+
+        let rows: Vec<(String, bool, bool)> = sqlx::query_as(
+            "SELECT c.relname::text, c.relrowsecurity, c.relforcerowsecurity
+             FROM pg_class c
+             JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = current_schema()
+               AND c.relkind = 'r'
+               AND c.relname = ANY($1)
+             ORDER BY c.relname",
+        )
+        .bind(&tables)
+        .fetch_all(&pool)
+        .await
+        .expect("Gagal membaca status RLS tabel");
+
+        assert_eq!(rows.len(), tables.len());
+        for (name, rls, force_rls) in rows {
+            assert!(rls, "RLS harus aktif pada tabel {name}");
+            assert!(!force_rls, "FORCE RLS tidak boleh aktif pada tabel {name}");
+        }
+
+        for role in ["anon", "authenticated"] {
+            let role_exists: bool =
+                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_roles WHERE rolname = $1)")
+                    .bind(role)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+            if role_exists {
+                for tbl in &tables {
+                    let priv_exists: bool = sqlx::query_scalar(
+                        "SELECT has_table_privilege($1, current_schema() || '.' || $2, 'SELECT,INSERT,UPDATE,DELETE')",
+                    )
+                    .bind(role)
+                    .bind(tbl)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+                    assert!(
+                        !priv_exists,
+                        "Role {role} seharusnya tidak memiliki hak langsung pada tabel {tbl}"
+                    );
+                }
+            }
+        }
+
+        // Pastikan operasi backend tetap berjalan normal saat RLS aktif
+        let login_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/auth/login-nip")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "nip": "198001012005011001",
+                            "metode": "kata_sandi",
+                            "kredensial": "AdminContoh#2026"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(login_resp.status(), StatusCode::OK);
+        let admin_cookie = extract_cookies(login_resp.headers());
+
+        let list_resp = app
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/pemetaan")
+                    .header(header::COOKIE, &admin_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(list_resp.status(), StatusCode::OK);
+        let items = body_json(list_resp).await;
+        assert!(items.as_array().is_some_and(|a| !a.is_empty()));
+    })
+    .await;
+}
