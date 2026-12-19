@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
-const SESSION_TTL: Duration = Duration::from_secs(10);
-const REF_TTL: Duration = Duration::from_secs(60);
+const SESSION_TTL: Duration = Duration::from_secs(60);
+const REF_TTL: Duration = Duration::from_secs(180);
 const MAX_SESSION_ENTRIES: usize = 512;
 
 #[derive(Clone)]

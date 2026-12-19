@@ -16,10 +16,10 @@ pub async fn buat_pool(database_url: &str, schema: &str) -> Result<PgPool, anyho
     let schema_owned = schema.to_string();
     let mut opts = PgPoolOptions::new()
         .max_connections(10)
-        .min_connections(if schema == "public" { 2 } else { 1 })
-        .test_before_acquire(false)
-        .idle_timeout(Duration::from_secs(180))
-        .max_lifetime(Duration::from_secs(600))
+        .min_connections(0)
+        .test_before_acquire(true)
+        .idle_timeout(Duration::from_secs(45))
+        .max_lifetime(Duration::from_secs(240))
         .acquire_timeout(Duration::from_secs(30));
 
     if schema_owned != "public" {
@@ -39,6 +39,34 @@ pub async fn buat_pool(database_url: &str, schema: &str) -> Result<PgPool, anyho
     let pool = opts.connect(database_url).await?;
 
     Ok(pool)
+}
+
+/// Menandakan error koneksi/IO SQLx yang bersifat sementara (mis. koneksi idle ditutup oleh host remote).
+pub fn is_transient_db_error(err: &sqlx::Error) -> bool {
+    matches!(
+        err,
+        sqlx::Error::Io(_) | sqlx::Error::Protocol(_) | sqlx::Error::WorkerCrashed
+    )
+}
+
+/// Menjalankan operasi baca SQLx dengan 1 kali percobaan ulang saat terjadi pemutusan koneksi sementara.
+pub async fn retry_read_once<T, F, Fut>(label: &str, mut op: F) -> Result<T, sqlx::Error>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, sqlx::Error>>,
+{
+    match op().await {
+        Ok(val) => Ok(val),
+        Err(err) if is_transient_db_error(&err) => {
+            tracing::warn!(
+                operasi = label,
+                error = %err,
+                "Koneksi DB terputus sementara, mencoba ulang sekali"
+            );
+            op().await
+        }
+        Err(err) => Err(err),
+    }
 }
 
 pub async fn jalankan_migrasi(pool: &PgPool, schema: &str) -> Result<(), anyhow::Error> {

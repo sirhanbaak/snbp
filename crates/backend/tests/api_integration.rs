@@ -3533,3 +3533,139 @@ async fn rls_aktif_pada_seluruh_tabel_dan_tidak_memblokir_backend() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn test_impor_pemetaan_csv_khusus_admin() {
+    run_isolated(|app, _pool| async move {
+        // 1. Login sebagai Staff Fakultas TEKNIK (NIP 199005152018032002)
+        let staff_login = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/auth/login-nip")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "nip": "199005152018032002",
+                            "metode": "kata_sandi",
+                            "kredensial": "Pengelola#2026"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(staff_login.status(), StatusCode::OK);
+        let staff_cookie = extract_cookies(staff_login.headers());
+
+        let csv_valid = "\
+kode_prodi;jenis_sekolah;kurikulum_sma;jurusan_sma;jurusan_smk_id;jurusan_smk;kode_mapel_1;kode_mapel_2;bobot_mapel_1;bobot_mapel_2;bobot_prestasi;gunakan_validator_tka;predikat_tka_mapel_1;predikat_tka_mapel_2;status;catatan
+711071;SMA;kurtilas;IPS;;;EKO;;40,00;0,00;10,00;false;;;aktif;Impor IPS
+711203;SMA;km;;;;BIO;;40,00;0,00;10,00;false;;;aktif;Impor Kedokteran
+711071;SMK;;;1;;MAT-L;FIS;30,00;10,00;10,00;true;baik;istimewa;aktif;Impor SMK
+";
+
+        // 2. Staff non-admin ditolak (403) mengakses templat & impor pemetaan
+        let tpl_staff = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/pemetaan/template.csv")
+                    .header(header::COOKIE, &staff_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(tpl_staff.status(), StatusCode::FORBIDDEN);
+
+        let imp_staff = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/pemetaan/import")
+                    .header(header::COOKIE, &staff_cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(json!({ "isi_csv": csv_valid }).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(imp_staff.status(), StatusCode::FORBIDDEN);
+
+        // 3. Login sebagai Administrator (NIP 198001012005011001)
+        let admin_login = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/auth/login-nip")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "nip": "198001012005011001",
+                            "metode": "kata_sandi",
+                            "kredensial": "AdminContoh#2026"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(admin_login.status(), StatusCode::OK);
+        let admin_cookie = extract_cookies(admin_login.headers());
+
+        let tpl_admin = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/pemetaan/template.csv")
+                    .header(header::COOKIE, &admin_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(tpl_admin.status(), StatusCode::OK);
+
+        // 4. Admin berhasil mengimpor CSV multi-fakultas -> 200 OK & tercatat di log
+        let resp_ok = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/pemetaan/import")
+                    .header(header::COOKIE, &admin_cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(json!({ "isi_csv": csv_valid }).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp_ok.status(), StatusCode::OK);
+        let ok_json = body_json(resp_ok).await;
+        assert_eq!(ok_json["jumlah_diimpor"], 3);
+
+        let log_resp = app
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/riwayat?tabel=pemetaan_mapel&aksi=IMPOR")
+                    .header(header::COOKIE, &admin_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(log_resp.status(), StatusCode::OK);
+        let logs = body_json(log_resp).await;
+        assert!(logs.as_array().is_some_and(|a| !a.is_empty()));
+    })
+    .await;
+}

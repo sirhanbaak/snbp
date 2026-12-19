@@ -704,6 +704,16 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await expect(page.getByTestId('info-filter-kelompok-mapel')).toContainText('seluruh mata pelajaran');
     await cekOpsiMapel([KODE_MAPEL_UMUM_E2E, 'MAT-L', 'FIS', 'EKO', 'BING'], []);
 
+    // Verifikasi badge TKA-Wajib & TKA-Pilihan tampil pada opsi mata pelajaran dengan kelas warna berbeda
+    await page.locator('#select-mapel-1').click();
+    const lbBadge = page.locator('#select-mapel-1-listbox');
+    await expect(lbBadge.locator('[role="option"][data-value="BING"] .badge-tka-wajib')).toHaveText('TKA-Wajib');
+    await expect(lbBadge.locator('[role="option"][data-value="MAT-L"] .badge-tka-pilihan')).toHaveText('TKA-Pilihan');
+    await expect(lbBadge.locator('[role="option"][data-value="EKO"] .badge-tka-wajib')).toHaveCount(0);
+    await expect(lbBadge.locator('[role="option"][data-value="EKO"] .badge-tka-pilihan')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(lbBadge).toBeHidden();
+
     // Default: Validator TKA nonaktif dan pilihan predikat tersembunyi
     await expect(page.locator('#switch-validator-tka')).toHaveAttribute('aria-checked', 'false');
     await expect(page.locator('#select-predikat-tka-1')).toHaveCount(0);
@@ -720,12 +730,15 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
 
     // Pilih mapel Bukan Mapel TKA (EKO) sebagai Mapel 1 -> predikat tetap disabled & muncul peringatan kecil
     await pilihDropdown(page, 'select-mapel-1', 'EKO');
+    await expect(page.locator('#select-mapel-1 .badge-tka-wajib')).toHaveCount(0);
+    await expect(page.locator('#select-mapel-1 .badge-tka-pilihan')).toHaveCount(0);
     await expect(page.locator('#select-predikat-tka-1')).toBeDisabled();
     await expect(page.locator('#select-predikat-tka-1')).toContainText('Non Prasyarat');
     await expect(page.getByTestId('peringatan-bukan-tka-1')).toContainText('Bukan Mapel TKA');
 
     // Ganti Mapel 1 ke Mapel TKA Pilihan (MAT-L) -> peringatan hilang dan semua 5 opsi predikat dapat dipilih
     await pilihDropdown(page, 'select-mapel-1', 'MAT-L');
+    await expect(page.locator('#select-mapel-1 .badge-tka-pilihan')).toHaveText('TKA-Pilihan');
     await expect(page.getByTestId('peringatan-bukan-tka-1')).toHaveCount(0);
     await expect(page.locator('#select-predikat-tka-1')).toBeEnabled();
     await page.locator('#select-predikat-tka-1').click();

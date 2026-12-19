@@ -1,4 +1,8 @@
-use crate::models::{MataPelajaranInput, ProgramStudiInput, StatusTkaMapel};
+use crate::models::{
+    JenisSekolah, JurusanSma, KurikulumSma, MataPelajaranInput, PemetaanInput, PredikatTka,
+    ProgramStudiInput, StatusPemetaan, StatusTkaMapel,
+};
+use crate::validation::validasi_pemetaan;
 use csv::{ReaderBuilder, StringRecord};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -24,6 +28,13 @@ pub fn templat_csv_mata_pelajaran() -> &'static str {
 
 pub fn templat_csv_program_studi() -> &'static str {
     "kode_prodi,nama_prodi,jenjang,fakultas_id,fakultas,aktif\nTI-S1,Teknik Informatika,S1,4,TEKNIK,true\nSI-S1,Sistem Informasi,S1,8,MATEMATIKA DAN ILMU PENGETAHUAN ALAM,true\n"
+}
+
+pub fn templat_csv_pemetaan() -> &'static str {
+    "kode_prodi,jenis_sekolah,kurikulum_sma,jurusan_sma,jurusan_smk_id,jurusan_smk,kode_mapel_1,kode_mapel_2,bobot_mapel_1,bobot_mapel_2,bobot_prestasi,gunakan_validator_tka,predikat_tka_mapel_1,predikat_tka_mapel_2,status,catatan\n\
+711071,SMA,kurtilas,IPA,,,MAT-L,FIS,25.00,15.00,10.00,true,baik,istimewa,aktif,Contoh jalur SMA Kurtilas IPA\n\
+711071,SMA,km,,,,MAT-L,,40.00,0.00,10.00,false,non_prasyarat,non_prasyarat,aktif,Contoh jalur SMA Kurikulum Merdeka\n\
+711071,SMK,,,,Pengembangan Perangkat Lunak dan Gim,MAT-L,FIS,30.00,10.00,10.00,false,,,aktif,Contoh jalur SMK\n"
 }
 
 fn bersihkan_bom_dan_deteksi_pemisah(isi: &str) -> (&str, u8) {
@@ -427,6 +438,344 @@ pub fn parse_csv_program_studi(isi: &str) -> HasilParseCsv<ProgramStudiInput> {
     HasilParseCsv { valid, galat }
 }
 
+fn parse_bool_opsional(raw: &str, nama_kolom: &str, default_val: bool) -> Result<bool, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "" => Ok(default_val),
+        "true" | "1" | "ya" | "aktif" => Ok(true),
+        "false" | "0" | "tidak" | "nonaktif" => Ok(false),
+        other => Err(format!(
+            "Nilai kolom '{nama_kolom}' tidak dikenali (\"{other}\"); gunakan true/false atau ya/tidak."
+        )),
+    }
+}
+
+pub fn parse_csv_pemetaan(isi: &str) -> HasilParseCsv<PemetaanInput> {
+    if isi.len() > MAX_CSV_BYTES {
+        return HasilParseCsv {
+            valid: Vec::new(),
+            galat: vec![GalatBarisCsv {
+                nomor_baris: 1,
+                pesan: format!(
+                    "Ukuran berkas CSV melebihi batas maksimal ({} byte).",
+                    MAX_CSV_BYTES
+                ),
+            }],
+        };
+    }
+    let (bersih, pemisah) = bersihkan_bom_dan_deteksi_pemisah(isi);
+    if bersih.trim().is_empty() {
+        return HasilParseCsv {
+            valid: Vec::new(),
+            galat: vec![GalatBarisCsv {
+                nomor_baris: 1,
+                pesan: "Berkas CSV kosong.".to_string(),
+            }],
+        };
+    }
+
+    let mut reader = ReaderBuilder::new()
+        .delimiter(pemisah)
+        .flexible(true)
+        .from_reader(bersih.as_bytes());
+
+    let headers = match reader.headers() {
+        Ok(h) => h.clone(),
+        Err(e) => {
+            return HasilParseCsv {
+                valid: Vec::new(),
+                galat: vec![GalatBarisCsv {
+                    nomor_baris: 1,
+                    pesan: format!("Gagal membaca header CSV: {e}"),
+                }],
+            };
+        }
+    };
+
+    let indeks = parse_indeks_header(&headers);
+    for wajib in [
+        "kode_prodi",
+        "jenis_sekolah",
+        "kode_mapel_1",
+        "bobot_mapel_1",
+        "bobot_prestasi",
+    ] {
+        if !indeks.contains_key(wajib) {
+            return HasilParseCsv {
+                valid: Vec::new(),
+                galat: vec![GalatBarisCsv {
+                    nomor_baris: 1,
+                    pesan: format!("Header wajib '{wajib}' tidak ditemukan pada baris 1."),
+                }],
+            };
+        }
+    }
+
+    let mut valid = Vec::new();
+    let mut galat = Vec::new();
+    let mut jalur_terlihat: HashSet<(String, String, String, String, String)> = HashSet::new();
+
+    for (idx, rec_res) in reader.records().enumerate() {
+        let nomor_baris = idx + 2;
+        if idx >= MAX_CSV_ROWS {
+            galat.push(GalatBarisCsv {
+                nomor_baris,
+                pesan: format!("Jumlah baris CSV melebihi batas maksimal ({MAX_CSV_ROWS} baris)."),
+            });
+            break;
+        }
+        let record = match rec_res {
+            Ok(r) => r,
+            Err(e) => {
+                galat.push(GalatBarisCsv {
+                    nomor_baris,
+                    pesan: format!("Gagal membaca baris CSV: {e}"),
+                });
+                continue;
+            }
+        };
+        if record.iter().all(|c| c.trim().is_empty()) {
+            continue;
+        }
+
+        let kode_prodi = ambil_kolom(&record, &indeks, "kode_prodi").to_string();
+        if kode_prodi.is_empty() {
+            galat.push(GalatBarisCsv {
+                nomor_baris,
+                pesan: "Kolom 'kode_prodi' wajib diisi.".to_string(),
+            });
+            continue;
+        }
+
+        let js_raw = ambil_kolom(&record, &indeks, "jenis_sekolah");
+        let Some(jenis_sekolah) = JenisSekolah::dari_str(js_raw) else {
+            galat.push(GalatBarisCsv {
+                nomor_baris,
+                pesan: format!(
+                    "Nilai 'jenis_sekolah' (\"{js_raw}\") tidak valid; gunakan SMA atau SMK."
+                ),
+            });
+            continue;
+        };
+
+        let kur_raw = ambil_kolom(&record, &indeks, "kurikulum_sma");
+        let kurikulum_sma = if kur_raw.is_empty() {
+            None
+        } else {
+            let norm = kur_raw.trim().to_ascii_lowercase();
+            let parsed_kur = match norm.as_str() {
+                "kurtilas" | "k13" | "kurikulum 2013" | "jurusan (kurtilas)" => {
+                    Some(KurikulumSma::Kurtilas)
+                }
+                "km" | "kurikulum_merdeka" | "kurikulum merdeka" | "tanpa jurusan"
+                | "tanpa jurusan (km)" => Some(KurikulumSma::Km),
+                _ => KurikulumSma::dari_str(kur_raw),
+            };
+            match parsed_kur {
+                Some(k) => Some(k),
+                None => {
+                    galat.push(GalatBarisCsv {
+                        nomor_baris,
+                        pesan: format!(
+                            "Nilai 'kurikulum_sma' (\"{kur_raw}\") tidak valid; gunakan kurtilas atau km."
+                        ),
+                    });
+                    continue;
+                }
+            }
+        };
+
+        let jur_sma_raw = ambil_kolom(&record, &indeks, "jurusan_sma");
+        let jurusan_sma = if jur_sma_raw.is_empty() {
+            None
+        } else {
+            match JurusanSma::dari_str(jur_sma_raw) {
+                Some(j) => Some(j),
+                None => {
+                    galat.push(GalatBarisCsv {
+                        nomor_baris,
+                        pesan: format!(
+                            "Nilai 'jurusan_sma' (\"{jur_sma_raw}\") tidak valid; gunakan IPA, IPS, BAHASA, atau AGAMA."
+                        ),
+                    });
+                    continue;
+                }
+            }
+        };
+
+        let smk_id_raw = ambil_kolom(&record, &indeks, "jurusan_smk_id");
+        let jurusan_smk_id = if smk_id_raw.is_empty() {
+            None
+        } else {
+            match smk_id_raw.parse::<i32>() {
+                Ok(v) if v > 0 => Some(v),
+                _ => {
+                    galat.push(GalatBarisCsv {
+                        nomor_baris,
+                        pesan: format!(
+                            "Nilai 'jurusan_smk_id' (\"{smk_id_raw}\") harus berupa bilangan bulat positif."
+                        ),
+                    });
+                    continue;
+                }
+            }
+        };
+
+        let smk_nama_raw = ambil_kolom(&record, &indeks, "jurusan_smk");
+        let jurusan_smk = if smk_nama_raw.is_empty() {
+            None
+        } else {
+            Some(smk_nama_raw.to_string())
+        };
+
+        let kode_mapel_1 = ambil_kolom(&record, &indeks, "kode_mapel_1").to_string();
+        let k2_raw = ambil_kolom(&record, &indeks, "kode_mapel_2");
+        let kode_mapel_2 = if k2_raw.is_empty() {
+            None
+        } else {
+            Some(k2_raw.to_string())
+        };
+
+        let bobot_mapel_1 = ambil_kolom(&record, &indeks, "bobot_mapel_1").to_string();
+        let b2_raw = ambil_kolom(&record, &indeks, "bobot_mapel_2");
+        let bobot_mapel_2 = if b2_raw.is_empty() {
+            "0,00".to_string()
+        } else {
+            b2_raw.to_string()
+        };
+        let bobot_prestasi = ambil_kolom(&record, &indeks, "bobot_prestasi").to_string();
+
+        let tka_raw = ambil_kolom(&record, &indeks, "gunakan_validator_tka");
+        let gunakan_validator_tka = match parse_bool_opsional(tka_raw, "gunakan_validator_tka", false) {
+            Ok(v) => v,
+            Err(pesan) => {
+                galat.push(GalatBarisCsv { nomor_baris, pesan });
+                continue;
+            }
+        };
+
+        let p1_raw = ambil_kolom(&record, &indeks, "predikat_tka_mapel_1");
+        let predikat_tka_mapel_1 = if p1_raw.is_empty() {
+            PredikatTka::NonPrasyarat
+        } else {
+            match PredikatTka::dari_str(p1_raw) {
+                Some(p) => p,
+                None => {
+                    galat.push(GalatBarisCsv {
+                        nomor_baris,
+                        pesan: format!("Nilai 'predikat_tka_mapel_1' (\"{p1_raw}\") tidak dikenali."),
+                    });
+                    continue;
+                }
+            }
+        };
+
+        let p2_raw = ambil_kolom(&record, &indeks, "predikat_tka_mapel_2");
+        let predikat_tka_mapel_2 = if p2_raw.is_empty() {
+            PredikatTka::NonPrasyarat
+        } else {
+            match PredikatTka::dari_str(p2_raw) {
+                Some(p) => p,
+                None => {
+                    galat.push(GalatBarisCsv {
+                        nomor_baris,
+                        pesan: format!("Nilai 'predikat_tka_mapel_2' (\"{p2_raw}\") tidak dikenali."),
+                    });
+                    continue;
+                }
+            }
+        };
+
+        let status_raw = ambil_kolom(&record, &indeks, "status");
+        let status = match status_raw.trim().to_ascii_lowercase().as_str() {
+            "" | "aktif" | "true" | "1" | "ya" => StatusPemetaan::Aktif,
+            "nonaktif" | "false" | "0" | "tidak" => StatusPemetaan::Nonaktif,
+            other => {
+                galat.push(GalatBarisCsv {
+                    nomor_baris,
+                    pesan: format!(
+                        "Nilai 'status' (\"{other}\") tidak valid; gunakan aktif atau nonaktif."
+                    ),
+                });
+                continue;
+            }
+        };
+
+        let catatan_raw = ambil_kolom(&record, &indeks, "catatan");
+        let catatan = if catatan_raw.is_empty() {
+            None
+        } else {
+            Some(catatan_raw.to_string())
+        };
+
+        let input = PemetaanInput {
+            program_studi_id: None,
+            kode_prodi: kode_prodi.clone(),
+            jenis_sekolah,
+            kurikulum_sma,
+            jurusan_sma,
+            jurusan_smk_id,
+            jurusan_smk: jurusan_smk.clone(),
+            kode_mapel_1,
+            kode_mapel_2,
+            gunakan_validator_tka,
+            predikat_tka_mapel_1,
+            predikat_tka_mapel_2,
+            bobot_mapel_1,
+            bobot_mapel_2,
+            bobot_prestasi,
+            status,
+            catatan,
+        };
+
+        if let Err(rincian) = validasi_pemetaan(&input) {
+            for msg in rincian {
+                galat.push(GalatBarisCsv {
+                    nomor_baris,
+                    pesan: msg,
+                });
+            }
+            continue;
+        }
+
+        let smk_key = jurusan_smk_id
+            .map(|id| format!("id:{id}"))
+            .unwrap_or_else(|| {
+                jurusan_smk
+                    .as_deref()
+                    .map(|s| format!("nm:{}", s.trim().to_ascii_lowercase()))
+                    .unwrap_or_default()
+            });
+        let dup_key = (
+            kode_prodi.trim().to_ascii_uppercase(),
+            jenis_sekolah.as_str().to_string(),
+            kurikulum_sma.map(|k| k.as_str().to_string()).unwrap_or_default(),
+            jurusan_sma.map(|j| j.as_str().to_string()).unwrap_or_default(),
+            smk_key,
+        );
+        if !jalur_terlihat.insert(dup_key) {
+            galat.push(GalatBarisCsv {
+                nomor_baris,
+                pesan: format!(
+                    "Baris jalur untuk prodi \"{}\" duplikat di dalam berkas CSV.",
+                    kode_prodi
+                ),
+            });
+            continue;
+        }
+
+        valid.push(input);
+    }
+
+    if valid.is_empty() && galat.is_empty() {
+        galat.push(GalatBarisCsv {
+            nomor_baris: 2,
+            pesan: "Tidak ada baris data pemetaan pada berkas CSV.".to_string(),
+        });
+    }
+
+    HasilParseCsv { valid, galat }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -517,5 +866,34 @@ mod tests {
             .galat
             .iter()
             .any(|g| g.pesan.contains("batas maksimal")));
+    }
+
+    #[test]
+    fn test_parse_csv_pemetaan_valid_dan_duplikat() {
+        let csv = "\u{feff}kode_prodi;jenis_sekolah;kurikulum_sma;jurusan_sma;jurusan_smk_id;jurusan_smk;kode_mapel_1;kode_mapel_2;bobot_mapel_1;bobot_mapel_2;bobot_prestasi;gunakan_validator_tka;predikat_tka_mapel_1;predikat_tka_mapel_2;status;catatan\n\
+                   711071;SMA;kurtilas;IPA;;;MAT-L;FIS;25,00;15,00;10,00;true;baik;istimewa;aktif;Jalur IPA\n\
+                   711071;SMA;kurikulum_merdeka;;;;MAT-L;;40,00;;10,00;false;;;aktif;\n\
+                   711071;SMK;;;1;;MAT-L;FIS;30,00;10,00;10,00;false;;;nonaktif;SMK ID 1\n\
+                   711071;SMK;;;1;;MAT-L;FIS;30,00;10,00;10,00;false;;;aktif;Duplikat\n";
+        let hasil = parse_csv_pemetaan(csv);
+        assert_eq!(hasil.valid.len(), 3);
+        assert_eq!(hasil.valid[0].predikat_tka_mapel_1, PredikatTka::Baik);
+        assert_eq!(hasil.valid[0].predikat_tka_mapel_2, PredikatTka::Istimewa);
+        assert_eq!(hasil.valid[1].bobot_mapel_2, "0,00");
+        assert_eq!(hasil.valid[2].jurusan_smk_id, Some(1));
+        assert_eq!(hasil.valid[2].status, StatusPemetaan::Nonaktif);
+        assert_eq!(hasil.galat.len(), 1);
+        assert_eq!(hasil.galat[0].nomor_baris, 5);
+        assert!(hasil.galat[0].pesan.contains("duplikat"));
+    }
+
+    #[test]
+    fn test_parse_csv_pemetaan_tolak_bobot_tidak_50() {
+        let csv = "kode_prodi,jenis_sekolah,kurikulum_sma,jurusan_sma,kode_mapel_1,kode_mapel_2,bobot_mapel_1,bobot_mapel_2,bobot_prestasi\n\
+                   711071,SMA,kurtilas,IPA,MAT-L,FIS,30.00,20.00,10.00\n";
+        let hasil = parse_csv_pemetaan(csv);
+        assert!(hasil.valid.is_empty());
+        assert!(!hasil.galat.is_empty());
+        assert!(hasil.galat[0].pesan.contains("50,00%"));
     }
 }

@@ -20,6 +20,8 @@ pub fn build_api_router() -> Router<AppState> {
         .route("/auth/me", get(auth::me))
         // Pemetaan & Riwayat
         .route("/pemetaan/batch", post(pemetaan::upsert_pemetaan_batch))
+        .route("/pemetaan/import", post(pemetaan::import_pemetaan))
+        .route("/pemetaan/template.csv", get(pemetaan::template_pemetaan))
         .route(
             "/pemetaan",
             get(pemetaan::list_pemetaan).post(pemetaan::create_pemetaan),

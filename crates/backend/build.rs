@@ -29,7 +29,6 @@ fn main() {
             continue;
         }
 
-        let _ = fs::remove_dir_all(profile_dir.join("incremental"));
         let deps_dir = profile_dir.join("deps");
 
         if profile == "debug" {

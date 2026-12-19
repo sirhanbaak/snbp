@@ -20,15 +20,23 @@ csv = "1.3"
 
 [profile.dev]
 debug = 0
-incremental = false
+incremental = true
 
 [profile.dev.package."*"]
 debug = 0
 
 [profile.test]
 debug = 0
-incremental = false
+incremental = true
 
 [profile.release]
 debug = false
 strip = "debuginfo"
+
+# Profil khusus build lokal berulang (mis. `trunk build --release` sebelum E2E di mesin
+# pengembang): identik dengan `release`, tetapi mengaktifkan cache inkremental sehingga
+# rebuild setelah mengubah 1 file jauh lebih cepat. Build produksi/Vercel tetap memakai
+# `[profile.release]` tanpa overhead incremental.
+[profile.release-fast]
+inherits = "release"
+incremental = true

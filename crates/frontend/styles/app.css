@@ -869,8 +869,10 @@ textarea {
 .dropdown-trigger-placeholder {
   display: inline-flex;
   align-items: center;
+  flex-wrap: nowrap;
   gap: 8px;
   min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -879,6 +881,22 @@ textarea {
 .dropdown-trigger-text {
   font-weight: 500;
   color: var(--color-ink-primary);
+}
+
+.dropdown-trigger-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dropdown-trigger-badge,
+.dropdown-option-badge {
+  font-size: 0.7rem;
+  padding: 2px 8px;
+  line-height: 1.25;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .dropdown-trigger:disabled .dropdown-trigger-text {
@@ -1037,6 +1055,7 @@ textarea {
   color: var(--color-ink-primary);
   font-size: 0.875rem;
   line-height: 1.35;
+  white-space: nowrap;
   text-align: left;
   cursor: pointer;
   display: flex;
@@ -1074,12 +1093,16 @@ textarea {
   min-width: 0;
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 8px;
 }
 
 .dropdown-option-label {
-  word-break: break-word;
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .dropdown-option-hint {
@@ -1090,6 +1113,8 @@ textarea {
   background: var(--color-surface-subtle);
   border: 1px solid var(--color-border-hairline);
   color: var(--color-ink-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .dropdown-option-check {

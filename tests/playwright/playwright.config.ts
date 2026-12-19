@@ -29,6 +29,7 @@ export default defineConfig({
       PORT: '28080',
       APP_BASE_URL: 'http://127.0.0.1:28080',
       ALLOW_MOCK_OAUTH: 'true',
+      AUTH_RATE_LIMIT_MAX: '200',
       SUPABASE_DB_SCHEMA: 'e2e_snbp_test',
       FRONTEND_DIST_DIR: distDir,
     },

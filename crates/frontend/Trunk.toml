@@ -2,3 +2,13 @@
 target = "index.html"
 dist = "dist"
 public_url = "/"
+
+[serve]
+addresses = ["127.0.0.1"]
+port = 8081
+open = false
+disable_csp = true
+
+[[proxy]]
+backend = "http://127.0.0.1:8080/api/"
+no_system_proxy = true

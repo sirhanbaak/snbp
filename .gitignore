@@ -1,11 +1,11 @@
 .env
+.env.*
+!.env.example
 target/
 crates/frontend/dist/
+crates/frontend/dist-dev/
 node_modules/
 tests/playwright/test-results/
 tests/playwright/playwright-report/
 .superpowers/
 .vercel/
-
-.vercel
-.env*

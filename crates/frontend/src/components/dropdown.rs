@@ -8,12 +8,19 @@ pub enum DropdownDot {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DropdownBadge {
+    pub text: String,
+    pub class: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DropdownOption {
     pub value: String,
     pub label: String,
     pub hint: Option<String>,
     pub disabled: bool,
     pub dot: Option<DropdownDot>,
+    pub badge: Option<DropdownBadge>,
 }
 
 impl DropdownOption {
@@ -24,6 +31,7 @@ impl DropdownOption {
             hint: None,
             disabled: false,
             dot: None,
+            badge: None,
         }
     }
 
@@ -42,6 +50,17 @@ impl DropdownOption {
 
     pub fn with_dot(mut self, dot: DropdownDot) -> Self {
         self.dot = Some(dot);
+        self
+    }
+
+    pub fn with_badge(mut self, text: impl Into<String>, class: impl Into<String>) -> Self {
+        let t = text.into();
+        if !t.is_empty() {
+            self.badge = Some(DropdownBadge {
+                text: t,
+                class: class.into(),
+            });
+        }
         self
     }
 }
@@ -115,6 +134,9 @@ pub fn DropdownSelect(
                     || o.hint
                         .as_deref()
                         .is_some_and(|h| h.to_lowercase().contains(&q))
+                    || o.badge
+                        .as_ref()
+                        .is_some_and(|b| b.text.to_lowercase().contains(&q))
             })
             .collect::<Vec<_>>()
     });
@@ -373,11 +395,15 @@ pub fn DropdownSelect(
                                 DropdownDot::Nonaktif => "dropdown-dot dropdown-dot-nonaktif",
                             });
                             let lbl = opt.label;
+                            let badge = opt.badge;
                             let is_empty_choice = opt.value.is_empty() && !highlight_active;
                             view! {
                                 <span class=if is_empty_choice { "dropdown-trigger-placeholder" } else { "dropdown-trigger-text" }>
                                     {dot_cls.map(|c| view! { <span class=c aria-hidden="true"></span> })}
-                                    <span>{lbl}</span>
+                                    <span class="dropdown-trigger-label">{lbl}</span>
+                                    {badge.map(|b| view! {
+                                        <span class=format!("dropdown-trigger-badge {}", b.class)>{b.text}</span>
+                                    })}
                                 </span>
                             }.into_any()
                         }
@@ -493,7 +519,12 @@ pub fn DropdownSelect(
                         >
                             <For
                                 each=move || filtered_options.get().into_iter().enumerate()
-                                key=|(_, opt)| format!("{}::{}", opt.value, opt.disabled)
+                                key=|(_, opt)| format!(
+                                    "{}::{}::{}",
+                                    opt.value,
+                                    opt.disabled,
+                                    opt.badge.as_ref().map(|b| b.text.as_str()).unwrap_or("")
+                                )
                                 children=move |(idx, opt)| {
                                     let opt_value = opt.value.clone();
                                     let opt_value_sel = opt.value.clone();
@@ -501,6 +532,7 @@ pub fn DropdownSelect(
                                     let opt_disabled = opt.disabled;
                                     let opt_label = opt.label.clone();
                                     let opt_hint = opt.hint.clone();
+                                    let opt_badge = opt.badge.clone();
                                     let dot_cls = opt.dot.map(|d| match d {
                                         DropdownDot::Aktif => "dropdown-dot dropdown-dot-aktif",
                                         DropdownDot::Nonaktif => "dropdown-dot dropdown-dot-nonaktif",
@@ -545,6 +577,9 @@ pub fn DropdownSelect(
                                             <span class="dropdown-option-main">
                                                 {dot_cls.map(|c| view! { <span class=c aria-hidden="true"></span> })}
                                                 <span class="dropdown-option-label">{opt_label}</span>
+                                                {opt_badge.map(|b| view! {
+                                                    <span class=format!("dropdown-option-badge {}", b.class)>{b.text}</span>
+                                                })}
                                                 {opt_hint.map(|h| view! {
                                                     <span class="dropdown-option-hint">{h}</span>
                                                 })}

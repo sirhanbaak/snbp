@@ -17,7 +17,6 @@ fn main() {
         return;
     };
 
-    let _ = fs::remove_dir_all(target_dir.join("debug").join("incremental"));
     prune_workspace_deps(&target_dir.join("debug").join("deps"), WORKSPACE_PREFIXES);
 
     let wasm_root = target_dir.join("wasm32-unknown-unknown");
@@ -26,17 +25,16 @@ fn main() {
             for entry in entries.flatten() {
                 let profile_dir = entry.path();
                 if profile_dir.is_dir() {
-                    let _ = fs::remove_dir_all(profile_dir.join("incremental"));
                     prune_workspace_deps(&profile_dir.join("deps"), WORKSPACE_PREFIXES);
                 }
             }
         }
     }
 
-    if env::var("PROFILE").as_deref() == Ok("release") {
-        let _ = fs::remove_dir_all(wasm_root.join("debug"));
-        let _ = fs::remove_dir_all(target_dir.join("wasm-bindgen").join("debug"));
-    }
+    // Catatan: cache `wasm32-unknown-unknown/debug` dan `wasm-bindgen/debug` sengaja TIDAK
+    // dihapus saat PROFILE=release. Menghapusnya membuat setiap `trunk build --release`
+    // memaksa build dev berikutnya menjadi cold build (~7 menit). Pembersihan disk
+    // dilakukan manual lewat `scripts/clean-target.ps1 -Full` saat benar-benar diperlukan.
 }
 
 fn find_target_dir() -> Option<PathBuf> {

@@ -197,6 +197,15 @@ pub async fn delete_pemetaan(id: Uuid) -> Result<(), ClientError> {
     send_empty(Method::DELETE, &format!("/api/pemetaan/{id}")).await
 }
 
+pub async fn import_pemetaan(isi_csv: String) -> Result<ImporReferensiResponse, ClientError> {
+    send_json(
+        Method::POST,
+        "/api/pemetaan/import",
+        Some(&ImporReferensiRequest { isi_csv }),
+    )
+    .await
+}
+
 pub async fn list_fakultas(aktif_only: bool) -> Result<Vec<FakultasDto>, ClientError> {
     let url = if aktif_only {
         "/api/referensi/fakultas?aktif_only=true"

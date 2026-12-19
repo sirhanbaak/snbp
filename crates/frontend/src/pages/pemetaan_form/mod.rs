@@ -14,8 +14,8 @@ use rust_decimal::Decimal;
 use shared::{
     format_bobot_id, format_jalur_sekolah, hitung_total_bobot, mapel_cocok_untuk_jalur,
     parse_bobot_desimal, validasi_pemetaan, JenisSekolah, JurusanSma, KurikulumSma,
-    MataPelajaranDto, PemetaanBatchRequest, PemetaanInput, PredikatTka, StatusPemetaan,
-    StatusTkaMapel, DAFTAR_JURUSAN_SMK,
+    MataPelajaranDto, PemetaanBatchRequest, PemetaanDto, PemetaanInput, PredikatTka,
+    StatusPemetaan, StatusTkaMapel, DAFTAR_JURUSAN_SMK,
 };
 use track_selector::TrackSelectorStep;
 use types::{
@@ -50,6 +50,13 @@ fn bangun_opsi_mapel(
             format!("{} — {}{}", m.kode_mapel, m.nama_mapel, suffix),
         )
         .with_disabled(is_dup);
+        opt = match m.status_tka {
+            StatusTkaMapel::MapelTkaWajib => opt.with_badge("TKA-Wajib", "badge badge-tka-wajib"),
+            StatusTkaMapel::MapelTkaPilihan => {
+                opt.with_badge("TKA-Pilihan", "badge badge-tka-pilihan")
+            }
+            StatusTkaMapel::BukanMapelTka => opt,
+        };
         if is_dup {
             opt = opt.with_hint(dup_hint);
         }
@@ -407,22 +414,38 @@ pub fn PemetaanFormPage() -> impl IntoView {
             return;
         }
         let id_opt = edit_id.get();
-        let has_refs = daftar_prodi.with_untracked(|v| !v.is_empty())
-            && daftar_mapel.with_untracked(|v| !v.is_empty())
-            && daftar_jurusan_smk.with_untracked(|v| !v.is_empty());
 
-        if id_opt.is_some() || !has_refs {
-            sedang_memuat.set(true);
+        let cached_prodi = ctx.cache_prodi.get_untracked();
+        let cached_mapel = ctx.cache_mapel.get_untracked();
+        let cached_smk = ctx.cache_jurusan_smk.get_untracked();
+
+        let need_prodi = cached_prodi.is_none();
+        let need_mapel = cached_mapel.is_none();
+        let need_smk = cached_smk.is_none();
+
+        if let Some(p) = cached_prodi {
+            let _ = daftar_prodi.try_set(p);
+        }
+        if let Some(m) = cached_mapel {
+            let _ = daftar_mapel.try_set(m);
+        }
+        if let Some(smk) = cached_smk {
+            let _ = daftar_jurusan_smk.try_set(smk);
         }
 
-        let remaining_refs = std::rc::Rc::new(std::cell::Cell::new(
-            if id_opt.is_none() && !has_refs {
-                3usize
-            } else {
-                0usize
-            },
-        ));
-        let dec_ref = move |rem: &std::rc::Rc<std::cell::Cell<usize>>| {
+        let missing_refs = (need_prodi as usize) + (need_mapel as usize) + (need_smk as usize);
+        let cache_hit = id_opt.and_then(|id| {
+            ctx.cache_pemetaan
+                .get_untracked()
+                .and_then(|list| list.into_iter().find(|item| item.id == id))
+        });
+        let need_blocking_get = id_opt.is_some() && cache_hit.is_none();
+        let blocking_count = missing_refs + usize::from(need_blocking_get);
+
+        sedang_memuat.set(blocking_count > 0);
+
+        let remaining_blocking = std::rc::Rc::new(std::cell::Cell::new(blocking_count));
+        let dec_blocking = move |rem: &std::rc::Rc<std::cell::Cell<usize>>| {
             let cur = rem.get();
             if cur > 0 {
                 let next = cur - 1;
@@ -433,60 +456,121 @@ pub fn PemetaanFormPage() -> impl IntoView {
             }
         };
 
-        let rem1 = remaining_refs.clone();
-        spawn_local(async move {
-            if let Ok(p) = api::list_prodi(false).await {
-                let _ = ctx.cache_prodi.try_set(Some(p.clone()));
-                let _ = daftar_prodi.try_set(p);
-            }
-            dec_ref(&rem1);
-        });
-
-        let rem2 = remaining_refs.clone();
-        spawn_local(async move {
-            if let Ok(m) = api::list_mapel(false).await {
-                let _ = ctx.cache_mapel.try_set(Some(m.clone()));
-                let _ = daftar_mapel.try_set(m);
-            }
-            dec_ref(&rem2);
-        });
-
-        let rem3 = remaining_refs;
-        spawn_local(async move {
-            if let Ok(smk) = api::list_jurusan_smk(false).await {
-                let _ = ctx.cache_jurusan_smk.try_set(Some(smk.clone()));
-                let _ = daftar_jurusan_smk.try_set(smk);
-            }
-            dec_ref(&rem3);
-        });
-
-        if let Some(id) = id_opt {
+        if need_prodi {
+            let rem = remaining_blocking.clone();
             spawn_local(async move {
-                match api::get_pemetaan(id).await {
-                    Ok(existing) => {
-                        let kode_p = existing.kode_prodi.clone();
-                        kode_prodi_str.set(kode_p.clone());
-                        if let Ok(items) =
-                            api::list_pemetaan("", &kode_p, "", "semua", "semua").await
-                        {
-                            let drafts: Vec<DrafJalur> =
-                                items.iter().map(DrafJalur::from_dto).collect();
-                            draf_jalur.set(drafts);
+                if let Ok(p) = api::list_prodi(false).await {
+                    let _ = ctx.cache_prodi.try_set(Some(p.clone()));
+                    let _ = daftar_prodi.try_set(p);
+                }
+                dec_blocking(&rem);
+            });
+        }
+
+        if need_mapel {
+            let rem = remaining_blocking.clone();
+            spawn_local(async move {
+                if let Ok(m) = api::list_mapel(false).await {
+                    let _ = ctx.cache_mapel.try_set(Some(m.clone()));
+                    let _ = daftar_mapel.try_set(m);
+                }
+                dec_blocking(&rem);
+            });
+        }
+
+        if need_smk {
+            let rem = remaining_blocking.clone();
+            spawn_local(async move {
+                if let Ok(smk) = api::list_jurusan_smk(false).await {
+                    let _ = ctx.cache_jurusan_smk.try_set(Some(smk.clone()));
+                    let _ = daftar_jurusan_smk.try_set(smk);
+                }
+                dec_blocking(&rem);
+            });
+        }
+
+        let merge_jalur_saudara = move |items: Vec<PemetaanDto>, expected_kode: &str| {
+            if !kode_prodi_str
+                .get_untracked()
+                .trim()
+                .eq_ignore_ascii_case(expected_kode)
+            {
+                return;
+            }
+            let loaded: Vec<DrafJalur> = items.iter().map(DrafJalur::from_dto).collect();
+            let _ = draf_jalur.try_update(|list| {
+                for from_db in &loaded {
+                    if let Some(existing_local) = list.iter_mut().find(|d| d.jalur == from_db.jalur)
+                    {
+                        if existing_local.existing_id.is_none() {
+                            existing_local.existing_id = from_db.existing_id;
                         }
-                        fokus_ke_jalur.run(JalurKey {
-                            jenis_sekolah: existing.jenis_sekolah,
-                            kurikulum_sma: existing.kurikulum_sma,
-                            jurusan_sma: existing.jurusan_sma,
-                            jurusan_smk_id: existing.jurusan_smk_id,
-                            jurusan_smk: existing.jurusan_smk,
-                        });
-                    }
-                    Err(e) => {
-                        galat_server.set(vec![e.ringkasan()]);
+                    } else {
+                        list.push(from_db.clone());
                     }
                 }
-                let _ = sedang_memuat.try_set(false);
             });
+        };
+
+        if let Some(id) = id_opt {
+            galat_server.set(Vec::new());
+            if let Some(existing) = cache_hit {
+                let kode_p = existing.kode_prodi.clone();
+                kode_prodi_str.set(kode_p.clone());
+                let cached_drafts: Vec<DrafJalur> = ctx
+                    .cache_pemetaan
+                    .get_untracked()
+                    .unwrap_or_default()
+                    .iter()
+                    .filter(|item| item.kode_prodi.eq_ignore_ascii_case(&kode_p))
+                    .map(DrafJalur::from_dto)
+                    .collect();
+                draf_jalur.set(cached_drafts);
+                fokus_ke_jalur.run(JalurKey {
+                    jenis_sekolah: existing.jenis_sekolah,
+                    kurikulum_sma: existing.kurikulum_sma,
+                    jurusan_sma: existing.jurusan_sma,
+                    jurusan_smk_id: existing.jurusan_smk_id,
+                    jurusan_smk: existing.jurusan_smk,
+                });
+
+                spawn_local(async move {
+                    if let Ok(items) =
+                        api::list_pemetaan("", &kode_p, "", "semua", "semua").await
+                    {
+                        merge_jalur_saudara(items, &kode_p);
+                    }
+                });
+            } else {
+                let rem = remaining_blocking;
+                spawn_local(async move {
+                    match api::get_pemetaan(id).await {
+                        Ok(existing) => {
+                            let kode_p = existing.kode_prodi.clone();
+                            kode_prodi_str.set(kode_p.clone());
+                            draf_jalur.set(vec![DrafJalur::from_dto(&existing)]);
+                            fokus_ke_jalur.run(JalurKey {
+                                jenis_sekolah: existing.jenis_sekolah,
+                                kurikulum_sma: existing.kurikulum_sma,
+                                jurusan_sma: existing.jurusan_sma,
+                                jurusan_smk_id: existing.jurusan_smk_id,
+                                jurusan_smk: existing.jurusan_smk,
+                            });
+                            dec_blocking(&rem);
+
+                            if let Ok(items) =
+                                api::list_pemetaan("", &kode_p, "", "semua", "semua").await
+                            {
+                                merge_jalur_saudara(items, &kode_p);
+                            }
+                        }
+                        Err(e) => {
+                            let _ = galat_server.try_set(vec![e.ringkasan()]);
+                            dec_blocking(&rem);
+                        }
+                    }
+                });
+            }
         }
     });
 

@@ -191,17 +191,20 @@ impl FromRequestParts<AppState> for PenggunaTerautentikasi {
             return Ok(PenggunaTerautentikasi(cached_user));
         }
 
-        let row = sqlx::query(
-            "SELECT p.id, p.nip, p.email, p.nama, p.peran, p.fakultas_id,
-                    f.nama_fakultas, f.kode_fakultas,
-                    p.aktif, p.is_contoh, s.kedaluwarsa_pada
-             FROM sesi_pengguna s
-             JOIN pengguna p ON p.id = s.pengguna_id
-             LEFT JOIN fakultas f ON f.fakultas_id = p.fakultas_id
-             WHERE s.token_hash = $1 AND s.dicabut = FALSE",
-        )
-        .bind(&token_hash)
-        .fetch_optional(&state.pool)
+        let row = crate::db::retry_read_once("cek_sesi_pengguna", || async {
+            sqlx::query(
+                "SELECT p.id, p.nip, p.email, p.nama, p.peran, p.fakultas_id,
+                        f.nama_fakultas, f.kode_fakultas,
+                        p.aktif, p.is_contoh, s.kedaluwarsa_pada
+                 FROM sesi_pengguna s
+                 JOIN pengguna p ON p.id = s.pengguna_id
+                 LEFT JOIN fakultas f ON f.fakultas_id = p.fakultas_id
+                 WHERE s.token_hash = $1 AND s.dicabut = FALSE",
+            )
+            .bind(&token_hash)
+            .fetch_optional(&state.pool)
+            .await
+        })
         .await?;
 
         let Some(row) = row else {

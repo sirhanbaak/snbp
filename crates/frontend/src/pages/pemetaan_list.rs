@@ -8,11 +8,13 @@ use leptos::task::spawn_local;
 use leptos_router::components::A;
 use rust_decimal::Decimal;
 use shared::{
-    format_bobot_id, format_jalur_sekolah, JenisSekolah, JurusanSmkDto, PemetaanDto,
-    StatusPemetaan, ToggleStatusRequest, DAFTAR_JURUSAN_SMK,
+    format_bobot_id, format_jalur_sekolah, parse_csv_pemetaan, JenisSekolah, JurusanSmkDto,
+    PemetaanDto, Peran, StatusPemetaan, StatusTkaMapel, ToggleStatusRequest, DAFTAR_JURUSAN_SMK,
 };
 use std::collections::HashSet;
 use uuid::Uuid;
+use wasm_bindgen::JsCast;
+use wasm_bindgen_futures::JsFuture;
 
 fn format_waktu(dt: chrono::DateTime<chrono::Utc>) -> String {
     let wib = dt + chrono::Duration::hours(7);
@@ -81,6 +83,15 @@ pub fn PemetaanListPage() -> impl IntoView {
 
     let target_hapus = RwSignal::new(Option::<PemetaanDto>::None);
     let request_seq = RwSignal::new(0u64);
+    let is_admin = move || {
+        ctx.user
+            .get()
+            .is_some_and(|u| u.peran == Peran::Administrator)
+    };
+    let tampil_impor = RwSignal::new(false);
+    let isi_csv = RwSignal::new(String::new());
+    let sedang_impor = RwSignal::new(false);
+    let galat_impor = RwSignal::new(Vec::<String>::new());
 
     let muat_pemetaan = Callback::new(move |_: ()| {
         let seq = request_seq.get_untracked().wrapping_add(1);
@@ -204,6 +215,57 @@ pub fn PemetaanListPage() -> impl IntoView {
         }
     });
 
+    let pratinjau_csv = Memo::new(move |_| {
+        let raw = isi_csv.get();
+        if raw.trim().is_empty() {
+            None
+        } else {
+            Some(parse_csv_pemetaan(&raw))
+        }
+    });
+
+    let on_file_change = move |ev: web_sys::Event| {
+        let Some(target) = ev.target() else { return };
+        let Ok(input_el) = target.dyn_into::<web_sys::HtmlInputElement>() else { return };
+        let Some(files) = input_el.files() else { return };
+        let Some(file) = files.get(0) else { return };
+        spawn_local(async move {
+            if let Ok(val) = JsFuture::from(file.text()).await {
+                if let Some(txt) = val.as_string() {
+                    isi_csv.set(txt);
+                    galat_impor.set(Vec::new());
+                }
+            }
+        });
+    };
+
+    let on_impor = move |_| {
+        let raw = isi_csv.get_untracked();
+        if raw.trim().is_empty() || sedang_impor.get_untracked() {
+            return;
+        }
+        sedang_impor.set(true);
+        galat_impor.set(Vec::new());
+        spawn_local(async move {
+            match api::import_pemetaan(raw).await {
+                Ok(res) => {
+                    let _ = ctx.cache_pemetaan.try_set(None);
+                    let _ = ctx.cache_riwayat.try_set(None);
+                    ctx.push_toast(JenisToast::Sukses, res.pesan);
+                    isi_csv.set(String::new());
+                    tampil_impor.set(false);
+                    muat_pemetaan.run(());
+                }
+                Err(e) => {
+                    let mut list = vec![e.pesan];
+                    list.extend(e.rincian);
+                    galat_impor.set(list);
+                }
+            }
+            sedang_impor.set(false);
+        });
+    };
+
     view! {
         <div>
             <div class="page-header">
@@ -214,6 +276,22 @@ pub fn PemetaanListPage() -> impl IntoView {
                     </p>
                 </div>
                 <div class="page-header-actions">
+                    <Show when=is_admin>
+                        <button
+                            type="button"
+                            id="btn-toggle-impor-pemetaan"
+                            class="btn btn-secondary"
+                            aria-expanded=move || if tampil_impor.get() { "true" } else { "false" }
+                            on:click=move |_| tampil_impor.update(|v| *v = !*v)
+                        >
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                                <polyline points="17 8 12 3 7 8"></polyline>
+                                <line x1="12" y1="3" x2="12" y2="15"></line>
+                            </svg>
+                            "Impor CSV"
+                        </button>
+                    </Show>
                     <A href="/cetak" attr:class="btn btn-secondary">
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <polyline points="6 9 6 2 18 2 18 9"></polyline>
@@ -227,6 +305,92 @@ pub fn PemetaanListPage() -> impl IntoView {
                     </A>
                 </div>
             </div>
+
+            <Show when=move || is_admin() && tampil_impor.get()>
+                <section class="panel" style="margin-bottom: 16px;" aria-label="Impor pemetaan CSV">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+                        <h2 class="section-title" style="margin:0;">"Impor Pemetaan Mata Pelajaran (CSV)"</h2>
+                        <a href="/api/pemetaan/template.csv" download="templat_pemetaan_snbp.csv" class="btn btn-secondary btn-sm">
+                            "Unduh Templat CSV"
+                        </a>
+                    </div>
+                    <p class="field-hint" style="margin:0 0 12px;">
+                        "Unggah berkas .csv (pemisah koma atau titik koma) atau tempel teks CSV. Total bobot tiap baris wajib tepat 50,00% dan program studi harus sesuai kewenangan fakultas Anda."
+                    </p>
+                    <div class="form-field" style="margin-bottom: 10px;">
+                        <label class="field-label" for="csv-pemetaan-file">"Pilih Berkas CSV"</label>
+                        <input id="csv-pemetaan-file" type="file" class="file-input" accept=".csv,text/csv" on:change=on_file_change />
+                    </div>
+                    <div class="form-field" style="margin-bottom: 12px;">
+                        <label class="field-label" for="csv-pemetaan-input">"Isi CSV (Pratinjau)"</label>
+                        <textarea
+                            id="csv-pemetaan-input"
+                            class="textarea mono"
+                            placeholder="kode_prodi,jenis_sekolah,kurikulum_sma,jurusan_sma,jurusan_smk_id,jurusan_smk,kode_mapel_1,kode_mapel_2,bobot_mapel_1,bobot_mapel_2,bobot_prestasi,gunakan_validator_tka,predikat_tka_mapel_1,predikat_tka_mapel_2,status,catatan"
+                            prop:value=move || isi_csv.get()
+                            on:input=move |ev| isi_csv.set(event_target_value(&ev))
+                        ></textarea>
+                    </div>
+
+                    {move || pratinjau_csv.get().map(|hasil| {
+                        let valid_n = hasil.valid.len();
+                        let err_list = hasil.galat;
+                        if err_list.is_empty() {
+                            view! {
+                                <div class="banner banner-success" style="margin-bottom:12px;">
+                                    <span>{format!("Pratinjau valid: {valid_n} baris pemetaan siap diimpor.")}</span>
+                                </div>
+                            }.into_any()
+                        } else {
+                            view! {
+                                <div class="banner banner-danger" style="margin-bottom:12px;">
+                                    <div>
+                                        <strong>"Pratinjau CSV menemukan kesalahan:"</strong>
+                                        <ul style="margin:6px 0 0 18px; padding:0;">
+                                            {err_list.into_iter().map(|g| view! { <li>{format!("Baris {}: {}", g.nomor_baris, g.pesan)}</li> }).collect_view()}
+                                        </ul>
+                                    </div>
+                                </div>
+                            }.into_any()
+                        }
+                    })}
+
+                    <Show when=move || !galat_impor.get().is_empty()>
+                        <div class="banner banner-danger" role="alert">
+                            <div>
+                                <For each=move || galat_impor.get() key=|s| s.clone() children=move |s| view! { <div>{s}</div> } />
+                            </div>
+                        </div>
+                    </Show>
+
+                    <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                        <button
+                            type="button"
+                            class="btn btn-primary"
+                            disabled=move || {
+                                sedang_impor.get()
+                                    || pratinjau_csv
+                                        .get()
+                                        .is_none_or(|h| !h.galat.is_empty() || h.valid.is_empty())
+                            }
+                            on:click=on_impor
+                        >
+                            {move || if sedang_impor.get() { "Mengimpor..." } else { "Konfirmasi Impor Pemetaan" }}
+                        </button>
+                        <button
+                            type="button"
+                            class="btn btn-secondary"
+                            on:click=move |_| {
+                                isi_csv.set(String::new());
+                                galat_impor.set(Vec::new());
+                                tampil_impor.set(false);
+                            }
+                        >
+                            "Tutup"
+                        </button>
+                    </div>
+                </section>
+            </Show>
 
             <BannerDataContoh tampil=ada_contoh />
 
@@ -427,10 +591,20 @@ pub fn PemetaanListPage() -> impl IntoView {
                             let mapel_filter_opts = Signal::derive(move || {
                                 let mut opts = vec![DropdownOption::new("", "Semua Mata Pelajaran")];
                                 for m in daftar_mapel.get() {
-                                    opts.push(DropdownOption::new(
+                                    let opt = DropdownOption::new(
                                         m.kode_mapel.clone(),
                                         format!("{} — {}", m.kode_mapel, m.nama_mapel),
-                                    ));
+                                    );
+                                    let opt = match m.status_tka {
+                                        StatusTkaMapel::MapelTkaWajib => {
+                                            opt.with_badge("TKA-Wajib", "badge badge-tka-wajib")
+                                        }
+                                        StatusTkaMapel::MapelTkaPilihan => {
+                                            opt.with_badge("TKA-Pilihan", "badge badge-tka-pilihan")
+                                        }
+                                        StatusTkaMapel::BukanMapelTka => opt,
+                                    };
+                                    opts.push(opt);
                                 }
                                 opts
                             });

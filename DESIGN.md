@@ -119,7 +119,7 @@ Seluruh aturan bisnis inti tetap berlaku ketat:
 
 ### Light Mode (Default)
 - **Primary Cobalt (`#1d4ed8` / `#1e40af` hover / `#eff6ff` tint):** Tombol aksi utama (*Masuk dengan NIP*, *Simpan Pemetaan*, *Konfirmasi Impor*), kartu Bento Hero Progres, indikator langkah aktif, segmen Mapel 1, dan ring fokus.
-- **Secondary / Success Mint (`#0f766e` / `#ccfbf1` tint):** Status `Aktif`, indikator total bobot tepat `50,00%`, segmen Prestasi, pill tahun `SNBP 2026`, serta kartu Bento Kurikulum.
+- **Secondary / Success Mint (`#0f766e` / `#ccfbf1` tint):** Status `Aktif`, indikator total bobot tepat `50,00%`, segmen Prestasi, pill tahun `SNBP 2027`, serta kartu Bento Kurikulum.
 - **Violet (`#6d28d9` / `#ede9fe` tint):** Avatar inisial pengguna, badge `Mapel TKA Pilihan`, serta segmen Mapel 2 pada visual split weighting bar.
 - **Warning Amber (`#b45309` / `#fef3c7` tint):** Lencana dan banner `DATA CONTOH`, kartu Bento Validator TKA, serta peringatan bobot belum `50,00%`.
 - **Danger (`#ba1a1a` / `#ffdad6` tint):** Galat validasi input, penolakan autentikasi, serta tombol konfirmasi hapus.
@@ -141,7 +141,7 @@ Seluruh aturan bisnis inti tetap berlaku ketat:
 - **Top-Nav Command Bar (`.topbar`):** Sticky di atas (`min-height: 64px`), berisi logo `SN` + `SNBP UNTAN / Biro Akademik dan Kemahasiswaan`, pill navigasi cepat (`Pemetaan`, `Cetak`, `Riwayat`, `Prodi`), tombol pemicu **Command Palette (`⌘K` / `Ctrl+K`)**, tombol toggle tema Light/Dark, chip pengguna ber-avatar inisial Violet + label peran + nama fakultas, dan tombol **Keluar**.
 - **Bento Sidebar Rail (`aside.sidebar`):** Di desktop (`>= 1024px`) tampil sebagai kartu Bento melayang di kiri (`width: 232px`, `border-radius: 16px`, `box-shadow: var(--shadow-md)`) memuat seluruh menu *Pemetaan* (*Daftar Pemetaan*, *Buat Pemetaan Baru*, *Cetak Matriks*, *Log Perubahan*) serta menu *Administrasi* untuk `Administrator` (*Fakultas*, *Jurusan SMK*, *Program Studi*, *Mata Pelajaran*, *Pengguna*). Di `< 1024px`, beralih menjadi drawer samping.
 - **Mobile (`<= 767px`):** Tabel beralih ke kartu seluler (`.mobile-card-list`) dan navigasi bawah tetap (`.mobile-bottom-nav`) muncul di bagian bawah layar (`Pemetaan`, `Tambah`, `Cetak`, `Riwayat`), disertai padding bawah memadai dan nol *horizontal overflow*.
-- **Halaman Masuk (`/masuk`):** Bingkai Bento penuh (`.login-topbar` dengan badge `SNBP 2026`, `.login-card` terpusat dengan pil `"OTENTIKASI PORTAL"`, tab `NIP + Kata Sandi` / `NIP + PIN`, tombol toggle visibilitas kata sandi, tombol **Masuk dengan Google**, catatan pembatasan pendaftaran mandiri, dan `.login-footer`).
+- **Halaman Masuk (`/masuk`):** Bingkai Bento penuh (`.login-topbar` dengan badge `SNBP 2027`, `.login-card` terpusat dengan pil `"OTENTIKASI PORTAL"`, tab `NIP + Kata Sandi` / `NIP + PIN`, tombol toggle visibilitas kata sandi, tombol **Masuk dengan Google**, catatan pembatasan pendaftaran mandiri, dan `.login-footer`).
 - **Daftar Pemetaan (`/`):** Header aksi + **Bento KPI Grid** 12-kolom (Hero Card Cobalt progres prodi aktif, Kartu Mint Kurikulum Merdeka/K13/SMK, Kartu Amber Validator TKA) + bilah filter + tabel data / kartu mobile lengkap dengan **Visual Split Weighting Bar** 3 segmen (`Mapel 1` Cobalt, `Mapel 2` Violet, `Prestasi` Mint) terhadap batas `50,00%`.
 
 ## Shapes, Elevation & Motion
