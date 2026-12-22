@@ -1,0 +1,34 @@
+<!doctype html>
+<!--
+  Target Trunk khusus pengembangan lokal (dipakai scripts/dev-frontend.ps1 lewat
+  `trunk serve index-dev.html`). Isi berkas ini harus selalu menjadi cermin dari
+  index.html, KECUALI `data-wasm-opt="1"` di sini (produksi: "z").
+  Hasil pengukuran mesin pengembang untuk target ini (profil release-fast):
+
+  | data-wasm-opt | rebuild 1 file | WASM   |
+  |---------------|----------------|--------|
+  | "0" (mati)    | 4,3 dtk        | 10,14 MB |
+  | "1" (dipakai) | 8,3 dtk        | 2,56 MB  |
+  | "2"           | 26,8 dtk       | 2,41 MB  |
+  | "z"           | ~35 dtk        | 2,24 MB  |
+
+  Tanpa atribut ini Trunk tetap menjalankan wasm-opt tingkat -O (±28 dtk).
+  Build produksi (Dockerfile.vercel, AGENTS.md gate) tetap memakai index.html.
+-->
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Portal Pemetaan Mata Pelajaran &amp; Bobot SNBP</title>
+    <link rel="icon" href="data:," />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link data-trunk rel="css" href="styles/app.css" />
+    <link data-trunk rel="rust" data-no-demangle data-wasm-opt="1" />
+  </head>
+  <body></body>
+</html>

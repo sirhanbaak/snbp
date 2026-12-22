@@ -16,6 +16,19 @@ use uuid::Uuid;
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
 
+/// Jeda pencarian sebelum memanggil API (ms). Mencegah satu permintaan per ketikan.
+const DEBOUNCE_PENCARIAN_MS: i32 = 250;
+
+/// Menunggu selama `ms` tanpa menambah dependensi baru.
+async fn tunggu_ms(ms: i32) {
+    let promise = web_sys::js_sys::Promise::new(&mut |resolve, _| {
+        if let Some(win) = web_sys::window() {
+            let _ = win.set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, ms);
+        }
+    });
+    let _ = JsFuture::from(promise).await;
+}
+
 fn format_waktu(dt: chrono::DateTime<chrono::Utc>) -> String {
     let wib = dt + chrono::Duration::hours(7);
     wib.format("%d-%m-%Y %H:%M WIB").to_string()
@@ -83,6 +96,7 @@ pub fn PemetaanListPage() -> impl IntoView {
 
     let target_hapus = RwSignal::new(Option::<PemetaanDto>::None);
     let request_seq = RwSignal::new(0u64);
+    let debounce_cari_seq = RwSignal::new(0u64);
     let is_admin = move || {
         ctx.user
             .get()
@@ -92,6 +106,11 @@ pub fn PemetaanListPage() -> impl IntoView {
     let isi_csv = RwSignal::new(String::new());
     let sedang_impor = RwSignal::new(false);
     let galat_impor = RwSignal::new(Vec::<String>::new());
+
+    let batalkan_debounce_cari = Callback::new(move |_: ()| {
+        let seq = debounce_cari_seq.get_untracked().wrapping_add(1);
+        let _ = debounce_cari_seq.try_set(seq);
+    });
 
     let muat_pemetaan = Callback::new(move |_: ()| {
         let seq = request_seq.get_untracked().wrapping_add(1);
@@ -554,7 +573,14 @@ pub fn PemetaanListPage() -> impl IntoView {
                             prop:value=move || kata_kunci.get()
                             on:input=move |ev| {
                                 kata_kunci.set(event_target_value(&ev));
-                                muat_pemetaan.run(());
+                                let seq = debounce_cari_seq.get_untracked().wrapping_add(1);
+                                let _ = debounce_cari_seq.try_set(seq);
+                                spawn_local(async move {
+                                    tunggu_ms(DEBOUNCE_PENCARIAN_MS).await;
+                                    if debounce_cari_seq.get_untracked() == seq {
+                                        muat_pemetaan.run(());
+                                    }
+                                });
                             }
                         />
                     </div>
@@ -684,6 +710,7 @@ pub fn PemetaanListPage() -> impl IntoView {
                         type="button"
                         class="btn btn-secondary btn-sm"
                         on:click=move |_| {
+                            batalkan_debounce_cari.run(());
                             kata_kunci.set(String::new());
                             filter_prodi.set(String::new());
                             filter_mapel.set(String::new());
@@ -720,6 +747,7 @@ pub fn PemetaanListPage() -> impl IntoView {
                                     type="button"
                                     class="btn btn-secondary"
                                     on:click=move |_| {
+                                        batalkan_debounce_cari.run(());
                                         kata_kunci.set(String::new());
                                         filter_prodi.set(String::new());
                                         filter_mapel.set(String::new());

@@ -1,5 +1,8 @@
 [build]
 target = "index.html"
+# Semua target (index.html produksi maupun index-dev.html untuk pengembangan) menulis
+# berkas HTML bernama sama, supaya `trunk serve` tetap melayani rute `/` dari dist-dev.
+html_output = "index.html"
 dist = "dist"
 public_url = "/"
 
@@ -9,6 +12,26 @@ port = 8081
 open = false
 disable_csp = true
 
+# Pin versi wasm-opt (binaryen) agar hasil build release deterministik. Trunk mengunduh
+# binaryen otomatis ke cache-nya (butuh internet saat build release pertama), karena mode
+# release selalu melewati tahap wasm-opt: `-Oz` untuk `index.html` (produksi) dan `-O1`
+# untuk `index-dev.html` (pengembangan lokal). Lihat docs/alur-kerja-cepat.md §5.
+[tools]
+wasm_opt = "version_123"
+
+# Jangan ikuti redirect dari backend: proxy trunk (reqwest) mempertahankan header Host
+# backend sehingga redirect 307 ke Supabase (mis. /api/auth/google) ditolak Cloudflare
+# dengan 421/403. Dengan no_redirect=true, browser yang mengikuti redirect.
 [[proxy]]
 backend = "http://127.0.0.1:8080/api/"
 no_system_proxy = true
+no_redirect = true
+
+# Setiap selesai build/rebuild, artefak lama di `target/` (berkas `deps` tanpa pasangan
+# `.fingerprint` dan cache `incremental/<crate>-<hash>` lama) dipangkas agar folder tidak
+# menggunung. Hook ini hanya aktif di Windows (di Linux/macOS — termasuk build Docker/Vercel
+# — perintahnya `true` alias tidak melakukan apa-apa).
+[[hooks]]
+stage = "post_build"
+command = "true"
+windows = { command = "powershell", command_arguments = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "..\\..\\scripts\\prune-target.ps1", "-Quiet"] }

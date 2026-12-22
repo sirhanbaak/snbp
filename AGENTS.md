@@ -17,14 +17,19 @@ Gunakan alur **verifikasi bertingkat** agar iterasi pengembangan tetap cepat tan
 - **Full Release Gate** (jalankan **hanya** sebelum commit/push/deploy ke Vercel, setelah perubahan lintas modul besar, atau jika diminta eksplisit):
   1. `cargo clippy --workspace --all-targets -- -D warnings`
   2. `cargo build -p backend --bin backend` (hentikan daemon `backend.exe` dulu jika sedang berjalan)
-  3. `trunk build --release` (di `crates/frontend`)
+  3. `trunk build --release` (di `crates/frontend`; memakai LTO fat + `wasm-opt -Oz` dan pada build pertama mengunduh binaryen, jadi jauh lebih lama daripada rebuild harian — lihat `docs/alur-kerja-cepat.md` §5)
   4. `npx playwright test` (di `tests/playwright`) diikuti `.\target\debug\drop_schema.exe`
   5. `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\clean-target.ps1`
 
 ## 2. Kebijakan Pembersihan `target/`
 
+- **Otomatis setiap rebuild:** hook `post_build` di `crates/frontend/Trunk.toml` menjalankan
+  `scripts/prune-target.ps1 -Quiet` setelah tiap `trunk build`/`trunk serve` selesai. Hook hanya
+  aktif di Windows; di Linux/macOS (termasuk build Docker/Vercel) perintahnya `true` (tanpa efek).
+  Skrip ini hanya membuang yang basi: berkas `deps` tanpa pasangan `.fingerprint` dan folder
+  `incremental/<crate>-<hash>` lama — cache inkremental yang sedang aktif tidak disentuh.
 - **Jangan** menjalankan `scripts/clean-target.ps1` setelah setiap edit kecil karena menghapus folder `incremental/` dan cache debug WASM.
-- Jalankan `scripts/clean-target.ps1` hanya di akhir fase, menjelang commit/deploy, atau saat perlu menghemat ruang disk.
+- Jalankan `scripts/clean-target.ps1` hanya di akhir fase, menjelang commit/deploy, atau saat perlu menghemat ruang disk. Skrip ini mencakup semua profil (`debug`, `release`, `release-fast`, `backend-release`, `wasm32-unknown-unknown/*`); `-Full` menghapus semuanya kecuali `target/debug/drop_schema.exe` yang disimpan ulang.
 
 ## 3. Lingkungan Windows PowerShell 5.1
 

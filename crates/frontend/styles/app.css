@@ -3614,3 +3614,212 @@ textarea {
     animation-duration: 0.01ms !important;
   }
 }
+
+/* ============================================================================
+   Tema Form Admin — "Inlay Fields"
+   Cakupan: formulir tambah/ubah pada halaman khusus admin (Kelola Fakultas,
+   Jurusan SMK, Program Studi, Mata Pelajaran, Pengguna) beserta panel impor
+   CSV-nya. Semua selektor diawali `.form-admin` agar formulir lain (login,
+   pemetaan) tidak berubah.
+
+   Gagasan: label menempel di dalam bidang sehingga label, isi, dan pesan
+   bantuan selalu terbaca tanpa menambah tinggi baris. Bidang memakai isian
+   lembut, sudut 14px, tinggi 56px, dan cincin fokus 4px. Satu-satunya elemen
+   yang menonjol adalah posisi label; sisanya dibuat tenang.
+   ========================================================================== */
+
+.form-admin .form-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px var(--space-md);
+  align-items: start;
+}
+
+/* Bidang yang membawa pesan bantuan mengambil satu baris penuh. */
+.form-admin .form-field:has(.field-hint) {
+  grid-column: 1 / -1;
+}
+
+.form-admin .form-field {
+  position: relative;
+}
+
+.form-admin .form-field > .field-label {
+  position: absolute;
+  top: 7px;
+  left: 14px;
+  right: 38px;
+  z-index: 1;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.15;
+  color: var(--color-ink-secondary);
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color 160ms ease;
+}
+
+.form-admin .form-field:focus-within > .field-label {
+  color: var(--color-primary);
+}
+
+.form-admin .form-field:has(:disabled) > .field-label {
+  color: var(--color-ink-muted);
+}
+
+/* Penanda wajib mengikuti atribut `required` pada kontrol. */
+.form-admin .form-field:has(:required) > .field-label::after {
+  content: " *";
+  color: var(--color-danger);
+}
+
+.form-admin .input,
+.form-admin .select,
+.form-admin .textarea,
+.form-admin .dropdown-trigger {
+  min-height: 58px;
+  padding: 25px 14px 6px;
+  border-radius: 14px;
+  border: 1px solid var(--color-border-hairline);
+  background: var(--color-surface-subtle);
+  color: var(--color-ink-primary);
+  font-size: 0.9375rem;
+  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+
+.form-admin .textarea {
+  min-height: 124px;
+  padding-top: 26px;
+  line-height: 1.5;
+}
+
+.form-admin .input::placeholder,
+.form-admin .textarea::placeholder {
+  color: var(--color-ink-secondary);
+  opacity: 1;
+}
+
+.form-admin .dropdown-trigger--active {
+  border-color: var(--color-primary);
+  background: var(--color-primary-tint);
+}
+
+/* Panel mode sunting berlatar biru muda: bidang dikembalikan ke putih panel
+   agar batas bidang tetap terbaca. */
+.form-admin.is-editing .input,
+.form-admin.is-editing .select,
+.form-admin.is-editing .textarea,
+.form-admin.is-editing .dropdown-trigger {
+  background: var(--color-surface-panel);
+  border-color: var(--color-border-strong);
+}
+
+.form-admin.is-editing .dropdown-trigger--active {
+  background: var(--color-primary-tint);
+  border-color: var(--color-primary);
+}
+
+.form-admin.is-editing .editing-pill {
+  background: var(--color-surface-panel);
+}
+
+.form-admin .input:hover:not(:disabled):not(:focus),
+.form-admin .select:hover:not(:disabled):not(:focus),
+.form-admin .textarea:hover:not(:disabled):not(:focus),
+.form-admin .dropdown-trigger:hover:not(:disabled):not(.open):not(:focus-visible) {
+  border-color: var(--color-border-strong);
+}
+
+.form-admin .input:focus,
+.form-admin .select:focus,
+.form-admin .textarea:focus,
+.form-admin .dropdown-trigger.open,
+.form-admin .dropdown-trigger:focus-visible {
+  outline: none;
+  border-color: var(--color-primary);
+  background: var(--color-surface-panel);
+  box-shadow: 0 0 0 4px var(--color-primary-ring);
+}
+
+/* Bidang terkunci (mis. primary key saat mengubah data) ditandai garis putus. */
+.form-admin .input:disabled,
+.form-admin .select:disabled,
+.form-admin .dropdown-trigger:disabled {
+  background: var(--color-surface-subtle);
+  border-color: var(--color-border-hairline);
+  border-style: dashed;
+  color: var(--color-ink-muted);
+  cursor: not-allowed;
+}
+
+
+/* Bidang unggah berkas (impor CSV) ---------------------------------------- */
+.form-admin .form-field:has(.file-input) > .field-label {
+  position: static;
+  right: auto;
+  font-size: 0.8125rem;
+  color: var(--color-ink-primary);
+  letter-spacing: 0;
+  white-space: normal;
+  overflow: visible;
+}
+
+.form-admin .file-input {
+  width: 100%;
+  min-height: 58px;
+  padding: 10px 12px;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: 14px;
+  background: var(--color-surface-subtle);
+  color: var(--color-ink-secondary);
+  font-size: 0.875rem;
+  cursor: pointer;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.form-admin .file-input:hover {
+  border-color: var(--color-primary);
+  background: var(--color-surface-panel);
+}
+
+.form-admin .file-input:focus-visible {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 4px var(--color-primary-ring);
+}
+
+/* Baris aksi -------------------------------------------------------------- */
+.form-admin-footer {
+  display: flex;
+  flex-direction: row-reverse;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-border-hairline);
+}
+
+.form-admin-footer .btn {
+  min-height: 44px;
+  padding-inline: 22px;
+}
+
+@media (max-width: 767px) {
+  .form-admin .form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .form-admin-footer {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  .form-admin-footer .btn {
+    width: 100%;
+  }
+}
+

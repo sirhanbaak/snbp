@@ -26,8 +26,13 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 COPY migrations ./migrations
 
+# `trunk build --release` memakai `[profile.release]` (LTO fat, satu unit kode, opt-level "s")
+# dan menjalankan wasm-opt -Oz; Trunk mengunduh binaryen sesuai `[tools] wasm_opt` di
+# `crates/frontend/Trunk.toml`, jadi tahap ini butuh akses internet.
 RUN cd crates/frontend && TRUNK_SKIP_VERSION_CHECK=true trunk build --release
-RUN cargo build --release -p backend --bin backend
+# Binary server sengaja memakai `backend-release` (opt-level penuh + panic unwind), bukan
+# `release` yang dioptimasi untuk ukuran WASM.
+RUN cargo build --profile backend-release -p backend --bin backend
 
 FROM debian:bookworm-slim AS runtime
 
@@ -39,7 +44,7 @@ RUN apt-get update \
 
 WORKDIR /app
 
-COPY --from=builder /app/target/release/backend /usr/local/bin/backend
+COPY --from=builder /app/target/backend-release/backend /usr/local/bin/backend
 COPY --from=builder /app/crates/frontend/dist /app/dist
 
 RUN setcap cap_net_bind_service=+ep /usr/local/bin/backend \

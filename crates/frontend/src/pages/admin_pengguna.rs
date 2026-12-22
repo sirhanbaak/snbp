@@ -232,7 +232,7 @@ pub fn AdminPenggunaPage() -> impl IntoView {
                 <BannerDataContoh tampil=ada_contoh />
 
                 <section
-                    class=move || if edit_id.get().is_some() { "panel is-editing" } else { "panel" }
+                    class=move || if edit_id.get().is_some() { "panel form-admin is-editing" } else { "panel form-admin" }
                     style="margin-bottom: 16px;"
                 >
                     <div class="panel-title-row">
@@ -367,7 +367,7 @@ pub fn AdminPenggunaPage() -> impl IntoView {
                                 }
                             </div>
                         </div>
-                        <div style="display:flex; gap:10px; margin-top:16px;">
+                        <div class="form-admin-footer">
                             <button type="submit" class="btn btn-primary" disabled=move || sedang_simpan.get()>
                                 {move || if edit_id.get().is_some() { "Simpan Perubahan" } else { "Tambah Pengguna" }}
                             </button>

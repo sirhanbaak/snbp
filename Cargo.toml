@@ -32,6 +32,23 @@ incremental = true
 [profile.release]
 debug = false
 strip = "debuginfo"
+# Bundel WASM lebih kecil dan waktu muat lebih pendek: satu unit kode + LTO + optimasi ukuran.
+# Profil ini dipakai `trunk build --release` untuk WASM. Binary server memakai
+# `[profile.backend-release]` di bawah, sebab `panic = "abort"` akan mematikan seluruh proses
+# begitu satu task panic (bukan hanya satu koneksi).
+lto = "fat"
+codegen-units = 1
+opt-level = "s"
+panic = "abort"
+
+# Profil binary server (`backend`) untuk produksi/Docker: opt-level penuh, panic unwind agar
+# satu panic hanya menggagalkan satu permintaan, dan LTO tipis agar build Vercel tetap wajar.
+[profile.backend-release]
+inherits = "release"
+opt-level = 3
+codegen-units = 16
+lto = "thin"
+panic = "unwind"
 
 # Profil khusus build lokal berulang (mis. `trunk build --release` sebelum E2E di mesin
 # pengembang): identik dengan `release`, tetapi mengaktifkan cache inkremental sehingga
@@ -40,3 +57,7 @@ strip = "debuginfo"
 [profile.release-fast]
 inherits = "release"
 incremental = true
+# Jangan warisi LTO fat + satu unit kode dari `release`: keduanya mematikan manfaat cache
+# inkremental sehingga rebuild setelah mengubah 1 file kembali bermenit-menit.
+lto = false
+codegen-units = 16

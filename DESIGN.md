@@ -144,6 +144,18 @@ Seluruh aturan bisnis inti tetap berlaku ketat:
 - **Halaman Masuk (`/masuk`):** Bingkai Bento penuh (`.login-topbar` dengan badge `SNBP 2027`, `.login-card` terpusat dengan pil `"OTENTIKASI PORTAL"`, tab `NIP + Kata Sandi` / `NIP + PIN`, tombol toggle visibilitas kata sandi, tombol **Masuk dengan Google**, catatan pembatasan pendaftaran mandiri, dan `.login-footer`).
 - **Daftar Pemetaan (`/`):** Header aksi + **Bento KPI Grid** 12-kolom (Hero Card Cobalt progres prodi aktif, Kartu Mint Kurikulum Merdeka/K13/SMK, Kartu Amber Validator TKA) + bilah filter + tabel data / kartu mobile lengkap dengan **Visual Split Weighting Bar** 3 segmen (`Mapel 1` Cobalt, `Mapel 2` Violet, `Prestasi` Mint) terhadap batas `50,00%`.
 
+## Formulir Admin — Tema "Inlay Fields"
+
+Formulir tambah/ubah pada halaman khusus admin (*Kelola Fakultas*, *Jurusan SMK*, *Program Studi*, *Mata Pelajaran*, *Pengguna*) beserta panel impor CSV-nya memakai lapisan tema sendiri yang dibatasi kelas `.form-admin` pada `<section class="panel">`, sehingga formulir lain (halaman Masuk, formulir Pemetaan) tetap memakai bidang standar.
+
+- **Label di dalam bidang:** `.field-label` diposisikan absolut di kiri atas bidang (`0.8125rem`, `600`, `--color-ink-secondary`) sehingga label, isi, dan pesan bantuan selalu terbaca tanpa menambah tinggi baris; label berubah ke `--color-primary` saat bidang fokus (`:focus-within`) dan ke `--color-ink-muted` saat bidang terkunci (`:has(:disabled)`).
+- **Penanda wajib otomatis:** `.form-field:has(:required) .field-label::after` menambahkan `*` berwarna `--color-danger`, mengikuti atribut `required` pada kontrol.
+- **Bidang:** tinggi minimum `58px`, radius `14px`, isian `--color-surface-subtle` dengan garis `--color-border-hairline`; hover menebalkan garis ke `--color-border-strong`; fokus memakai garis `--color-primary`, latar `--color-surface-panel`, dan cincin `4px` `--color-primary-ring`. Di panel mode sunting (`.panel.is-editing`) bidang kembali berlatar putih panel agar batasnya tetap terbaca. Bidang terkunci memakai garis putus-putus. Dropdown memakai permukaan yang sama (`.dropdown-trigger`).
+- **Bidang unggah berkas:** `.file-input` menjadi zona bergaris putus-putus (`58px`, radius `14px`) dengan label di atas bidang.
+- **Tata letak adaptif:** `.form-grid` dua kolom di `>= 768px` dan satu kolom di bawahnya; bidang yang membawa `.field-hint` mengambil satu baris penuh (`grid-column: 1 / -1`).
+- **Baris aksi (`.form-admin-footer`):** dipisahkan garis rambut atas, tombol utama (`min-height: 44px`) rata kanan di desktop dan bertumpuk penuh-lebar di layar sempit.
+- **Naskah rancangan:** `docs/superpowers/specs/2026-12-22-tema-form-admin-design.md`.
+
 ## Shapes, Elevation & Motion
 
 - **Radius:** Kontrol `8px` (`--radius-sm`), kartu/tombol/input `12px` (`--radius-md`), panel & kartu Bento `16px` (`--radius-lg`), kontainer besar `20px` (`--radius-xl`), dan pill status `9999px`.

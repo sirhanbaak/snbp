@@ -76,11 +76,33 @@ pub fn buat_http_client() -> reqwest::Client {
     builder.build().unwrap_or_else(|_| reqwest::Client::new())
 }
 
+/// Berkas aset dari Trunk memakai hash di nama (mis. `frontend-<hash>_bg.wasm`),
+/// sehingga isinya tidak pernah berubah untuk nama yang sama.
+fn aset_berhash(path: &str) -> bool {
+    let Some(nama) = path.rsplit('/').next() else {
+        return false;
+    };
+    let Some((stem, ext)) = nama.rsplit_once('.') else {
+        return false;
+    };
+    if !matches!(ext, "js" | "css" | "wasm") {
+        return false;
+    }
+    let Some((_, hash)) = stem.rsplit_once('-') else {
+        return false;
+    };
+    // Trunk menambahkan akhiran `_bg` pada WASM: `<nama>-<hash hex>_bg.wasm`.
+    // Panjang hash Trunk bisa 15-16 karakter, jadi terima 8..=32 karakter hex.
+    let hash = hash.trim_end_matches("_bg");
+    (8..=32).contains(&hash.len()) && hash.chars().all(|c| c.is_ascii_hexdigit())
+}
+
 async fn set_security_and_cache_headers(
     State(state): State<AppState>,
     req: Request,
     next: Next,
 ) -> Response {
+    let path = req.uri().path().to_string();
     let mut resp = next.run(req).await;
     let headers = resp.headers_mut();
     headers.insert(
@@ -118,6 +140,12 @@ async fn set_security_and_cache_headers(
             header::CONTENT_SECURITY_POLICY,
             HeaderValue::from_static(CSP_HTML_HEADER),
         );
+    } else if aset_berhash(&path) {
+        // Aset berhash boleh di-cache lama: muat ulang berikutnya tidak mengunduh WASM lagi.
+        headers.insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("public, max-age=31536000, immutable"),
+        );
     }
     resp
 }
@@ -134,16 +162,27 @@ pub fn build_app(state: AppState) -> Router {
             state.clone(),
             set_security_and_cache_headers,
         ))
-        .layer(CompressionLayer::new().quality(CompressionLevel::Fastest))
+        // Brotli/gzip kualitas 4: WASM ~3 MB turun jauh lebih banyak dengan biaya CPU kecil.
+        .layer(CompressionLayer::new().quality(CompressionLevel::Precise(4)))
         .with_state(state)
 }
 
 #[cfg(test)]
 mod tests {
     use super::buat_http_client;
+    use super::aset_berhash;
 
     #[test]
     fn test_buat_http_client_berhasil() {
         let _client = buat_http_client();
+    }
+
+    #[test]
+    fn test_aset_berhash_hanya_untuk_nama_berhash() {
+        assert!(aset_berhash("/frontend-bf673f3d720e31a_bg.wasm"));
+        assert!(aset_berhash("/app-2e472f1abf4f7a25.css"));
+        assert!(!aset_berhash("/index.html"));
+        assert!(!aset_berhash("/styles/app.css"));
+        assert!(!aset_berhash("/"));
     }
 }

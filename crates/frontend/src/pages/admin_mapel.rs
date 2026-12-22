@@ -251,7 +251,7 @@ pub fn AdminMapelPage() -> impl IntoView {
                 <BannerDataContoh tampil=ada_contoh />
 
                 <section
-                    class=move || if edit_kode.get().is_some() { "panel is-editing" } else { "panel" }
+                    class=move || if edit_kode.get().is_some() { "panel form-admin is-editing" } else { "panel form-admin" }
                     style="margin-bottom: 16px;"
                 >
                     <div class="panel-title-row">
@@ -350,7 +350,7 @@ pub fn AdminMapelPage() -> impl IntoView {
                                 }
                             </div>
                         </div>
-                        <div style="display:flex; gap:10px; margin-top:16px;">
+                        <div class="form-admin-footer">
                             <button type="submit" class="btn btn-primary" disabled=move || sedang_simpan.get()>
                                 {move || if edit_kode.get().is_some() { "Simpan Perubahan" } else { "Tambah Mata Pelajaran" }}
                             </button>
@@ -361,7 +361,7 @@ pub fn AdminMapelPage() -> impl IntoView {
                     </form>
                 </section>
 
-                <section class="panel" style="margin-bottom: 16px;">
+                <section class="panel form-admin" style="margin-bottom: 16px;">
                     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
                         <h2 class="section-title" style="margin:0;">"Impor Mata Pelajaran (CSV)"</h2>
                         <a href="/api/admin/mapel/template.csv" download="templat_mata_pelajaran.csv" class="btn btn-secondary btn-sm">
