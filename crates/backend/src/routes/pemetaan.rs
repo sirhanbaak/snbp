@@ -217,6 +217,28 @@ fn pastikan_wenang_fakultas(
     Ok(())
 }
 
+fn pesan_mapel_tidak_sesuai(
+    jenis: JenisSekolah,
+    jurusan: Option<JurusanSma>,
+    nomor: u8,
+    kode: &str,
+) -> String {
+    match jenis {
+        JenisSekolah::Smk => format!(
+            "Mata Pelajaran {nomor} ({kode}) tidak sesuai untuk jalur SMK (kelompok mapel AGAMA tidak dapat dipilih)."
+        ),
+        JenisSekolah::Sma => match jurusan {
+            Some(j) => {
+                let label = j.label_id();
+                format!(
+                    "Mata Pelajaran {nomor} ({kode}) tidak sesuai dengan kelompok jurusan {label} (hanya UMUM dan {label})."
+                )
+            }
+            None => format!("Mata Pelajaran {nomor} ({kode}) tidak sesuai dengan jalur SMA/MA."),
+        },
+    }
+}
+
 fn validasi_kesesuaian_kelompok_mapel(
     jenis: JenisSekolah,
     kurikulum: Option<KurikulumSma>,
@@ -228,24 +250,18 @@ fn validasi_kesesuaian_kelompok_mapel(
 ) -> Result<(), AppError> {
     let mut errs = Vec::new();
     if !mapel_cocok_untuk_jalur(Some(jenis), kurikulum, jurusan, kelompok_1) {
-        let j_label = jurusan.map(|j| j.label_id()).unwrap_or("-");
-        errs.push(format!(
-            "Mata Pelajaran 1 ({kode_1}) tidak sesuai dengan kelompok jurusan {j_label} (hanya UMUM dan {j_label})."
-        ));
+        errs.push(pesan_mapel_tidak_sesuai(jenis, jurusan, 1, kode_1));
     }
     if let Some(k2) = kode_2 {
         if !mapel_cocok_untuk_jalur(Some(jenis), kurikulum, jurusan, kelompok_2) {
-            let j_label = jurusan.map(|j| j.label_id()).unwrap_or("-");
-            errs.push(format!(
-                "Mata Pelajaran 2 ({k2}) tidak sesuai dengan kelompok jurusan {j_label} (hanya UMUM dan {j_label})."
-            ));
+            errs.push(pesan_mapel_tidak_sesuai(jenis, jurusan, 2, k2));
         }
     }
     if errs.is_empty() {
         Ok(())
     } else {
         Err(AppError::validation(
-            "Mata pelajaran tidak sesuai dengan kelompok jurusan SMA/MA.",
+            "Mata pelajaran tidak sesuai dengan jalur sekolah atau jurusan.",
             errs,
         ))
     }

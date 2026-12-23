@@ -18,6 +18,7 @@ pub fn build_api_router() -> Router<AppState> {
         .route("/auth/google/callback", get(auth::google_oauth_callback))
         .route("/auth/logout", post(auth::logout))
         .route("/auth/me", get(auth::me))
+        .route("/auth/akun", post(auth::update_akun))
         // Pemetaan & Riwayat
         .route("/pemetaan/batch", post(pemetaan::upsert_pemetaan_batch))
         .route("/pemetaan/import", post(pemetaan::import_pemetaan))

@@ -1,5 +1,5 @@
 use crate::api;
-use crate::components::CommandPalette;
+use crate::components::{CommandPalette, ModalAkun};
 use crate::state::{AppContext, JenisToast};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -64,6 +64,7 @@ pub fn AppShell(children: ChildrenFn) -> impl IntoView {
     });
 
     let children_sv = StoredValue::new(children);
+    let akun_terbuka = RwSignal::new(false);
 
     view! {
         <div class="toast-stack" role="status" aria-live="polite">
@@ -279,18 +280,32 @@ pub fn AppShell(children: ChildrenFn) -> impl IntoView {
                                     </div>
                                 }
                             })}
-                            <button
-                                type="button"
-                                class="btn btn-secondary btn-sm sidebar-logout-btn"
-                                on:click=move |ev| on_logout.run(ev)
-                            >
-                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
-                                    <polyline points="16 17 21 12 16 7"></polyline>
-                                    <line x1="21" y1="12" x2="9" y2="12"></line>
-                                </svg>
-                                "Keluar"
-                            </button>
+                            <div class="sidebar-actions">
+                                <button
+                                    id="btn-akun"
+                                    type="button"
+                                    class="btn btn-secondary btn-sm sidebar-logout-btn"
+                                    on:click=move |_| akun_terbuka.set(true)
+                                >
+                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                                        <circle cx="12" cy="7" r="4"></circle>
+                                    </svg>
+                                    "Akun"
+                                </button>
+                                <button
+                                    type="button"
+                                    class="btn btn-secondary btn-sm sidebar-logout-btn"
+                                    on:click=move |ev| on_logout.run(ev)
+                                >
+                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+                                        <polyline points="16 17 21 12 16 7"></polyline>
+                                        <line x1="21" y1="12" x2="9" y2="12"></line>
+                                    </svg>
+                                    "Keluar"
+                                </button>
+                            </div>
                             <div class="sidebar-footer">
                                 <span class="mono">"SNBP · Pembobotan 50,00%"</span>
                             </div>
@@ -340,6 +355,7 @@ pub fn AppShell(children: ChildrenFn) -> impl IntoView {
                     </A>
                 </nav>
                 <CommandPalette />
+                <ModalAkun terbuka=akun_terbuka />
             </Show>
         </div>
     }

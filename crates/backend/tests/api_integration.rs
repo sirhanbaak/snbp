@@ -3001,6 +3001,46 @@ async fn test_security_fail_closed_fakultas_dan_validasi_kelompok_mapel() {
             .await
             .unwrap();
         assert_eq!(valid_ipa.status(), StatusCode::CREATED);
+
+        // 4. Jalur SMK: mapel kelompok AGAMA tidak dapat dipilih -> 422
+        sqlx::query(
+            "INSERT INTO mata_pelajaran (kode_mapel, nama_mapel, kelompok, status_tka, aktif, is_contoh)
+             VALUES ('PAI-SMK', 'Pendidikan Agama Islam', 'AGAMA', 'bukan_mapel_tka', TRUE, FALSE)
+             ON CONFLICT (kode_mapel) DO NOTHING",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let smk_agama = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/pemetaan")
+                    .header(header::COOKIE, &admin_cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "kode_prodi": "711071",
+                            "jenis_sekolah": "SMK",
+                            "kurikulum_sma": null,
+                            "jurusan_sma": null,
+                            "jurusan_smk": "Teknik Otomotif",
+                            "kode_mapel_1": "PAI-SMK",
+                            "kode_mapel_2": null,
+                            "bobot_mapel_1": "40,00",
+                            "bobot_mapel_2": "0,00",
+                            "bobot_prestasi": "10,00",
+                            "status": "aktif"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(smk_agama.status(), StatusCode::UNPROCESSABLE_ENTITY);
     })
     .await;
 }
@@ -3666,6 +3706,106 @@ kode_prodi;jenis_sekolah;kurikulum_sma;jurusan_sma;jurusan_smk_id;jurusan_smk;ko
         assert_eq!(log_resp.status(), StatusCode::OK);
         let logs = body_json(log_resp).await;
         assert!(logs.as_array().is_some_and(|a| !a.is_empty()));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn test_akun_reset_sandi_pin_dan_email_google() {
+    run_isolated(|app, _pool| async move {
+        // Login Admin dengan PIN
+        let login = Request::builder()
+            .method("POST")
+            .uri("/api/auth/login-nip")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "nip": "198001012005011001",
+                    "metode": "pin",
+                    "kredensial": "123456"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let login_resp = app.clone().oneshot(login).await.unwrap();
+        assert_eq!(login_resp.status(), StatusCode::OK);
+        let cookie = extract_cookies(login_resp.headers());
+
+        let kirim_akun = |body: Value| {
+            let app = app.clone();
+            let cookie = cookie.clone();
+            async move {
+                app.oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/api/auth/akun")
+                        .header(header::COOKIE, &cookie)
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(body.to_string()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap()
+            }
+        };
+
+        // 1. Tanpa perubahan apa pun -> 422
+        let r = kirim_akun(json!({ "kredensial_saat_ini": "123456" })).await;
+        assert_eq!(r.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+        // 2. Kredensial saat ini salah -> 401
+        let r = kirim_akun(json!({
+            "kredensial_saat_ini": "pin-salah",
+            "kata_sandi_baru": "Sandi#Baru2026"
+        }))
+        .await;
+        assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+
+        // 3. PIN valid: reset kata sandi, PIN, dan email Google -> 200
+        let r = kirim_akun(json!({
+            "kredensial_saat_ini": "123456",
+            "email": "akun.baru@gmail.com",
+            "kata_sandi_baru": "Sandi#Baru2026",
+            "pin_baru": "654321"
+        }))
+        .await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let data = body_json(r).await;
+        assert_eq!(data["email"], "akun.baru@gmail.com");
+
+        // 4. Login dengan kata sandi baru berhasil
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/auth/login-nip")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "nip": "198001012005011001",
+                    "metode": "kata_sandi",
+                    "kredensial": "Sandi#Baru2026"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let resp_baru = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(resp_baru.status(), StatusCode::OK);
+
+        // 5. Login dengan PIN lama ditolak
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/auth/login-nip")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "nip": "198001012005011001",
+                    "metode": "pin",
+                    "kredensial": "123456"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let resp_lama = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(resp_lama.status(), StatusCode::UNAUTHORIZED);
     })
     .await;
 }

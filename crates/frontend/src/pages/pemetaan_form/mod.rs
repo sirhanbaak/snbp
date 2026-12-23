@@ -961,6 +961,9 @@ pub fn PemetaanFormPage() -> impl IntoView {
                                             (Some(JenisSekolah::Sma), Some(KurikulumSma::Kurtilas), Some(JurusanSma::Agama)) => {
                                                 "Pilihan mapel aktif: kelompok UMUM dan AGAMA."
                                             }
+                                            (Some(JenisSekolah::Smk), _, _) => {
+                                                "Pilihan mapel aktif: seluruh mata pelajaran kecuali kelompok AGAMA."
+                                            }
                                             _ => "Pilihan mapel aktif: seluruh mata pelajaran.",
                                         }}
                                     </p>

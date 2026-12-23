@@ -1,6 +1,6 @@
----
-name: "SNBP BAK UNTAN — Bento & Command Bar"
-description: "Sistem desain Bento & Command Bar berbahasa Indonesia untuk Biro Akademik dan Kemahasiswaan Universitas Tanjungpura (SNBP BAK UNTAN): permukaan cool-slate, kartu bento putih terangkat dengan aksen Cobalt/Mint/Violet/Amber, mode Light & Dark, Top-Nav Command Bar (⌘K), dan tipografi Plus Jakarta Sans + JetBrains Mono."
+﻿---
+name: "SNBP BAK UNTAN â€” Bento & Command Bar"
+description: "Sistem desain Bento & Command Bar berbahasa Indonesia untuk Biro Akademik dan Kemahasiswaan Universitas Tanjungpura (SNBP BAK UNTAN): permukaan cool-slate, kartu bento putih terangkat dengan aksen Cobalt/Mint/Violet/Amber, mode Light & Dark, Top-Nav Command Bar (âŒ˜K), dan tipografi Plus Jakarta Sans + JetBrains Mono."
 colors:
   light:
     primary: "#1d4ed8"
@@ -101,17 +101,17 @@ spacing:
   xl: "32px"
 ---
 
-# Sistem Desain: SNBP BAK UNTAN — Bento & Command Bar (`snbp`)
+# Sistem Desain: SNBP BAK UNTAN â€” Bento & Command Bar (`snbp`)
 
 ## Overview
 
 **Creative North Star: "Bento & Command Bar" (Google Stitch Edition)**
 
-Portal Pemetaan Mata Pelajaran SNBP untuk Biro Akademik dan Kemahasiswaan Universitas Tanjungpura (BAK UNTAN) memadukan ketelitian administrasi akademik dengan bahasa visual **Bento & Command Bar**: latar belakang *cool-slate* (`#f4f6fb`) membingkai kartu bento putih terangkat (`#ffffff`) beradius `12px`–`20px`, bilah perintah atas yang lengket (**Top-Nav Command Bar `⌘K`**), tombol ganti tema **Light / Dark**, serta aksen warna kontras tinggi — **Cobalt (`#1d4ed8`)**, **Mint (`#0f766e`)**, **Violet (`#6d28d9`)**, dan **Amber (`#b45309`)** — agar metrik progres, distribusi bobot `50,00%`, predikat Validator TKA, dan penanda `DATA CONTOH` terbaca seketika.
+Portal Pemetaan Mata Pelajaran SNBP untuk Biro Akademik dan Kemahasiswaan Universitas Tanjungpura (BAK UNTAN) memadukan ketelitian administrasi akademik dengan bahasa visual **Bento & Command Bar**: latar belakang *cool-slate* (`#f4f6fb`) membingkai kartu bento putih terangkat (`#ffffff`) beradius `12px`â€“`20px`, bilah perintah atas yang lengket (**Top-Nav Command Bar `âŒ˜K`**), tombol ganti tema **Light / Dark**, serta aksen warna kontras tinggi â€” **Cobalt (`#1d4ed8`)**, **Mint (`#0f766e`)**, **Violet (`#6d28d9`)**, dan **Amber (`#b45309`)** â€” agar metrik progres, distribusi bobot `50,00%`, predikat Validator TKA, dan penanda `DATA CONTOH` terbaca seketika.
 
 Seluruh aturan bisnis inti tetap berlaku ketat:
 - Total pembobotan wajib **tepat `50,00%`** (`Bobot Mapel 1 + Bobot Mapel 2 + Bobot Prestasi = 50,00%`, maksimal 2 angka di belakang koma tanpa pembulatan diam-diam).
-- Filter kelompok mata pelajaran otomatis mengikuti jurusan SMA/MA (`UMUM + kelompok jurusan`, atau seluruh mapel untuk Tanpa Jurusan / Kurikulum Merdeka).
+- Filter kelompok mata pelajaran otomatis mengikuti jalur: `UMUM + kelompok jurusan` untuk SMA/MA Kurtilas; seluruh mapel kecuali kelompok `AGAMA` untuk jalur SMK; dan seluruh mapel untuk Tanpa Jurusan / Kurikulum Merdeka. Halaman daftar pemetaan tidak lagi menyediakan filter per mata pelajaran (cukup pencarian, prodi, jenis sekolah, status).
 - Validator TKA opsional dengan predikat minimal (`Non Prasyarat`, `Kurang`, `Memadai`, `Baik`, `Istimewa`) yang hanya aktif untuk mapel berstatus `Mapel TKA Wajib` atau `Mapel TKA Pilihan`.
 - Kewenangan per fakultas untuk peran pimpinan/staff fakultas (`Dekan`, `Wakil Dekan`, `Kepala Jurusan`, `Kepala Program Studi`, `Staff`) dan akses penuh untuk `Administrator`.
 
@@ -134,17 +134,17 @@ Seluruh aturan bisnis inti tetap berlaku ketat:
 
 - **UI & Body Font:** `Plus Jakarta Sans` (dengan fallback `Segoe UI, system-ui, sans-serif`)
 - **Data & Code Font:** `JetBrains Mono` (`tabular-nums`, fallback `Cascadia Mono, ui-monospace, monospace`)
-- Seluruh NIP, kode prodi, kode mapel, persentase bobot (`25,00%`), stempel waktu audit, dan pintasan `⌘K` memakai `JetBrains Mono` berjajar vertikal (`tabular-nums`).
+- Seluruh NIP, kode prodi, kode mapel, persentase bobot (`25,00%`), stempel waktu audit, dan pintasan `âŒ˜K` memakai `JetBrains Mono` berjajar vertikal (`tabular-nums`).
 
 ## Layout, Navigation & Responsive Behavior
 
-- **Top-Nav Command Bar (`.topbar`):** Sticky di atas (`min-height: 64px`), berisi logo `SN` + `SNBP UNTAN / Biro Akademik dan Kemahasiswaan`, pill navigasi cepat (`Pemetaan`, `Cetak`, `Riwayat`, `Prodi`), tombol pemicu **Command Palette (`⌘K` / `Ctrl+K`)**, tombol toggle tema Light/Dark, chip pengguna ber-avatar inisial Violet + label peran + nama fakultas, dan tombol **Keluar**.
+- **Top-Nav Command Bar (`.topbar`):** Sticky di atas (`min-height: 64px`), berisi logo `SN` + `SNBP UNTAN / Biro Akademik dan Kemahasiswaan`, pill navigasi cepat (`Pemetaan`, `Cetak`, `Riwayat`, `Prodi`), tombol pemicu **Command Palette (`âŒ˜K` / `Ctrl+K`)**, tombol toggle tema Light/Dark, chip pengguna ber-avatar inisial Violet + label peran + nama fakultas, dan tombol **Keluar**.
 - **Bento Sidebar Rail (`aside.sidebar`):** Di desktop (`>= 1024px`) tampil sebagai kartu Bento melayang di kiri (`width: 232px`, `border-radius: 16px`, `box-shadow: var(--shadow-md)`) memuat seluruh menu *Pemetaan* (*Daftar Pemetaan*, *Buat Pemetaan Baru*, *Cetak Matriks*, *Log Perubahan*) serta menu *Administrasi* untuk `Administrator` (*Fakultas*, *Jurusan SMK*, *Program Studi*, *Mata Pelajaran*, *Pengguna*). Di `< 1024px`, beralih menjadi drawer samping.
 - **Mobile (`<= 767px`):** Tabel beralih ke kartu seluler (`.mobile-card-list`) dan navigasi bawah tetap (`.mobile-bottom-nav`) muncul di bagian bawah layar (`Pemetaan`, `Tambah`, `Cetak`, `Riwayat`), disertai padding bawah memadai dan nol *horizontal overflow*.
 - **Halaman Masuk (`/masuk`):** Bingkai Bento penuh (`.login-topbar` dengan badge `SNBP 2027`, `.login-card` terpusat dengan pil `"OTENTIKASI PORTAL"`, tab `NIP + Kata Sandi` / `NIP + PIN`, tombol toggle visibilitas kata sandi, tombol **Masuk dengan Google**, catatan pembatasan pendaftaran mandiri, dan `.login-footer`).
 - **Daftar Pemetaan (`/`):** Header aksi + **Bento KPI Grid** 12-kolom (Hero Card Cobalt progres prodi aktif, Kartu Mint Kurikulum Merdeka/K13/SMK, Kartu Amber Validator TKA) + bilah filter + tabel data / kartu mobile lengkap dengan **Visual Split Weighting Bar** 3 segmen (`Mapel 1` Cobalt, `Mapel 2` Violet, `Prestasi` Mint) terhadap batas `50,00%`.
 
-## Formulir Admin — Tema "Inlay Fields"
+## Formulir Admin â€” Tema "Inlay Fields"
 
 Formulir tambah/ubah pada halaman khusus admin (*Kelola Fakultas*, *Jurusan SMK*, *Program Studi*, *Mata Pelajaran*, *Pengguna*) beserta panel impor CSV-nya memakai lapisan tema sendiri yang dibatasi kelas `.form-admin` pada `<section class="panel">`, sehingga formulir lain (halaman Masuk, formulir Pemetaan) tetap memakai bidang standar.
 
@@ -160,5 +160,15 @@ Formulir tambah/ubah pada halaman khusus admin (*Kelola Fakultas*, *Jurusan SMK*
 
 - **Radius:** Kontrol `8px` (`--radius-sm`), kartu/tombol/input `12px` (`--radius-md`), panel & kartu Bento `16px` (`--radius-lg`), kontainer besar `20px` (`--radius-xl`), dan pill status `9999px`.
 - **Elevation:** Ambient shadow berlapis ringan (`--shadow-sm`, `--shadow-md`, `--shadow-lg`) pada panel, kartu Bento, modal, dan Command Palette.
-- **Motion:** Transisi cepat dan mekanis (`100ms–180ms`), dimatikan penuh pada `@media (prefers-reduced-motion: reduce)`.
+- **Motion:** Transisi cepat dan mekanis (`100msâ€“180ms`), dimatikan penuh pada `@media (prefers-reduced-motion: reduce)`.
 - **Cetak A4 Lanskap (`@media print`):** Menyembunyikan `.topbar`, `.sidebar`, `.mobile-bottom-nav`, `.cmd-palette-backdrop`, `.toast-stack`, dan `.no-print`; memisahkan lembar matriks **SMA/MA** dan **SMK** per fakultas dengan penandatangan **DEKAN FAKULTAS** otomatis dari peran `Dekan`.
+
+## Ketahanan Jaringan (Frontend)
+
+- `api.rs`: kegagalan transport (`TypeError: Failed to fetch`) dipetakan ke pesan ramah *"Server tidak dapat dijangkau. Periksa koneksi Anda, lalu coba lagi."* dengan penanda `ClientError.jaringan`. Permintaan **GET** diulang otomatis maksimal 2× (jeda 400 ms lalu 900 ms) agar restart server/cold-start sesaat tidak memunculkan galat; mutasi (POST/PUT/PATCH/DELETE) tidak pernah diulang.
+- `pemetaan_list` & `cetak_laporan`: referensi (prodi, mapel, jurusan SMK, fakultas) hanya di-fetch bila cache `ctx.cache_*` kosong — perpindahan halaman dengan cache penuh nol request referensi. Refresh daftar yang gagal saat data lama masih tampil hanya memunculkan toast, bukan banner; banner galat (saat data kosong) menyediakan tombol **"Coba lagi"**.
+
+## Pengaturan Akun & Penyesuaian Cetak
+
+- **Tombol Akun (sidebar):** di samping tombol *Keluar* (`.sidebar-actions`, grid 2 kolom) terdapat tombol *Akun* (`#btn-akun`) yang membuka modal `ModalAkun` ("Pengaturan Akun") untuk reset **Email Google**, **Kata Sandi Baru**, dan **PIN Baru**. Perubahan dikonfirmasi dengan kata sandi/PIN saat ini kecuali akun yang hanya masuk lewat Google. Endpoint `POST /api/auth/akun` (wajib sesi) memvalidasi `validasi_email`/`validasi_pin`, minimal 8 karakter, menolak tanpa perubahan, mengosongkan `google_sub` saat email berubah, mencatat `log_perubahan` (Ubah, pelaku pengguna sendiri) dan menghapus cache sesi. Pengguna tanpa metode masuk akan ditolak (wajib minimal satu: kata sandi, PIN, atau email Google).
+- **Cetak A4 Lanskap:** `@page { size: A4 landscape; margin: 6mm; }` (margin sempit atas/bawah/kiri/kanan). Pada `@media print` seluruh token permukaan dipaksa `#ffffff` (`--color-surface-subtle`, `--color-surface-hover`, `--color-primary-tint`, `--color-neutral-status-tint`), sehingga latar tabel (thead, sel, baris zebra), lembar, footer, pill meta, dan kotak tanda tangan selalu putih; `.modal-backdrop` ikut disembunyikan saat mencetak. Blok cetak juga memaksa `color-scheme: light !important` pada akar agar browser (Chromium/Firefox) tidak mewarnai pita margin halaman (`@page`) dengan kanvas gelap bawaan saat tema gelap aktif.

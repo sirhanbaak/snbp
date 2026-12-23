@@ -9,7 +9,7 @@ use leptos_router::components::A;
 use rust_decimal::Decimal;
 use shared::{
     format_bobot_id, format_jalur_sekolah, parse_csv_pemetaan, JenisSekolah, JurusanSmkDto,
-    PemetaanDto, Peran, StatusPemetaan, StatusTkaMapel, ToggleStatusRequest, DAFTAR_JURUSAN_SMK,
+    PemetaanDto, Peran, StatusPemetaan, ToggleStatusRequest, DAFTAR_JURUSAN_SMK,
 };
 use std::collections::HashSet;
 use uuid::Uuid;
@@ -83,14 +83,12 @@ pub fn PemetaanListPage() -> impl IntoView {
     let punya_cache_pm = cached_pm.is_some();
     let daftar = RwSignal::new(cached_pm.unwrap_or_default());
     let daftar_prodi = RwSignal::new(ctx.cache_prodi.get_untracked().unwrap_or_default());
-    let daftar_mapel = RwSignal::new(ctx.cache_mapel.get_untracked().unwrap_or_default());
     let daftar_jurusan_smk = RwSignal::new(ctx.cache_jurusan_smk.get_untracked().unwrap_or_default());
     let sedang_memuat = RwSignal::new(!punya_cache_pm);
     let galat_muat = RwSignal::new(Option::<String>::None);
 
     let kata_kunci = RwSignal::new(String::new());
     let filter_prodi = RwSignal::new(String::new());
-    let filter_mapel = RwSignal::new(String::new());
     let filter_jenis_sekolah = RwSignal::new("semua".to_string());
     let filter_status = RwSignal::new("semua".to_string());
 
@@ -117,18 +115,16 @@ pub fn PemetaanListPage() -> impl IntoView {
         let _ = request_seq.try_set(seq);
         let q = kata_kunci.get_untracked();
         let prodi = filter_prodi.get_untracked();
-        let mapel = filter_mapel.get_untracked();
         let jenis_sekolah = filter_jenis_sekolah.get_untracked();
         let status = filter_status.get_untracked();
         let _ = sedang_memuat.try_set(daftar.with_untracked(|list| list.is_empty()));
         let _ = galat_muat.try_set(None);
         let default_filter = q.trim().is_empty()
             && prodi.trim().is_empty()
-            && mapel.trim().is_empty()
             && jenis_sekolah == "semua"
             && status == "semua";
         spawn_local(async move {
-            let res = api::list_pemetaan(&q, &prodi, &mapel, &jenis_sekolah, &status).await;
+            let res = api::list_pemetaan(&q, &prodi, "", &jenis_sekolah, &status).await;
             if request_seq.get_untracked() != seq {
                 return;
             }
@@ -140,33 +136,51 @@ pub fn PemetaanListPage() -> impl IntoView {
                     let _ = daftar.try_set(items);
                 }
                 Err(e) => {
-                    let _ = galat_muat.try_set(Some(e.ringkasan()));
+                    if daftar.with_untracked(|list| list.is_empty()) {
+                        let _ = galat_muat.try_set(Some(e.ringkasan()));
+                    } else {
+                        ctx.push_toast(
+                            JenisToast::Galat,
+                            format!("Gagal memperbarui daftar: {}", e.ringkasan()),
+                        );
+                    }
                 }
             }
             let _ = sedang_memuat.try_set(false);
         });
     });
 
-    Effect::new(move |_| {
-        if ctx.user.with(|u| u.is_some()) {
+    let muat_referensi = Callback::new(move |_: ()| {
+        if ctx.cache_prodi.with_untracked(|c| c.is_none()) {
             spawn_local(async move {
                 if let Ok(p) = api::list_prodi(false).await {
                     let _ = ctx.cache_prodi.try_set(Some(p.clone()));
                     let _ = daftar_prodi.try_set(p);
                 }
             });
+        }
+        if ctx.cache_mapel.with_untracked(|c| c.is_none()) {
             spawn_local(async move {
                 if let Ok(m) = api::list_mapel(false).await {
-                    let _ = ctx.cache_mapel.try_set(Some(m.clone()));
-                    let _ = daftar_mapel.try_set(m);
+                    let _ = ctx.cache_mapel.try_set(Some(m));
                 }
             });
+        }
+        if ctx.cache_jurusan_smk.with_untracked(|c| c.is_none()) {
             spawn_local(async move {
                 if let Ok(smk) = api::list_jurusan_smk(false).await {
                     let _ = ctx.cache_jurusan_smk.try_set(Some(smk.clone()));
                     let _ = daftar_jurusan_smk.try_set(smk);
                 }
             });
+        }
+    });
+
+    Effect::new(move |_| {
+        if ctx.user.with(|u| u.is_some()) {
+            // Hanya memuat referensi yang cache-nya belum ada agar perpindahan
+            // halaman tidak membanjiri server dengan permintaan berulang.
+            muat_referensi.run(());
             muat_pemetaan.run(());
         }
     });
@@ -493,7 +507,7 @@ pub fn PemetaanListPage() -> impl IntoView {
                                                         cy="36"
                                                         r="29"
                                                         fill="none"
-                                                        stroke="#5eead4"
+                                                        stroke="#c8f169"
                                                         stroke-width="6.5"
                                                         stroke-linecap="round"
                                                         stroke-dasharray=format!("{filled:.3} {circ:.3}")
@@ -558,6 +572,16 @@ pub fn PemetaanListPage() -> impl IntoView {
             {move || galat_muat.get().map(|msg| view! {
                 <div class="banner banner-danger" role="alert">
                     <span>{msg}</span>
+                    <button
+                        type="button"
+                        class="btn btn-secondary btn-sm"
+                        on:click=move |_| {
+                            muat_referensi.run(());
+                            muat_pemetaan.run(());
+                        }
+                    >
+                        "Coba lagi"
+                    </button>
                 </div>
             })}
 
@@ -605,46 +629,6 @@ pub fn PemetaanListPage() -> impl IntoView {
                                     inactive_value=""
                                     on_change=Callback::new(move |val: String| {
                                         filter_prodi.set(val);
-                                        muat_pemetaan.run(());
-                                    })
-                                />
-                            }
-                        }
-                    </div>
-                    <div class="form-field">
-                        <label class="field-label" for="filter-mapel">"Mata Pelajaran"</label>
-                        {
-                            let mapel_filter_opts = Signal::derive(move || {
-                                let mut opts = vec![DropdownOption::new("", "Semua Mata Pelajaran")];
-                                for m in daftar_mapel.get() {
-                                    let opt = DropdownOption::new(
-                                        m.kode_mapel.clone(),
-                                        format!("{} — {}", m.kode_mapel, m.nama_mapel),
-                                    );
-                                    let opt = match m.status_tka {
-                                        StatusTkaMapel::MapelTkaWajib => {
-                                            opt.with_badge("TKA-Wajib", "badge badge-tka-wajib")
-                                        }
-                                        StatusTkaMapel::MapelTkaPilihan => {
-                                            opt.with_badge("TKA-Pilihan", "badge badge-tka-pilihan")
-                                        }
-                                        StatusTkaMapel::BukanMapelTka => opt,
-                                    };
-                                    opts.push(opt);
-                                }
-                                opts
-                            });
-                            view! {
-                                <DropdownSelect
-                                    id="filter-mapel"
-                                    value=Signal::derive(move || filter_mapel.get())
-                                    options=mapel_filter_opts
-                                    searchable=true
-                                    search_placeholder="Cari mata pelajaran..."
-                                    highlight_active=true
-                                    inactive_value=""
-                                    on_change=Callback::new(move |val: String| {
-                                        filter_mapel.set(val);
                                         muat_pemetaan.run(());
                                     })
                                 />
@@ -713,7 +697,6 @@ pub fn PemetaanListPage() -> impl IntoView {
                             batalkan_debounce_cari.run(());
                             kata_kunci.set(String::new());
                             filter_prodi.set(String::new());
-                            filter_mapel.set(String::new());
                             filter_jenis_sekolah.set("semua".to_string());
                             filter_status.set("semua".to_string());
                             muat_pemetaan.run(());
@@ -750,7 +733,6 @@ pub fn PemetaanListPage() -> impl IntoView {
                                         batalkan_debounce_cari.run(());
                                         kata_kunci.set(String::new());
                                         filter_prodi.set(String::new());
-                                        filter_mapel.set(String::new());
                                         filter_jenis_sekolah.set("semua".to_string());
                                         filter_status.set("semua".to_string());
                                         muat_pemetaan.run(());

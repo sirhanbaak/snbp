@@ -1,4 +1,5 @@
 use crate::api;
+use crate::components::LatarPartikel;
 use crate::state::{AppContext, JenisToast};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -87,6 +88,7 @@ pub fn LoginPage() -> impl IntoView {
 
     view! {
         <div class="login-page">
+            <LatarPartikel />
             <header class="login-topbar">
                 <div class="login-topbar-inner">
                     <div class="login-brand">
@@ -137,6 +139,12 @@ pub fn LoginPage() -> impl IntoView {
             </header>
 
             <main class="login-shell">
+                <div class="login-hero" aria-hidden="true">
+                    <span class="login-hero-line">"SN"</span>
+                    <span class="login-hero-line login-hero-line-b">"BP"</span>
+                    <span class="login-hero-tag">"Seleksi Nasional Berdasarkan Prestasi"</span>
+                </div>
+
                 <section class="login-card" aria-labelledby="judul-login">
                     <div class="login-header-bento">
                         <span class="login-kicker">"OTENTIKASI PORTAL"</span>

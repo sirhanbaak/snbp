@@ -1,10 +1,11 @@
-use crate::audit::catat_log_auth;
+use crate::audit::{catat_log_auth, catat_log_perubahan, hitung_perubahan, CatatLogParams};
 use crate::auth::{
     bersihkan_sesi_kedaluwarsa, buat_cookie_sesi, buat_sesi, dummy_verifikasi_kredensial,
     generate_random_token, hapus_cookie, hash_sha256_hex, pkce_code_challenge_s256,
     sign_pkce_cookie, verifikasi_kredensial_hash, verify_pkce_cookie, OptionalPeerIp,
     PenggunaTerautentikasi, PkcePayload, PKCE_COOKIE_NAME, SESSION_COOKIE_NAME,
 };
+use crate::db::hash_kredensial;
 use crate::error::AppError;
 use crate::rate_limit::extract_client_key;
 use crate::AppState;
@@ -18,8 +19,8 @@ use chrono::{DateTime, Duration, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use shared::{
-    encode_uri_component, validasi_email, validasi_nip, AksiLog, LoginNipRequest, MetodeLogin,
-    MetodeVerifikasiNip, PenggunaRingkas, Peran,
+    encode_uri_component, validasi_email, validasi_nip, validasi_pin, AkunUpdateRequest, AksiLog,
+    LoginNipRequest, MetodeLogin, MetodeVerifikasiNip, PenggunaRingkas, Peran,
 };
 use sqlx::Row;
 use uuid::Uuid;
@@ -761,4 +762,201 @@ pub async fn logout(
 
 pub async fn me(PenggunaTerautentikasi(user): PenggunaTerautentikasi) -> Json<PenggunaRingkas> {
     Json(user)
+}
+
+const AKUN_LABEL_MAP: &[(&str, &str)] = &[
+    ("email", "Email Google"),
+    ("kata_sandi_diubah", "Kata Sandi"),
+    ("pin_diubah", "PIN"),
+];
+
+/// Pengguna yang sedang masuk mengubah kredensialnya sendiri: email Google,
+/// kata sandi, dan/atau PIN. Wajib mengonfirmasi dengan kata sandi/PIN saat ini
+/// bila akun memilikinya (akun yang hanya masuk lewat Google boleh tanpa konfirmasi).
+pub async fn update_akun(
+    PenggunaTerautentikasi(user): PenggunaTerautentikasi,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    OptionalPeerIp(peer_ip): OptionalPeerIp,
+    Json(req): Json<AkunUpdateRequest>,
+) -> Result<Json<PenggunaRingkas>, AppError> {
+    let client_key = extract_client_key(&headers, peer_ip);
+    if let Err(retry_after) = state.auth_limiter.check(&client_key) {
+        return Err(AppError::too_many_requests(
+            "Terlalu banyak percobaan. Silakan tunggu beberapa saat sebelum mencoba kembali.",
+            retry_after,
+        ));
+    }
+
+    let mut errors: Vec<String> = Vec::new();
+
+    // `email`: None = tidak diubah, Some("") = hapus email, Some(x) = set email baru.
+    let email_diminta: Option<Option<String>> = match req.email.as_deref() {
+        None => None,
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                Some(None)
+            } else {
+                match validasi_email(trimmed) {
+                    Ok(v) => Some(Some(v)),
+                    Err(e) => {
+                        errors.push(e);
+                        None
+                    }
+                }
+            }
+        }
+    };
+
+    let sandi_baru = req
+        .kata_sandi_baru
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(pw) = sandi_baru {
+        if pw.len() < 8 {
+            errors.push("Kata sandi baru minimal 8 karakter.".to_string());
+        }
+    }
+
+    let pin_baru = req
+        .pin_baru
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(validasi_pin)
+        .transpose()
+        .unwrap_or_else(|e| {
+            errors.push(e);
+            None
+        });
+
+    if !errors.is_empty() {
+        return Err(AppError::validation("Data akun tidak valid.", errors));
+    }
+
+    let email_lama_norm = user
+        .email
+        .as_deref()
+        .map(|e| e.trim().to_ascii_lowercase());
+    let email_berubah = match &email_diminta {
+        Some(v) => v.as_deref() != email_lama_norm.as_deref(),
+        None => false,
+    };
+    let email_final = match &email_diminta {
+        Some(v) => v.clone(),
+        None => user.email.clone(),
+    };
+
+    if !email_berubah && sandi_baru.is_none() && pin_baru.is_none() {
+        return Err(AppError::validation(
+            "Tidak ada perubahan yang dikirim.",
+            vec!["Ubah minimal salah satu: email Google, kata sandi, atau PIN.".to_string()],
+        ));
+    }
+
+    let row = sqlx::query("SELECT kata_sandi_hash, pin_hash FROM pengguna WHERE id = $1")
+        .bind(user.id)
+        .fetch_optional(&state.pool)
+        .await?
+        .ok_or_else(|| AppError::not_found("Pengguna tidak ditemukan."))?;
+    let existing_sandi_hash: Option<String> = row.try_get("kata_sandi_hash")?;
+    let existing_pin_hash: Option<String> = row.try_get("pin_hash")?;
+
+    let punya_kredensial_lokal = existing_sandi_hash.is_some() || existing_pin_hash.is_some();
+    if punya_kredensial_lokal {
+        let kredensial = req.kredensial_saat_ini.trim();
+        if kredensial.is_empty() {
+            return Err(AppError::validation(
+                "Konfirmasi diperlukan.",
+                vec![
+                    "Masukkan kata sandi atau PIN saat ini untuk mengonfirmasi perubahan."
+                        .to_string(),
+                ],
+            ));
+        }
+        let cocok = existing_sandi_hash
+            .as_deref()
+            .map(|h| verifikasi_kredensial_hash(kredensial, h))
+            .unwrap_or(false)
+            || existing_pin_hash
+                .as_deref()
+                .map(|h| verifikasi_kredensial_hash(kredensial, h))
+                .unwrap_or(false);
+        if !cocok {
+            return Err(AppError::unauthorized(
+                "Kredensial saat ini tidak valid.",
+            ));
+        }
+    }
+
+    let final_sandi_hash = match sandi_baru {
+        Some(pw) => Some(hash_kredensial(pw).map_err(AppError::internal)?),
+        None => existing_sandi_hash.clone(),
+    };
+    let final_pin_hash = match pin_baru {
+        Some(ref p) => Some(hash_kredensial(p).map_err(AppError::internal)?),
+        None => existing_pin_hash.clone(),
+    };
+
+    if final_sandi_hash.is_none() && final_pin_hash.is_none() && email_final.is_none() {
+        return Err(AppError::validation(
+            "Data akun tidak valid.",
+            vec![
+                "Akun wajib memiliki minimal satu metode masuk (Kata Sandi, PIN, atau Email Google)."
+                    .to_string(),
+            ],
+        ));
+    }
+
+    let mut tx = state.pool.begin().await?;
+    sqlx::query(
+        "UPDATE pengguna
+         SET email = $1,
+             kata_sandi_hash = $2,
+             pin_hash = $3,
+             google_sub = CASE WHEN $4 = TRUE THEN NULL ELSE google_sub END,
+             diubah_pada = now()
+         WHERE id = $5",
+    )
+    .bind(email_final.as_deref())
+    .bind(final_sandi_hash.as_deref())
+    .bind(final_pin_hash.as_deref())
+    .bind(email_berubah)
+    .bind(user.id)
+    .execute(&mut *tx)
+    .await?;
+
+    let sebelum_aman = json!({
+        "email": user.email.clone(),
+        "kata_sandi_diubah": false,
+        "pin_diubah": false,
+    });
+    let sesudah_aman = json!({
+        "email": email_final.clone(),
+        "kata_sandi_diubah": sandi_baru.is_some(),
+        "pin_diubah": pin_baru.is_some(),
+    });
+    let perubahan = hitung_perubahan(&sebelum_aman, &sesudah_aman, AKUN_LABEL_MAP);
+    catat_log_perubahan(
+        &mut tx,
+        CatatLogParams {
+            tabel_target: "pengguna",
+            record_id: &user.id.to_string(),
+            aksi: AksiLog::Ubah,
+            pelaku: &user,
+            data_sebelum: Some(&sebelum_aman),
+            data_sesudah: Some(&sesudah_aman),
+            daftar_perubahan: &perubahan,
+        },
+    )
+    .await?;
+
+    tx.commit().await?;
+    state.cache.clear_sessions();
+
+    let mut ringkas = user;
+    ringkas.email = email_final;
+    Ok(Json(ringkas))
 }

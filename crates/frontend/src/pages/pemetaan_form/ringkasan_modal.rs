@@ -154,7 +154,7 @@ pub(super) fn StickySummaryAside(
                                     cy="100"
                                     r="72"
                                     fill="none"
-                                    stroke="#e2e8f0"
+                                    style="stroke: var(--color-border-hairline)"
                                     stroke-width="22"
                                 />
 
@@ -166,7 +166,7 @@ pub(super) fn StickySummaryAside(
                                             cy="100"
                                             r="72"
                                             fill="none"
-                                            stroke="#1b4965"
+                                            style="stroke: var(--color-track-1)"
                                             stroke-width="22"
                                             stroke-linecap="butt"
                                             stroke-dasharray=format!("{:.3} {:.3}", len_kurtilas, circ)
@@ -180,7 +180,7 @@ pub(super) fn StickySummaryAside(
                                             cy="100"
                                             r="72"
                                             fill="none"
-                                            stroke="#2c7da0"
+                                            style="stroke: var(--color-track-2)"
                                             stroke-width="22"
                                             stroke-linecap="butt"
                                             stroke-dasharray=format!("{:.3} {:.3}", len_km, circ)
@@ -194,7 +194,7 @@ pub(super) fn StickySummaryAside(
                                             cy="100"
                                             r="72"
                                             fill="none"
-                                            stroke="#6290c8"
+                                            style="stroke: var(--color-track-3)"
                                             stroke-width="22"
                                             stroke-linecap="butt"
                                             stroke-dasharray=format!("{:.3} {:.3}", len_smk, circ)

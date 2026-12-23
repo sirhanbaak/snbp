@@ -39,6 +39,8 @@ pub fn CetakLaporanPage() -> impl IntoView {
     let filter_status = RwSignal::new("aktif".to_string());
     let tampilkan_semua_jurusan_smk = RwSignal::new(false);
     let tampilkan_semua_prodi_smk = RwSignal::new(false);
+    // Pemicu muat ulang saat tombol "Coba lagi" pada banner galat ditekan.
+    let versi_muat = RwSignal::new(0u32);
 
     // Kunci pilihan fakultas bila pengguna terikat ke satu fakultas
     Effect::new(move |_| {
@@ -51,6 +53,7 @@ pub fn CetakLaporanPage() -> impl IntoView {
 
     Effect::new(move |_| {
         if ctx.user.with(|u| u.is_some()) {
+            let _ = versi_muat.get();
             let need_spinner = daftar_prodi.with_untracked(|p| p.is_empty())
                 || daftar_pemetaan.with_untracked(|m| m.is_empty());
             sedang_memuat.set(need_spinner);
@@ -68,53 +71,68 @@ pub fn CetakLaporanPage() -> impl IntoView {
                 });
             };
 
+            // Hanya memuat sumber yang cache-nya kosong: perpindahan halaman tidak
+            // perlu mengunduh ulang referensi yang sudah ada di memori.
+            let perlu_fakultas = ctx.cache_fakultas.with_untracked(|c| c.is_none());
+            let perlu_prodi = ctx.cache_prodi.with_untracked(|c| c.is_none());
+            let perlu_pemetaan = ctx.cache_pemetaan.with_untracked(|c| c.is_none());
+            let perlu_smk = ctx.cache_jurusan_smk.with_untracked(|c| c.is_none());
+
             spawn_local(async move {
-                match api::list_fakultas(false).await {
-                    Ok(items) => {
-                        let _ = ctx.cache_fakultas.try_set(Some(items.clone()));
-                        let _ = daftar_fakultas.try_set(items);
-                    }
-                    Err(e) => {
-                        let _ = galat_muat.try_set(Some(e.ringkasan()));
+                if perlu_fakultas {
+                    match api::list_fakultas(false).await {
+                        Ok(items) => {
+                            let _ = ctx.cache_fakultas.try_set(Some(items.clone()));
+                            let _ = daftar_fakultas.try_set(items);
+                        }
+                        Err(e) => {
+                            let _ = galat_muat.try_set(Some(e.ringkasan()));
+                        }
                     }
                 }
                 selesai_satu();
             });
 
             spawn_local(async move {
-                match api::list_prodi(false).await {
-                    Ok(items) => {
-                        let _ = ctx.cache_prodi.try_set(Some(items.clone()));
-                        let _ = daftar_prodi.try_set(items);
-                    }
-                    Err(e) => {
-                        let _ = galat_muat.try_set(Some(e.ringkasan()));
-                    }
-                }
-                selesai_satu();
-            });
-
-            spawn_local(async move {
-                match api::list_pemetaan("", "", "", "semua", "semua").await {
-                    Ok(items) => {
-                        let _ = ctx.cache_pemetaan.try_set(Some(items.clone()));
-                        let _ = daftar_pemetaan.try_set(items);
-                    }
-                    Err(e) => {
-                        let _ = galat_muat.try_set(Some(e.ringkasan()));
+                if perlu_prodi {
+                    match api::list_prodi(false).await {
+                        Ok(items) => {
+                            let _ = ctx.cache_prodi.try_set(Some(items.clone()));
+                            let _ = daftar_prodi.try_set(items);
+                        }
+                        Err(e) => {
+                            let _ = galat_muat.try_set(Some(e.ringkasan()));
+                        }
                     }
                 }
                 selesai_satu();
             });
 
             spawn_local(async move {
-                match api::list_jurusan_smk(false).await {
-                    Ok(items) => {
-                        let _ = ctx.cache_jurusan_smk.try_set(Some(items.clone()));
-                        let _ = daftar_jurusan_smk.try_set(items);
+                if perlu_pemetaan {
+                    match api::list_pemetaan("", "", "", "semua", "semua").await {
+                        Ok(items) => {
+                            let _ = ctx.cache_pemetaan.try_set(Some(items.clone()));
+                            let _ = daftar_pemetaan.try_set(items);
+                        }
+                        Err(e) => {
+                            let _ = galat_muat.try_set(Some(e.ringkasan()));
+                        }
                     }
-                    Err(e) => {
-                        let _ = galat_muat.try_set(Some(e.ringkasan()));
+                }
+                selesai_satu();
+            });
+
+            spawn_local(async move {
+                if perlu_smk {
+                    match api::list_jurusan_smk(false).await {
+                        Ok(items) => {
+                            let _ = ctx.cache_jurusan_smk.try_set(Some(items.clone()));
+                            let _ = daftar_jurusan_smk.try_set(items);
+                        }
+                        Err(e) => {
+                            let _ = galat_muat.try_set(Some(e.ringkasan()));
+                        }
                     }
                 }
                 selesai_satu();
@@ -315,6 +333,13 @@ pub fn CetakLaporanPage() -> impl IntoView {
             {move || galat_muat.get().map(|msg| view! {
                 <div class="banner banner-danger no-print" role="alert">
                     <span>{msg}</span>
+                    <button
+                        type="button"
+                        class="btn btn-secondary btn-sm"
+                        on:click=move |_| versi_muat.update(|v| *v += 1)
+                    >
+                        "Coba lagi"
+                    </button>
                 </div>
             })}
 

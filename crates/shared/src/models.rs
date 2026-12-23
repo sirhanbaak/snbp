@@ -161,6 +161,22 @@ pub struct LoginNipRequest {
     pub kredensial: String,
 }
 
+/// Permintaan pengguna yang sedang masuk untuk mengubah kredensialnya sendiri:
+/// email Google, kata sandi, dan/atau PIN. `email: None` berarti email tidak diubah;
+/// `email: Some("")` berarti lepaskan email Google. `kredensial_saat_ini` wajib berisi
+/// kata sandi atau PIN saat ini bila akun memilikinya.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct AkunUpdateRequest {
+    #[serde(default)]
+    pub kredensial_saat_ini: String,
+    #[serde(default)]
+    pub email: Option<String>,
+    #[serde(default)]
+    pub kata_sandi_baru: Option<String>,
+    #[serde(default)]
+    pub pin_baru: Option<String>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum JenisSekolah {
@@ -740,34 +756,38 @@ pub struct PemetaanBatchResponse {
 /// - `SMA/MA · Kurtilas · IPS`: `UMUM` + `IPS`
 /// - `SMA/MA · Kurtilas · BAHASA`: `UMUM` + `BAHASA`
 /// - `SMA/MA · Kurtilas · AGAMA`: `UMUM` + `AGAMA`
-/// - `Tanpa Jurusan (KM)`, `SMK`, atau belum memilih jalur: seluruh mata pelajaran
+/// - `SMK`: semua kelompok mata pelajaran kecuali `AGAMA`
+/// - `Tanpa Jurusan (KM)` atau belum memilih jalur: seluruh mata pelajaran
 pub fn mapel_cocok_untuk_jalur(
     jenis_sekolah: Option<JenisSekolah>,
     kurikulum_sma: Option<KurikulumSma>,
     jurusan_sma: Option<JurusanSma>,
     kelompok_mapel: Option<&str>,
 ) -> bool {
-    let Some(JenisSekolah::Sma) = jenis_sekolah else {
-        return true;
-    };
-    let Some(KurikulumSma::Kurtilas) = kurikulum_sma else {
-        return true;
-    };
-    let Some(jurusan) = jurusan_sma else {
-        return true;
-    };
     let kelompok = kelompok_mapel
         .map(str::trim)
         .unwrap_or("")
         .to_ascii_uppercase();
-    if kelompok == "UMUM" {
-        return true;
-    }
-    match jurusan {
-        JurusanSma::Ipa => matches!(kelompok.as_str(), "IPA" | "MIPA"),
-        JurusanSma::Ips => kelompok == "IPS",
-        JurusanSma::Bahasa => kelompok == "BAHASA",
-        JurusanSma::Agama => kelompok == "AGAMA",
+    match jenis_sekolah {
+        Some(JenisSekolah::Smk) => kelompok != "AGAMA",
+        Some(JenisSekolah::Sma) => {
+            let Some(KurikulumSma::Kurtilas) = kurikulum_sma else {
+                return true;
+            };
+            let Some(jurusan) = jurusan_sma else {
+                return true;
+            };
+            if kelompok == "UMUM" {
+                return true;
+            }
+            match jurusan {
+                JurusanSma::Ipa => matches!(kelompok.as_str(), "IPA" | "MIPA"),
+                JurusanSma::Ips => kelompok == "IPS",
+                JurusanSma::Bahasa => kelompok == "BAHASA",
+                JurusanSma::Agama => kelompok == "AGAMA",
+            }
+        }
+        None => true,
     }
 }
 
@@ -782,11 +802,18 @@ mod tests {
         let km = Some(KurikulumSma::Km);
         let kurtilas = Some(KurikulumSma::Kurtilas);
 
-        // 1. Tanpa Jurusan (KM) & SMK -> seluruh mapel cocok
+        // 1. Tanpa Jurusan (KM) & belum memilih sekolah -> seluruh mapel cocok
         for k in [Some("UMUM"), Some("IPA"), Some("IPS"), Some("BAHASA"), Some("AGAMA"), None] {
             assert!(mapel_cocok_untuk_jalur(sma, km, None, k));
+            assert!(mapel_cocok_untuk_jalur(None, None, None, k));
+        }
+
+        // 1b. SMK -> semua kelompok kecuali AGAMA
+        for k in [Some("UMUM"), Some("IPA"), Some("IPS"), Some("BAHASA"), Some("TEKNOLOGI"), None] {
             assert!(mapel_cocok_untuk_jalur(smk, None, None, k));
         }
+        assert!(!mapel_cocok_untuk_jalur(smk, None, None, Some("AGAMA")));
+        assert!(!mapel_cocok_untuk_jalur(smk, None, None, Some(" agama ")));
 
         // 2. Jurusan IPA -> UMUM + IPA (dan alias MIPA)
         assert!(mapel_cocok_untuk_jalur(sma, kurtilas, Some(JurusanSma::Ipa), Some("umum")));

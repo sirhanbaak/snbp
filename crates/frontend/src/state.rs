@@ -60,7 +60,7 @@ impl AppContext {
             toasts: RwSignal::new(Vec::new()),
             next_toast_id: RwSignal::new(1),
             menu_terbuka: RwSignal::new(false),
-            tema_gelap: RwSignal::new(false),
+            tema_gelap: RwSignal::new(true),
             command_palette_terbuka: RwSignal::new(false),
             cache_prodi: RwSignal::new(None),
             cache_mapel: RwSignal::new(None),
@@ -141,11 +141,11 @@ impl AppContext {
     }
 
     pub fn muat_tema_awal(&self) {
-        let mut gelap = false;
+        let mut gelap = true;
         if let Some(win) = web_sys::window() {
             if let Ok(Some(storage)) = win.local_storage() {
-                if let Ok(Some(val)) = storage.get_item("snbp_theme") {
-                    gelap = val == "dark";
+                if let Ok(Some(val)) = storage.get_item("snbp_theme_v2") {
+                    gelap = val != "light";
                 }
             }
         }
@@ -159,7 +159,7 @@ impl AppContext {
         sinkronkan_tema_dom(next);
         if let Some(win) = web_sys::window() {
             if let Ok(Some(storage)) = win.local_storage() {
-                let _ = storage.set_item("snbp_theme", if next { "dark" } else { "light" });
+                let _ = storage.set_item("snbp_theme_v2", if next { "dark" } else { "light" });
             }
         }
     }

@@ -350,7 +350,8 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await expect(page).toHaveURL('/');
     await expect(page.locator('.toast-item')).toContainText('Pemetaan berhasil disimpan');
 
-    // Pencarian & filter berdasarkan prodi / mapel
+    // Pencarian & filter berdasarkan prodi / jenis sekolah (filter mata pelajaran sudah dihapus)
+    await expect(page.locator('#filter-mapel')).toHaveCount(0);
     await page.locator('#filter-prodi').click();
     await expect(
       page.locator('#filter-prodi-listbox [role="option"][data-value="711071"]'),
@@ -358,8 +359,8 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await page.keyboard.press('Escape');
     await page.fill('#cari-pemetaan', NAMA_PRODI_E2E);
     await expect(page.locator('.data-table tbody tr', { hasText: NAMA_PRODI_E2E })).toHaveCount(3);
-    await pilihDropdown(page, 'filter-mapel', KODE_MAPEL_E2E);
-    await expect(page.locator('#filter-mapel')).toHaveClass(/dropdown-trigger--active/);
+    await pilihDropdown(page, 'filter-jenis-sekolah', 'SMA');
+    await expect(page.locator('#filter-jenis-sekolah')).toHaveClass(/dropdown-trigger--active/);
     const row = page.locator('.data-table tbody tr', { hasText: NAMA_PRODI_E2E });
     await expect(row).toHaveCount(1);
     await expect(row.locator('td').first()).toHaveText(NAMA_PRODI_E2E);
@@ -376,7 +377,7 @@ test.describe.serial('Aplikasi Pemetaan Mata Pelajaran & Bobot SNBP', () => {
     await page.goto('/');
     await page.fill('#cari-pemetaan', NAMA_PRODI_E2E);
     await expect(row).toHaveCount(3);
-    await pilihDropdown(page, 'filter-mapel', KODE_MAPEL_E2E);
+    await pilihDropdown(page, 'filter-jenis-sekolah', 'SMA');
     await expect(row).toHaveCount(1);
 
     // Toggle status aktif -> nonaktif

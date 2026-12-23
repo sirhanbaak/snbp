@@ -2,14 +2,18 @@ use gloo_net::http::{Method, Request};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use shared::{
-    ApiErrorResponse, FakultasDto, FakultasInput, HapusDataContohResponse, ImporReferensiRequest,
-    ImporReferensiResponse, JurusanSmkDto, JurusanSmkInput, LogPerubahanDto, LoginNipRequest,
-    MataPelajaranDto, MataPelajaranInput, PemetaanBatchRequest, PemetaanBatchResponse, PemetaanDto,
-    PenggunaDto, PenggunaInput, PenggunaRingkas, ProgramStudiDto, ProgramStudiInput,
-    ToggleStatusRequest,
+    AkunUpdateRequest, ApiErrorResponse, FakultasDto, FakultasInput, HapusDataContohResponse,
+    ImporReferensiRequest, ImporReferensiResponse, JurusanSmkDto, JurusanSmkInput, LogPerubahanDto,
+    LoginNipRequest, MataPelajaranDto, MataPelajaranInput, PemetaanBatchRequest,
+    PemetaanBatchResponse, PemetaanDto, PenggunaDto, PenggunaInput, PenggunaRingkas,
+    ProgramStudiDto, ProgramStudiInput, ToggleStatusRequest,
 };
 use uuid::Uuid;
 use web_sys::RequestCredentials;
+
+/// Jeda antar percobaan ulang (ms) untuk permintaan GET yang gagal di level jaringan.
+/// Server yang sedang restart / cold-start biasanya sudah siap kembali dalam ±1 detik.
+const JEDA_RETRY_JARINGAN_MS: [i32; 2] = [400, 900];
 
 #[derive(Debug, Clone)]
 pub struct ClientError {
@@ -17,9 +21,30 @@ pub struct ClientError {
     pub status: u16,
     pub pesan: String,
     pub rincian: Vec<String>,
+    /// `true` bila permintaan gagal di level jaringan (server tidak terjangkau / koneksi putus).
+    #[allow(dead_code)]
+    pub jaringan: bool,
 }
 
 impl ClientError {
+    fn jaringan_putus() -> Self {
+        Self {
+            status: 0,
+            pesan: "Server tidak dapat dijangkau. Periksa koneksi Anda, lalu coba lagi.".to_string(),
+            rincian: vec![],
+            jaringan: true,
+        }
+    }
+
+    fn lokal(pesan: String) -> Self {
+        Self {
+            status: 0,
+            pesan,
+            rincian: vec![],
+            jaringan: false,
+        }
+    }
+
     pub fn ringkasan(&self) -> String {
         if self.rincian.is_empty() {
             self.pesan.clone()
@@ -27,6 +52,116 @@ impl ClientError {
             format!("{} ({})", self.pesan, self.rincian.join("; "))
         }
     }
+}
+
+async fn tidur_ms(ms: i32) {
+    let promise = web_sys::js_sys::Promise::new(&mut |resolve, _| {
+        if let Some(win) = web_sys::window() {
+            let _ = win.set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, ms);
+        }
+    });
+    let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
+}
+
+/// Mengirim permintaan JSON. Permintaan GET (idempoten) diulang otomatis hingga
+/// dua kali bila gagal di level jaringan, sehingga restart server sesaat tidak
+/// langsung memunculkan galat ke pengguna. Mutasi (POST/PUT/PATCH/DELETE) tidak
+/// pernah diulang agar tidak terjadi eksekusi ganda.
+async fn send_json<TReq: Serialize, TResp: DeserializeOwned>(
+    method: Method,
+    url: &str,
+    body: Option<&TReq>,
+) -> Result<TResp, ClientError> {
+    let boleh_ulang = method == Method::GET;
+    let mut indeks_jeda = 0usize;
+    loop {
+        match send_json_sekali(method.clone(), url, body).await {
+            Ok(data) => return Ok(data),
+            Err(e) if boleh_ulang && e.jaringan && indeks_jeda < JEDA_RETRY_JARINGAN_MS.len() => {
+                tidur_ms(JEDA_RETRY_JARINGAN_MS[indeks_jeda]).await;
+                indeks_jeda += 1;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+async fn send_json_sekali<TReq: Serialize, TResp: DeserializeOwned>(
+    method: Method,
+    url: &str,
+    body: Option<&TReq>,
+) -> Result<TResp, ClientError> {
+    let builder = make_request(method, url);
+    let req = if let Some(payload) = body {
+        let json_str = serde_json::to_string(payload)
+            .map_err(|e| ClientError::lokal(format!("Gagal menyusun permintaan JSON: {e}")))?;
+        builder
+            .header("Content-Type", "application/json")
+            .body(json_str)
+            .map_err(|e| ClientError::lokal(format!("Gagal membangun body permintaan: {e}")))?
+    } else {
+        builder
+            .build()
+            .map_err(|e| ClientError::lokal(format!("Gagal membangun permintaan HTTP: {e}")))?
+    };
+
+    let resp = req
+        .send()
+        .await
+        .map_err(|_| ClientError::jaringan_putus())?;
+
+    let status = resp.status();
+    if !resp.ok() {
+        let err_body = resp.json::<ApiErrorResponse>().await.ok();
+        return Err(match err_body {
+            Some(api_err) => ClientError {
+                status,
+                pesan: api_err.pesan,
+                rincian: api_err.rincian,
+                jaringan: false,
+            },
+            None => ClientError {
+                status,
+                pesan: format!("Permintaan gagal dengan kode status HTTP {status}."),
+                rincian: vec![],
+                jaringan: false,
+            },
+        });
+    }
+
+    resp.json::<TResp>().await.map_err(|e| ClientError {
+        status,
+        pesan: format!("Respons server tidak valid: {e}"),
+        rincian: vec![],
+        jaringan: false,
+    })
+}
+
+async fn send_empty(method: Method, url: &str) -> Result<(), ClientError> {
+    let resp = make_request(method, url)
+        .send()
+        .await
+        .map_err(|_| ClientError::jaringan_putus())?;
+
+    let status = resp.status();
+    if !resp.ok() {
+        let err_body = resp.json::<ApiErrorResponse>().await.ok();
+        return Err(match err_body {
+            Some(api_err) => ClientError {
+                status,
+                pesan: api_err.pesan,
+                rincian: api_err.rincian,
+                jaringan: false,
+            },
+            None => ClientError {
+                status,
+                pesan: format!("Permintaan gagal dengan kode status HTTP {status}."),
+                rincian: vec![],
+                jaringan: false,
+            },
+        });
+    }
+    Ok(())
 }
 
 fn make_request(method: Method, url: &str) -> gloo_net::http::RequestBuilder {
@@ -41,93 +176,6 @@ fn make_request(method: Method, url: &str) -> gloo_net::http::RequestBuilder {
     builder.credentials(RequestCredentials::Include)
 }
 
-async fn send_json<TReq: Serialize, TResp: DeserializeOwned>(
-    method: Method,
-    url: &str,
-    body: Option<&TReq>,
-) -> Result<TResp, ClientError> {
-    let builder = make_request(method, url);
-    let req = if let Some(payload) = body {
-        let json_str = serde_json::to_string(payload).map_err(|e| ClientError {
-            status: 0,
-            pesan: format!("Gagal menyusun permintaan JSON: {e}"),
-            rincian: vec![],
-        })?;
-        builder
-            .header("Content-Type", "application/json")
-            .body(json_str)
-            .map_err(|e| ClientError {
-                status: 0,
-                pesan: format!("Gagal membangun body permintaan: {e}"),
-                rincian: vec![],
-            })?
-    } else {
-        builder.build().map_err(|e| ClientError {
-            status: 0,
-            pesan: format!("Gagal membangun permintaan HTTP: {e}"),
-            rincian: vec![],
-        })?
-    };
-
-    let resp = req.send().await.map_err(|e| ClientError {
-        status: 0,
-        pesan: format!("Gagal terhubung ke server: {e}"),
-        rincian: vec![],
-    })?;
-
-    let status = resp.status();
-    if !resp.ok() {
-        let err_body = resp.json::<ApiErrorResponse>().await.ok();
-        return Err(match err_body {
-            Some(api_err) => ClientError {
-                status,
-                pesan: api_err.pesan,
-                rincian: api_err.rincian,
-            },
-            None => ClientError {
-                status,
-                pesan: format!("Permintaan gagal dengan kode status HTTP {status}."),
-                rincian: vec![],
-            },
-        });
-    }
-
-    resp.json::<TResp>().await.map_err(|e| ClientError {
-        status,
-        pesan: format!("Respons server tidak valid: {e}"),
-        rincian: vec![],
-    })
-}
-
-async fn send_empty(method: Method, url: &str) -> Result<(), ClientError> {
-    let resp = make_request(method, url)
-        .send()
-        .await
-        .map_err(|e| ClientError {
-            status: 0,
-            pesan: format!("Gagal terhubung ke server: {e}"),
-            rincian: vec![],
-        })?;
-
-    let status = resp.status();
-    if !resp.ok() {
-        let err_body = resp.json::<ApiErrorResponse>().await.ok();
-        return Err(match err_body {
-            Some(api_err) => ClientError {
-                status,
-                pesan: api_err.pesan,
-                rincian: api_err.rincian,
-            },
-            None => ClientError {
-                status,
-                pesan: format!("Permintaan gagal dengan kode status HTTP {status}."),
-                rincian: vec![],
-            },
-        });
-    }
-    Ok(())
-}
-
 pub async fn get_me() -> Result<PenggunaRingkas, ClientError> {
     send_json::<(), PenggunaRingkas>(Method::GET, "/api/auth/me", None).await
 }
@@ -138,6 +186,10 @@ pub async fn login_nip(req: &LoginNipRequest) -> Result<PenggunaRingkas, ClientE
 
 pub async fn logout() -> Result<(), ClientError> {
     send_empty(Method::POST, "/api/auth/logout").await
+}
+
+pub async fn update_akun(req: &AkunUpdateRequest) -> Result<PenggunaRingkas, ClientError> {
+    send_json(Method::POST, "/api/auth/akun", Some(req)).await
 }
 
 pub fn encode_query_param(raw: &str) -> String {
